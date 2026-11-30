@@ -195,7 +195,7 @@ Guidance for implementers and consumers moving between protocol versions. Each e
 
 #### v0.6.0
 
-v0.6.0 adds version negotiation and is purely additive: nothing changes for existing clients or servers. The published v0.1.0 through v0.5.0 contracts are unchanged, and a server that doesn't adopt version negotiation stays compliant with the versions it already implements.
+v0.6.0 adds version negotiation, adds an optional `searchInfo` to search responses, and widens the pagination integers. Every change is additive or a non-breaking widening: nothing changes for existing clients or servers. The published v0.1.0 through v0.5.0 contracts are unchanged, and a server that doesn't adopt version negotiation stays compliant with the versions it already implements.
 
 ##### Version negotiation
 
@@ -209,6 +209,20 @@ v0.6.0 adds version negotiation and is purely additive: nothing changes for exis
 A server that adopts version negotiation pins its default to the version it already serves, so clients that send no `CG-Version` keep getting the contract they use today. It sends `CG-Version-Served` on every response produced after a version is selected, whatever version it serves, and `Vary: CG-Version` on cacheable responses. A client of an older version gets one extra response header and, because it sends no `CG-Version`, never a version error.
 
 A client can start sending `CG-Version` to fix the contract it's served in, read `CG-Version-Served` to confirm what it got, call the discovery route to find the versions a server serves, and watch for `Deprecation`, `Sunset`, and `successor-version` links. The [Versioning](/protocol/versioning) page walks through each step.
+
+##### Search responses
+
+- `POST /opportunities/search` and `POST /awards/search` return the new [`SearchResults`](/protocol/responses/search-results) response model (`SearchResultsT` in TypeSpec), which adds an optional `searchInfo` object of type [`SearchResultsInfo`](/protocol/responses/search-results#searchresultsinfo). Its `query` confirms the search term the server used, and `searchInfo` is omitted when the request sent no search term. See [#1421](https://github.com/HHS/simpler-grants-protocol/pull/1421).
+- The field is optional, so existing servers stay compliant without sending it, and clients that don't read it are unaffected.
+
+##### Pagination integers
+
+- `page` and `pageSize` on `PaginatedQueryParams` and `PaginatedBodyParams`, and `page` on `PaginatedResultsInfo`, widen from `int32` to [`integer`](/protocol/types/numeric#integer). The v0.6.0 schemas drop the `format: int32` and `maximum: 2147483647` bound, so every count in Core uses the same integer type. See [#1422](https://github.com/HHS/simpler-grants-protocol/pull/1422).
+- This is a non-breaking widening: every value valid in v0.5.0 is still valid. The published v0.1.0 through v0.5.0 contracts keep `int32`.
+
+##### Validating with the CLI
+
+From the first `@common-grants/cli` release that bundles v0.6.0, `cg check spec` defaults to `--protocol-version 0.6.0`. It then checks that every route declares the `CG-Version` request header and the `CG-Version-Served` response header, and warns when the optional `GET /common-grants/versions` route is missing. An implementation that targets v0.5.0 or earlier should pass `--protocol-version 0.5.0` until it adopts version negotiation.
 
 #### v0.5.0
 
@@ -262,15 +276,17 @@ The CommonGrants protocol defines the following schemas that are used to represe
 
 **String types**
 
-| Type                                                  | Description                                                                        |
-| ----------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| [string](/protocol/types/string#string)               | A sequence of characters                                                           |
-| [uuid](/protocol/types/string#uuid)                   | A universally unique identifier                                                    |
-| [url](/protocol/types/string#url)                     | A Uniform Resource Locator (URL)                                                   |
-| [email](/protocol/types/string#email)                 | An email address                                                                   |
-| [employerTaxId](/protocol/types/string#employertaxid) | An Employer Identification Number (EIN)                                            |
-| [samUEI](/protocol/types/string#samuei)               | A Unique Entity Identifier (UEI) assigned by the System for Award Management (SAM) |
-| [duns](/protocol/types/string#duns)                   | A Data Universal Numbering System (DUNS) number                                    |
+| Type                                                      | Description                                                                        |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| [string](/protocol/types/string#string)                   | A sequence of characters                                                           |
+| [uuid](/protocol/types/string#uuid)                       | A universally unique identifier                                                    |
+| [url](/protocol/types/string#url)                         | A Uniform Resource Locator (URL)                                                   |
+| [email](/protocol/types/string#email)                     | An email address                                                                   |
+| [employerTaxId](/protocol/types/string#employertaxid)     | An Employer Identification Number (EIN)                                            |
+| [samUEI](/protocol/types/string#samuei)                   | A Unique Entity Identifier (UEI) assigned by the System for Award Management (SAM) |
+| [duns](/protocol/types/string#duns)                       | A Data Universal Numbering System (DUNS) number                                    |
+| [nonEmptyString](/protocol/types/string#nonemptystring)   | A string with at least one character                                               |
+| [protocolVersion](/protocol/types/string#protocolversion) | A published CommonGrants protocol version, such as `0.6.0`                         |
 
 **Numeric types**
 
