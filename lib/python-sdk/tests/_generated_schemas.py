@@ -34,6 +34,8 @@ RENAMES = {
     "NumberRange": "NumberRangeFilterValue",
     "IdentifierRegistry": "IdentifierTRegistry",
     "IdentifierValue": "IdentifierTAllIdsItem",
+    "FilterInfo": "FilteredTFilterInfo",
+    "_IdentifierT": "IdentifierT",
 }
 
 
@@ -72,11 +74,14 @@ def pytest_configure(config) -> None:  # noqa: ARG001
                 continue
             target = RENAMES.get(name, name)
             if _is_generic(old):
-                # A generic can only be replaced by a generic.
-                target = f"{target}T"
-                if not _is_schema(getattr(generated, target, None)):
-                    kept_generics.append(f"{module.__name__}.{name}")
-                    continue
+                # A generic can only be replaced by a generic: the generated class of
+                # the same name, or else its `T` template (`Paginated` -> `PaginatedT`).
+                same = getattr(generated, target, None)
+                if not (_is_schema(same) and _is_generic(same)):
+                    target = f"{target}T"
+                    if not _is_schema(getattr(generated, target, None)):
+                        kept_generics.append(f"{module.__name__}.{name}")
+                        continue
             new = getattr(generated, target, None)
             if _is_schema(new):
                 replacements[old] = new
@@ -87,7 +92,7 @@ def pytest_configure(config) -> None:  # noqa: ARG001
         if isinstance(value, (tuple, list, set, frozenset)):
             return type(value)(swap(item) for item in value)
         if isinstance(value, dict):
-            return {key: swap(item) for key, item in value.items()}
+            return {swap(key): swap(item) for key, item in value.items()}
         return value
 
     # Module-level names and containers (e.g. a tuple of valid filter models).
