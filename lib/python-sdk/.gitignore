@@ -17,3 +17,5 @@ venv/
 
 #Generated Schema objects
 generated/
+# Generated schemas (make sdkgen)
+tsp-output/

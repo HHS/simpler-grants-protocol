@@ -1,0 +1,7 @@
+# Options for `make sdkgen`, which generates the Pydantic schemas from
+# `@common-grants/core/sdkgen`. For now the output is used only by
+# `make test-generated`.
+options:
+  "typespec-sdkgen-pydantic":
+    versions: ["0.3.0", "0.4.0", "0.5.0"]
+    emitter-output-dir: "{project-root}/tsp-output/cg_generated"

@@ -1,5 +1,5 @@
 RUNTIME_PREFIX := poetry run
-.PHONY: install format lint test build check-format check-lint check-types check-fixtures check-award-fixtures check-award-schema check-opportunity-schema checks
+.PHONY: install format lint test test-generated sdkgen build check-format check-lint check-types check-fixtures check-award-fixtures check-award-schema check-opportunity-schema checks
 
 install:
 	poetry install
@@ -12,6 +12,18 @@ lint:
 
 test:
 	$(RUNTIME_PREFIX) pytest
+
+# Generates the Pydantic schemas from `@common-grants/core/sdkgen` into
+# tsp-output/cg_generated/. typespec-sdkgen isn't published yet, so this runs a
+# local build of the emitter; set SDKGEN_PYDANTIC to its package folder.
+SDKGEN_PYDANTIC ?= $(abspath ../../../worktrees/typespec-sdkgen-core/packages/sdkgen-pydantic)
+sdkgen:
+	cd ../core && ./node_modules/.bin/tsp compile lib/sdkgen.tsp \
+		--config ../python-sdk/tspconfig.sdkgen.yaml --emit $(SDKGEN_PYDANTIC)
+
+# Runs the tests against the generated v0.5.0 schemas (tests/_generated_schemas.py).
+test-generated: sdkgen
+	$(RUNTIME_PREFIX) pytest -p tests._generated_schemas --continue-on-collection-errors
 
 build:
 	poetry build
