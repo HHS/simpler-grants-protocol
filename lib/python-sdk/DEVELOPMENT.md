@@ -56,6 +56,25 @@ Verify types with pyright (basic mode; tests are excluded from the gate; see `py
 poetry run pyright
 ```
 
+## Generated schemas (preview)
+
+`common_grants_sdk/schemas/generated/` holds Pydantic models that the
+`typespec-sdkgen-pydantic` emitter generates from Core, one package per protocol version
+(`v0_3_0` to `v0_6_0`). It's a preview: it isn't in the built package or documented, and
+the hand-written models in `common_grants_sdk/schemas/pydantic/` are still what the SDK
+uses.
+
+The emitter runs on Node, so these commands need `pnpm install` at the repo root first.
+
+- **Regenerate** with `make sdkgen` after changing Core or the emitter version, and commit
+  the result. CI runs `make check-sdkgen` and fails when the committed output is out of
+  date.
+- **Compare** with `make test-generated`. It runs the test suite with the generated
+  v0.5.0 models swapped in for the hand-written ones. Failures there are known
+  differences, not a CI gate.
+- **Don't edit** the generated files. Change Core's settings in
+  `lib/core/lib/sdkgen.tsp`, or this SDK's in `tspconfig.sdkgen.yaml`.
+
 ## Release runbook
 
 Steps to follow when preparing a new release of the CommonGrants Python SDK library.
