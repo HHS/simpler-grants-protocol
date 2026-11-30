@@ -29,6 +29,15 @@ import "typespec-sdkgen";
 @@SdkGen.uuidFormat(CommonGrants, "loose");
 
 // #########################################################
+// Extensible models
+// #########################################################
+
+// SDK plugins can give these models typed custom fields. The award recipient stays
+// extensible until `AwardBase` has its own `customFields`.
+@@SdkGen.extensible(CommonGrants.Models.OpportunityBase);
+@@SdkGen.extensible(CommonGrants.Models.AwdRecipientIndividual);
+
+// #########################################################
 // Not generated yet
 // #########################################################
 
