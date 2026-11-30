@@ -8,7 +8,7 @@
  * date-time helpers) stay hand-written, but they're built from the generated ones
  * they import.
  *
- * Run `pnpm run sdkgen` first; it writes tsp-output/typespec-sdkgen-zod/.
+ * Uses the committed output in src/schemas/generated/ (`pnpm run sdkgen`).
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -16,10 +16,7 @@ import { defineConfig, mergeConfig, type Plugin } from "vitest/config";
 import baseConfig from "./vitest.config";
 
 const handWrittenDir = path.resolve(import.meta.dirname, "src/schemas/zod");
-const generatedModule = path.resolve(
-  import.meta.dirname,
-  "tsp-output/typespec-sdkgen-zod/v0_5_0/index.ts"
-);
+const generatedModule = path.resolve(import.meta.dirname, "src/schemas/generated/v0_5_0/index.ts");
 const SHIM_PREFIX = "\0generated-schemas:";
 
 /** Hand-written names whose generated counterpart is spelled differently. */
