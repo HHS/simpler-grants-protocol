@@ -68,7 +68,7 @@ Questions for reviewers:
   - The unversioned import moves to each new protocol version on SDK releases; pinned code has to use the versioned paths.
   - Requesting `0.6.0` or later from a server that predates negotiation fails until the caller lowers the version or relaxes `unconfirmedVersion`.
   - Under provisional Option A, reads tolerate a producer sending `null` where the contract forbids it, which hides that drift from consumers.
-  - Generated models reject unknown fields wherever the contract seals them. Most of today's hand-written models ignore unknown fields, so reads that silently dropped extra fields in `0.9.x` fail in `0.10.0`.
+  - Generated sealed leaf models reject unknown fields, as the contract requires. Most of today's hand-written models ignore unknown fields, so reads that silently dropped extra fields on those models in `0.9.x` fail in `0.10.0`.
   - Below `0.6.0`, an unconfirmed response is parsed as the requested version by default, with a warning; ADR 0032 treats such a response as unconfirmed (see the exception under Protocol conformance).
 
 ### Questions
@@ -83,7 +83,7 @@ Questions for reviewers:
 
 - How do I declare which protocol version my plugin targets?
 
-**SDK maintainers**
+**Schema contract and cross-SDK differences**
 
 - How are per-version schemas generated?
 - How are optional fields and `null` handled?
@@ -152,7 +152,7 @@ from common_grants_sdk.schemas import OpportunityBase as Latest
 </TabItem>
 </Tabs>
 
-- TypeScript exposes `schemas`, `types`, and `constants` subpaths for each version, marked free of side effects so bundlers drop the versions an application doesn't import.
+- TypeScript exposes `schemas`, `types`, and `constants` subpaths for each version, marked free of side effects, so bundlers drop the versions an application doesn't import directly. The root `Client` carries every version `forVersion()` can dispatch to; bundle-sensitive browser applications can import an optional per-version client subpath, such as `@common-grants/sdk/v0.5/client`, instead.
 - Python loads each version's submodule on first access, so importing the package doesn't build every historical model tree. Type checkers still see every submodule.
 - Applications and plugins that need a fixed contract import the versioned path. The unversioned path is for code that intends to follow the latest version, the same guidance [Zod gives library authors](https://zod.dev/library-authors) about its own permalink subpaths.
 - The first window is `0.3.0` through the latest version, `0.6.0` at the time of writing. A version is removed only in a breaking SDK release: a documented breaking minor before `1.0`, a major after. If the bundled set outgrows one package, optional per-version schema packages are the fallback.
@@ -174,8 +174,8 @@ const client = new Client({
 });
 
 const current = await client.opportunities.get(oppId); // typed as 0.6
-const forms = client.forVersion("0.5.0"); // same transport and auth
-const older = await forms.opportunities.get(oppId); // typed as 0.5
+const v5 = client.forVersion("0.5.0"); // same transport and auth
+const older = await v5.opportunities.get(oppId); // typed as 0.5
 
 client.forVersion("0.3.0").awards; // compile error: awards start in 0.4.0
 
@@ -198,8 +198,8 @@ client = Client(
 )
 
 current = client.opportunities.get(opp_id)  # typed as 0.6
-forms = client.for_version("0.5.0")  # same transport and auth
-older = forms.opportunities.get(opp_id)  # typed as 0.5
+v5 = client.for_version("0.5.0")  # same transport and auth
+older = v5.opportunities.get(opp_id)  # typed as 0.5
 
 scoped = client.negotiate()  # opt-in; uses discovery
 match scoped.protocol_version:
@@ -211,8 +211,8 @@ match scoped.protocol_version:
 </Tabs>
 
 - Calling `forVersion()` on a plugin's client returns an unextended base view for that version on the same transport. Plugin custom fields apply only to the plugin's own version.
-- In Python, a view borrows the parent's connection pool and never closes it. `protocol_version` is accepted by `Client(...)` and `for_version(...)` so the version stays a literal type for static checkers.
-- `negotiate()` reads discovery and returns the view for the newest version that both the SDK bundles and the server's baseline lists. It is the only call that picks a version for you.
+- In Python, a view borrows the parent's connection pool and never closes it. Each bundled version has its own view class, so `protocol_version` passed to `Client(...)` or `for_version(...)` selects a view type that static checkers can see.
+- `negotiate()` reads discovery and returns the view for the newest version that both the SDK bundles and the server's baseline lists. It is the only call that picks a version for you. It raises an error when discovery returns 404 or when no bundled version appears in the server's baseline.
 
 Interface sketch:
 
@@ -224,25 +224,39 @@ type ProtocolVersion = "0.3.0" | "0.4.0" | "0.5.0" | "0.6.0";
 
 interface ClientConfig {
   baseUrl?: string;
-  protocolVersion?: ProtocolVersion;
   unconfirmedVersion?: "error" | "warn" | "allow";
   onVersionLifecycle?: (event: VersionLifecycleEvent) => void;
   // existing timeout, pageSize, maxItems ...
 }
 
-interface VersionedClient<V extends ProtocolVersion> {
-  readonly protocolVersion: V;
-  readonly opportunities: OpportunitiesFor<V>;
-  readonly awards: AwardsFor<V>; // absent from the 0.3.0 view
+interface ClientBase {
   readonly versions: { get(): Promise<VersionDiscovery | null> };
-}
-
-declare class Client<
-  V extends ProtocolVersion = LatestVersion,
-> implements VersionedClient<V> {
-  forVersion<W extends ProtocolVersion>(version: W): VersionedClient<W>;
+  forVersion<W extends ProtocolVersion>(version: W): VersionedClientMap[W];
   negotiate(): Promise<AnyVersionedClient>; // tagged union on protocolVersion
 }
+
+// One view type per bundled version
+interface ClientV0_3 extends ClientBase {
+  readonly protocolVersion: "0.3.0";
+  readonly opportunities: OpportunitiesV0_3; // no awards: they start in 0.4.0
+}
+interface ClientV0_5 extends ClientBase {
+  readonly protocolVersion: "0.5.0";
+  readonly opportunities: OpportunitiesV0_5;
+  readonly awards: AwardsV0_5;
+}
+
+interface VersionedClientMap {
+  "0.3.0": ClientV0_3;
+  "0.4.0": ClientV0_4;
+  "0.5.0": ClientV0_5;
+  "0.6.0": ClientV0_6;
+}
+type AnyVersionedClient = VersionedClientMap[ProtocolVersion];
+
+declare const Client: new <V extends ProtocolVersion = LatestVersion>(
+  options: ClientConfig & { protocolVersion?: V; auth?: AuthMethod },
+) => VersionedClientMap[V];
 ```
 
 </TabItem>
@@ -251,23 +265,43 @@ declare class Client<
 ```python
 ProtocolVersion = Literal["0.3.0", "0.4.0", "0.5.0", "0.6.0"]
 
-class Client(Generic[V]):
-    protocol_version: V
+class _VersionedClient:  # shared by every view
     versions: Versions
 
-    def __init__(
-        self,
+    @overload
+    def for_version(self, version: Literal["0.3.0"]) -> "ClientV0_3": ...
+    @overload
+    def for_version(self, version: Literal["0.5.0"]) -> "ClientV0_5": ...
+    # one overload per bundled version
+    def negotiate(self) -> "AnyVersionedClient": ...
+
+# One view class per bundled version
+class ClientV0_3(_VersionedClient):
+    protocol_version: Literal["0.3.0"]
+    opportunities: OpportunitiesV0_3  # no awards: they start in 0.4.0
+
+class ClientV0_5(_VersionedClient):
+    protocol_version: Literal["0.5.0"]
+    opportunities: OpportunitiesV0_5
+    awards: AwardsV0_5
+
+AnyVersionedClient = ClientV0_3 | ClientV0_4 | ClientV0_5 | ClientV0_6
+
+class Client(ClientV0_6):  # the latest view; owns transport and configuration
+    @overload
+    def __new__(
+        cls,
         config: Config | None = None,
         auth: Auth | None = None,
-        protocol_version: V = ...,  # defaults to the SDK's latest
-        unconfirmed_version: Literal["error", "warn", "allow"] | None = None,
-        on_version_lifecycle: Callable[[VersionLifecycleEvent], None] | None = None,
-    ) -> None: ...
+        *,
+        protocol_version: Literal["0.5.0"],
+        **options: Unpack[ClientOptions],
+    ) -> ClientV0_5: ...
+    # one overload per bundled version; without protocol_version, the latest view
 
-    @overload
-    def for_version(self, version: Literal["0.5.0"]) -> "Client[Literal['0.5.0']]": ...
-    # one overload per bundled version
-    def negotiate(self) -> AnyVersionedClient: ...
+class ClientOptions(TypedDict, total=False):
+    unconfirmed_version: Literal["error", "warn", "allow"]
+    on_version_lifecycle: Callable[[VersionLifecycleEvent], None]
 ```
 
 </TabItem>
@@ -285,11 +319,11 @@ The client applies [ADR 0032](/governance/adr/0032-api-version-negotiation/) on 
 
 ```
 ApiError / APIError               status, headers, parsed error body when present
-└── VersionError                  requested, supported, defaultVersion, scope, discovery
-    ├── VersionMalformedError     400 version.malformed
+└── VersionError                  supported, defaultVersion, discovery (optional)
+    ├── VersionMalformedError     400 version.malformed; adds requested
     ├── VersionConflictError      400 version.conflict
-    └── VersionUnsupportedError   406 version.unsupported
-        └── VersionRetiredError   406 version.retired (adds sunset)
+    └── VersionUnsupportedError   406 version.unsupported; adds requested, scope
+        └── VersionRetiredError   406 version.retired; adds sunset
 VersionMismatchError              client-side: requested and served major.minor differ
 UnconfirmedVersionError           client-side: no CG-Version-Served on a 2xx response
 ```
@@ -343,7 +377,7 @@ client.protocol_version  # "0.5.0"
 
 `meta.version` remains the plugin package's version and `meta.sourceSystem` its source system; neither is a protocol version. Plugins that translate between protocol versions are not covered here. A plugin that supports two protocol versions publishes one binding per version.
 
-### For SDK maintainers
+### Schema contract and cross-SDK differences
 
 #### How are per-version schemas generated?
 
@@ -357,7 +391,7 @@ Generated schemas keep these behaviors of today's hand-written schemas:
 - UUIDs accept any variant and version, not only RFC 9562 ones.
 - Python numeric filters reject `bool` where a number is expected, because `bool` is a subclass of `int`, and boolean filters reject numbers and strings.
 
-They change two things. Unknown fields follow the contract: models that spread `Record<unknown>` (version discovery, form schemas, mapping schemas) keep unknown fields, and all other models reject them. Most of today's hand-written models ignore unknown fields instead, so this is a breaking read change in `0.10.0`. Defaults and enum casing match the specification: places where `0.9.x` drifted from it are corrected and listed in the `0.10.0` changelog.
+They change two things. Unknown fields follow the contract. Models that spread `Record<unknown>` (version discovery, version error details, form schemas, mapping schemas) keep unknown fields. Sealed leaf models, such as `OpportunityDetails`, `AwardBase`, `CustomField`, and `OrgIds`, reject them. Base models designed for extension, such as `OpportunityBase` and `IdentifierCollection`, follow Core's unsealed contract and accept them. Most of today's hand-written models ignore unknown fields, so rejecting them on sealed leaf models is a breaking read change in `0.10.0`. Defaults and enum casing match the specification: places where `0.9.x` drifted from it are corrected and listed in the `0.10.0` changelog.
 
 #### How are optional fields and `null` handled? — open for review
 
@@ -379,17 +413,17 @@ The architecture and the behavior above are the same in both SDKs. These differe
 | Version export      | Package subpaths                           | Lazily loaded submodules                                                |
 | Custom-field typing | `withCustomFields()` and inferred types    | Generic models such as `OpportunityBase[CF]`                            |
 
-TypeScript's generated schemas currently turn dates into `Date` objects, with a `PlainDate` subclass for calendar dates that was added as a non-breaking workaround. A `Date` built from a calendar date is midnight UTC, so a deadline can display as the previous day in western time zones; the subclass doesn't survive `structuredClone()`; and transforms complicate JSON Schema and OpenAPI generation from the Zod schemas. Validated ISO strings remove those problems and match the wire format. Both SDKs treat `isoTime` as clock time without an offset, as Core defines it.
+TypeScript's current hand-written schemas turn dates into `Date` objects, with a `PlainDate` subclass for calendar dates that was added as a non-breaking workaround. A `Date` built from a calendar date is midnight UTC, so a deadline can display as the previous day in western time zones; the subclass doesn't survive `structuredClone()`; and transforms complicate JSON Schema and OpenAPI generation from the Zod schemas. Validated ISO strings remove those problems and match the wire format. Both SDKs treat `isoTime` as clock time without an offset, as Core defines it.
 
 ## Evaluation
 
-### Side-by-side
+Tables use:
 
 - ✅ Criterion met
 - ❌ Criterion not met
 - 🟡 Partially met or unsure
 
-Schema storage:
+### Schema storage
 
 | Criteria               | Per-version, explicit translation | Snapshots, no boundary | Latest + auto-convert | One schema per SDK major |
 | ---------------------- | :-------------------------------: | :--------------------: | :-------------------: | :----------------------: |
@@ -397,45 +431,6 @@ Schema storage:
 | Lossless by default    |                ✅                 |           🟡           |          ❌           |            ❌            |
 | Single source of truth |                ✅                 |           ✅           |          ❌           |            ✅            |
 | Bounded footprint      |                🟡                 |           🟡           |          ✅           |            ✅            |
-
-Client version tracking:
-
-| Criteria                 | Scoped views | Per-call override | Separate clients |
-| ------------------------ | :----------: | :---------------: | :--------------: |
-| Version-correct types    |      ✅      |        🟡         |        ✅        |
-| Single-client ergonomics |      ✅      |        ✅         |        ❌        |
-| Cross-SDK consistency    |      ✅      |        ❌         |        ✅        |
-
-Missing `CG-Version-Served`:
-
-| Criteria              | By requested version | Always error | Always warn |
-| --------------------- | :------------------: | :----------: | :---------: |
-| Version-correct types |          🟡          |      ✅      |     ❌      |
-| Incremental adoption  |          ✅          |      ❌      |     ✅      |
-
-Plugin boundary:
-
-| Criteria              | Top-level binding | Metadata only | Defer |
-| --------------------- | :---------------: | :-----------: | :---: |
-| Version-correct types |        ✅         |      ❌       |  ❌   |
-| Cross-SDK consistency |        ✅         |      🟡       |  ✅   |
-
-TypeScript date output:
-
-| Criteria              | ISO strings in TS | Keep `Date` | ISO strings in both |
-| --------------------- | :---------------: | :---------: | :-----------------: |
-| Version-correct types |        ✅         |     🟡      |         ✅          |
-| Cross-SDK consistency |        🟡         |     🟡      |         ✅          |
-| Incremental adoption  |        🟡         |     ✅      |         ❌          |
-
-Supported window:
-
-| Criteria             | `0.3.0`+ | `0.4.0`+ | `0.1.0`+ |
-| -------------------- | :------: | :------: | :------: |
-| Incremental adoption |    ✅    |    🟡    |    ✅    |
-| Bounded footprint    |    🟡    |    ✅    |    ❌    |
-
-### Schema storage
 
 #### Per-version generated schemas, explicit translation elsewhere — Selected
 
@@ -491,6 +486,12 @@ One schema per SDK major ([Stripe](https://docs.stripe.com/sdks/versioning), [Oc
 Stripe's TypeScript types reflect only the latest API version, and [its README](https://github.com/stripe/stripe-node) suggests `// @ts-ignore` comments for callers pinned to older versions. A consumer reading `0.5.0` and `0.6.0` servers would need that workaround or two installs of the SDK.
 
 ### Client version tracking
+
+| Criteria                 | Scoped views | Per-call override | Separate clients |
+| ------------------------ | :----------: | :---------------: | :--------------: |
+| Version-correct types    |      ✅      |        🟡         |        ✅        |
+| Single-client ergonomics |      ✅      |        ✅         |        ❌        |
+| Cross-SDK consistency    |      ✅      |        ❌         |        ✅        |
 
 #### Default plus version-scoped views — Selected
 
@@ -695,6 +696,12 @@ Bundling every version without a limit has not scaled elsewhere. [Azure's Python
 
 ### TypeScript date output
 
+| Criteria              | ISO strings in TS | Keep `Date` | ISO strings in both |
+| --------------------- | :---------------: | :---------: | :-----------------: |
+| Version-correct types |        ✅         |     🟡      |         ✅          |
+| Cross-SDK consistency |        🟡         |     🟡      |         ✅          |
+| Incremental adoption  |        🟡         |     ✅      |         ❌          |
+
 #### Validated ISO strings in TypeScript, native types in Python — Selected
 
 :::note[Bottom line]
@@ -749,4 +756,4 @@ ISO strings in both SDKs are best if:
 - **Reliability:** every page is checked against the requested version, which stays safe during rolling deployments. Responses that aren't JSON produce `ApiError`. Views never close the parent's connections.
 - **Performance:** side-effect-free subpaths keep tree-shaking, and lazily loaded Python submodules keep imports fast.
 - **Cost:** N/A — the SDKs run in consumers' environments, and package size is bounded by the retention policy.
-- **Operations:** breaking changes (TypeScript dates, unknown fields rejected on sealed models, pruning retired versions) ship only in documented breaking SDK releases. Unversioned imports stay as aliases to the latest version.
+- **Operations:** breaking changes (TypeScript dates, unknown fields rejected on sealed leaf models, pruning retired versions) ship only in documented breaking SDK releases. Unversioned imports stay as aliases to the latest version.
