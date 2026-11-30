@@ -35,14 +35,14 @@ Translating data from one protocol version to another (migration plugins, chaine
 - **One client, version-scoped views.** A client has a default protocol version. `client.forVersion("0.5.0")` (Python: `client.for_version("0.5.0")`) returns an immutable view pinned to another version that shares the client's transport, auth, and configuration. There is no per-call version override.
 - **ADR 0032 negotiation built in.** The client sends `CG-Version` on `/common-grants/` routes only, checks `CG-Version-Served` on major and minor before parsing any response, and raises typed version errors. A missing `CG-Version-Served` warns for versions before `0.6.0` and fails for `0.6.0` and later, with an override. Discovery is an explicit call, and lifecycle headers reach an optional callback.
 - **Plugins bind one protocol version.** `definePlugin()` / `define_plugin()` take a top-level `protocolVersion` / `protocol_version` that selects the base schemas, the route filters, and the version `plugin.getClient()` uses.
-- **Generation and nullability.** Emitters project each version directly from TypeSpec and keep every `| null` that TypeSpec declares. How they treat `null` on plain optional fields is **provisional**; see the callout below.
+- **Generation and nullability.** Emitters project each version directly from TypeSpec and keep its declared nullability (explicit `| null` and fields `MergePatchUpdate` makes nullable). How they treat `null` on plain optional fields is **provisional**; see the callout below.
 - **Window, layout, and retention.** The SDKs support `0.3.0` through the latest version, exported by major and minor (`schemas/v0.5`, `schemas.v0_5`), with unversioned imports aliasing the latest. Retired versions are dropped only in breaking SDK releases.
 - **Shared behavior, idiomatic syntax.** Both SDKs behave the same way. They differ deliberately in naming, in extension ergonomics, and in date types: TypeScript returns validated ISO 8601 strings, and Python returns native `date`, `time`, and `datetime`.
 
 :::
 
 :::caution[Open for review — Optional-field nullability]
-The nullability rules in this ADR are **provisional and not yet decided**. The draft uses **Option A** (keep TypeSpec's explicit `| null`; on plain optional fields, read `null` as omitted and never write `null`) so the rest of the design can be reviewed. Options A, B, and C are evaluated in [Optional-field nullability](#optional-field-nullability--open-for-review), and feedback on all three is requested. This ADR does **not** supersede [ADR 0024](/governance/adr/0024-optional-field-nullability/). How it relates to ADR 0024 will be settled with the nullability decision.
+The nullability rules in this ADR are **provisional and not yet decided**. The draft uses **Option A** (keep declared nullability, meaning explicit `| null` and fields `MergePatchUpdate` makes nullable; on plain optional fields, read `null` as omitted and never write `null`) so the rest of the design can be reviewed. Options A, B, and C are evaluated in [Optional-field nullability](#optional-field-nullability--open-for-review), and feedback on all three is requested. This ADR does **not** supersede [ADR 0024](/governance/adr/0024-optional-field-nullability/). How it relates to ADR 0024 will be settled with the nullability decision.
 
 Questions for reviewers:
 
@@ -68,7 +68,7 @@ Questions for reviewers:
   - The unversioned import moves to each new protocol version on SDK releases; pinned code has to use the versioned paths.
   - Requesting `0.6.0` or later from a server that predates negotiation fails until the caller lowers the version or relaxes `unconfirmedVersion`.
   - Under provisional Option A, reads tolerate a producer sending `null` where the contract forbids it, which hides that drift from consumers.
-  - Generated models reject unknown fields wherever the contract seals them. Today's hand-written models ignore unknown fields, so reads that silently dropped extra fields in `0.9.x` fail in `0.10.0`.
+  - Generated models reject unknown fields wherever the contract seals them. Most of today's hand-written models ignore unknown fields, so reads that silently dropped extra fields in `0.9.x` fail in `0.10.0`.
   - Below `0.6.0`, an unconfirmed response is parsed as the requested version by default, with a warning; ADR 0032 treats such a response as unconfirmed (see the exception under Protocol conformance).
 
 ### Questions
@@ -113,7 +113,7 @@ Questions for reviewers:
 | Schema storage                    | **Per-version generated schemas, explicit translation elsewhere**; snapshots with no translation boundary; one latest schema with automatic up- and down-conversion; one schema per SDK major |
 | Client version tracking           | **Default plus version-scoped views**; default plus per-call override; separate pinned clients                                                                                                |
 | Missing `CG-Version-Served`       | **Depends on the requested version**; always error; always warn                                                                                                                               |
-| Optional-field nullability (open) | **A: explicit `\| null` kept, tolerant read and strict write (provisional)**; B: strict TypeSpec fidelity; C: nullable optionals in Core `0.7.0+`                                             |
+| Optional-field nullability (open) | **A: declared nullability kept, tolerant read and strict write (provisional)**; B: strict TypeSpec fidelity; C: nullable optionals in Core `0.7.0+`                                           |
 | Plugin boundary                   | **Top-level `protocolVersion`**; metadata-only field; defer all plugin versioning                                                                                                             |
 | Supported window                  | **`0.3.0` to latest**; `0.4.0` to latest; `0.1.0` to latest                                                                                                                                   |
 | TypeScript date output            | **Validated ISO strings**; keep `Date` transforms; ISO strings in both SDKs                                                                                                                   |
@@ -357,9 +357,7 @@ Generated schemas keep these behaviors of today's hand-written schemas:
 - UUIDs accept any variant and version, not only RFC 9562 ones.
 - Python numeric filters reject `bool` where a number is expected, because `bool` is a subclass of `int`, and boolean filters reject numbers and strings.
 
-They change one behavior: unknown fields follow the contract. Models that spread `Record<unknown>` (version discovery, form schemas, mapping schemas) keep unknown fields, and all other models reject them. Today's hand-written models ignore unknown fields instead, so this is a breaking read change in `0.10.0`.
-
-- Defaults and enum casing match the specification. Places where `0.9.x` drifted from it are corrected and listed in the `0.10.0` changelog.
+They change two things. Unknown fields follow the contract: models that spread `Record<unknown>` (version discovery, form schemas, mapping schemas) keep unknown fields, and all other models reject them. Most of today's hand-written models ignore unknown fields instead, so this is a breaking read change in `0.10.0`. Defaults and enum casing match the specification: places where `0.9.x` drifted from it are corrected and listed in the `0.10.0` changelog.
 
 #### How are optional fields and `null` handled? — open for review
 
@@ -572,7 +570,7 @@ No option here is selected yet. Option A is the provisional drafting position. F
 
 Four facts constrain every option:
 
-- In Core `0.1.0`–`0.6.0`, plain optional fields are non-nullable. The only exceptions are explicit `| null` (`ApplicationBase.submittedAt`, `OrgPatchData`) and required `unknown` values.
+- In Core `0.1.0`–`0.6.0`, plain optional fields are non-nullable. The only exceptions are explicit `| null` (`ApplicationBase.submittedAt`), fields `MergePatchUpdate` makes nullable in `OrgPatchData`, and required `unknown` values.
 - The published OpenAPI documents for released versions don't change.
 - ADR 0024 decided that optional fields should be nullable, with `null` meaning "doesn't apply" and absence meaning "not provided". Core has not adopted that yet.
 - Deployed servers send `null` for optional fields the contract declares non-nullable, such as an event's `time`.
@@ -585,7 +583,7 @@ Four facts constrain every option:
 | Safe for merge patch              |               ✅               |         ✅         |           🟡            |
 | No Core change                    |               ✅               |         ✅         |           ❌            |
 
-#### Option A: Explicit `| null` kept, tolerant read and strict write — Provisional
+#### Option A: Declared nullability kept, tolerant read and strict write — Provisional
 
 :::note[Bottom line]
 Option A is best if:
@@ -596,7 +594,7 @@ Option A is best if:
 
 - **Pros**
   - Requires no Core change and no change to published documents.
-  - Merge-patch `null` stays a delete, because explicit `| null` is never stripped.
+  - Merge-patch `null` stays a delete, because declared nullability, including merge-patch fields, is never stripped.
   - Writes always match the published contract.
 - **Cons**
   - Treats `null` and absent as the same on reads, which conflicts with ADR 0024 for plain optional fields.
