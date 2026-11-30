@@ -222,7 +222,7 @@ A client can start sending `CG-Version` to fix the contract it's served in, read
 
 ##### Validating with the CLI
 
-From the first `@common-grants/cli` release that bundles v0.6.0, `cg check spec` defaults to `--protocol-version 0.6.0`. It then checks that every route declares the `CG-Version` request header and the `CG-Version-Served` response header, and warns when the optional `GET /common-grants/versions` route is missing. An implementation that targets v0.5.0 or earlier should pass `--protocol-version 0.5.0` until it adopts version negotiation.
+From the first `@common-grants/cli` release that bundles v0.6.0, `cg check spec` defaults to `--protocol-version 0.6.0`. It then checks that each protocol route the implementation serves declares the `CG-Version` request header and, on the responses where the protocol requires it, the `CG-Version-Served` response header, and warns when the optional `GET /common-grants/versions` route is missing. An implementation that targets v0.5.0 or earlier should pass `--protocol-version 0.5.0` until it adopts version negotiation.
 
 #### v0.5.0
 
