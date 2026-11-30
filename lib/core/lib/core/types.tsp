@@ -89,7 +89,7 @@ scalar decimalString extends string;
 // Date types
 // ########################################
 
-/** A time on a clock, without a timezone, in ISO 8601 format HH:mm:ss */
+/** A time on a clock in ISO 8601 format HH:mm:ss, optionally with a UTC offset */
 @example(isoTime.fromISO("17:00:00"))
 @Versioning.added(CommonGrants.Versions.v0_1)
 scalar isoTime extends plainTime;
