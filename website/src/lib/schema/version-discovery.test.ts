@@ -11,8 +11,9 @@ import { Paths } from "./paths";
  * The `deprecated` map on the version discovery models only accepts protocol
  * versions as keys. The key rule is written as a raw `propertyNames`
  * extension, which the JSON Schema emitter copies as-is, so it must not point
- * at another schema file: a `$ref` there isn't rewritten for bundled or JSON
- * output and is left dangling.
+ * at another schema file by name: a `$ref` to `protocolVersion.yaml` isn't
+ * rewritten for JSON output, where that file is `protocolVersion.json`. The
+ * bundled checks guard the SDK's settings against the same mistake.
  */
 
 const MODELS = ["VersionDiscovery", "OperationVersions"] as const;
