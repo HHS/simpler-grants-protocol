@@ -91,6 +91,6 @@
     "source-map-support": "^0.5.21",
     "typescript": "catalog:",
     "typescript-eslint": "catalog:",
-    "typespec-sdkgen": "link:../../../worktrees/typespec-sdkgen-core/packages/sdkgen"
+    "typespec-sdkgen": "0.1.0-alpha.0"
   }
 }
