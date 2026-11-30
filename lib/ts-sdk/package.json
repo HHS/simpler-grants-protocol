@@ -71,6 +71,8 @@
     "ci": "pnpm run build && pnpm run checks && pnpm run test:coverage && pnpm run example:transforms && pnpm run test:package",
     "audit": "pnpm audit",
     "typespec": "tsp compile lib/main.tsp",
+    "sdkgen": "tsp compile sdkgen.tsp --config tspconfig.sdkgen.yaml",
+    "test:generated": "pnpm run sdkgen && vitest run --config vitest.generated.config.ts",
     "example:list": "tsx examples/list-opportunities.ts",
     "example:get": "tsx examples/get-opportunity.ts",
     "example:search": "tsx examples/search-opportunities.ts",
@@ -111,6 +113,7 @@
     "tsx": "^4.23.15",
     "typescript": "catalog:",
     "typescript-eslint": "catalog:",
+    "typespec-sdkgen-zod": "link:../../../worktrees/typespec-sdkgen-core/packages/sdkgen-zod",
     "vitest": "catalog:"
   }
 }
