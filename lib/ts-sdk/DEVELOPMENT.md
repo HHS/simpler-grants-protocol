@@ -24,6 +24,8 @@ Run `pnpm install` once from the repo root. Then run these from `lib/ts-sdk/`, o
 | `pnpm run checks`        | Run lint, format and type checks                                 |
 | `pnpm run ci`            | Run the build, checks, tests, examples and package check (CI)    |
 | `pnpm run prepare`       | Rebuild the publishable ESM artifact from `src`                  |
+| `pnpm run sdkgen`        | Regenerate the preview schemas in `src/schemas/generated/`       |
+| `pnpm run check:sdkgen`  | Fail if `src/schemas/generated/` is out of date                  |
 
 ## ESM package validation
 
@@ -46,6 +48,22 @@ needs network access; the subsequent runtime probes make no network requests.
 
 `pnpm run ci` is the authoritative CI command and runs in dependency order: the ESM build, lint and
 format and type checks, coverage, the offline transforms example, and finally the package check.
+
+## Generated schemas (preview)
+
+`src/schemas/generated/` holds Zod schemas that the `typespec-sdkgen-zod` emitter generates
+from Core, one folder per protocol version (`v0_3_0` to `v0_6_0`). It's a preview: the package
+doesn't build or export it, and the hand-written schemas in `src/schemas/zod/` are still
+what the SDK uses.
+
+- **Regenerate** with `pnpm run sdkgen` after changing Core or the emitter version, and
+  commit the result. CI runs `pnpm run check:sdkgen` and fails when the committed output
+  is out of date.
+- **Compare** with `pnpm run test:generated`. It runs the test suite with the generated
+  v0.5.0 schemas swapped in for the hand-written ones. Failures there are known
+  differences, not a CI gate.
+- **Don't edit** the generated files. Change Core's settings in
+  `lib/core/lib/sdkgen.tsp`, or this SDK's in `tspconfig.sdkgen.yaml`.
 
 ## Runbooks
 

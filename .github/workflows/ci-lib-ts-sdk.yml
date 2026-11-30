@@ -33,6 +33,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Check the generated schemas are up to date
+        run: pnpm run check:sdkgen
+
       - name: Run SDK CI
         run: pnpm --filter @common-grants/sdk run ci
 

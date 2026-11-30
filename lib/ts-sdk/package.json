@@ -72,6 +72,7 @@
     "audit": "pnpm audit",
     "typespec": "tsp compile lib/main.tsp",
     "sdkgen": "node --input-type=module -e \"import{rmSync}from'node:fs';rmSync('src/schemas/generated',{recursive:true,force:true})\" && tsp compile sdkgen.tsp --config tspconfig.sdkgen.yaml",
+    "check:sdkgen": "pnpm run sdkgen && node scripts/check-sdkgen.mjs",
     "test:generated": "vitest run --config vitest.generated.config.ts",
     "example:list": "tsx examples/list-opportunities.ts",
     "example:get": "tsx examples/get-opportunity.ts",
