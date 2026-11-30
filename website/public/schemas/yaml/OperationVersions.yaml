@@ -27,7 +27,8 @@ properties:
       the major and minor. A client requesting `0.3.0` is served `0.3.1`, so
       its entry is under `0.3.1`.
     propertyNames:
-      $ref: protocolVersion.yaml
+      type: string
+      pattern: ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$
 required:
   - versions
   - defaultVersion

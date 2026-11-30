@@ -61,12 +61,15 @@ scalar duns extends string;
 @Versioning.added(CommonGrants.Versions.v0_5)
 scalar nonEmptyString extends string;
 
+/** The pattern `protocolVersion` enforces */
+const protocolVersionPattern = "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$";
+
 /** A published CommonGrants protocol version, such as `0.6.0`
  *
  * A full `MAJOR.MINOR.PATCH` version with no `v` prefix and no leading zeros.
  */
 @example("0.6.0")
-@pattern("^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$")
+@pattern(protocolVersionPattern)
 @Versioning.added(CommonGrants.Versions.v0_6)
 scalar protocolVersion extends string;
 

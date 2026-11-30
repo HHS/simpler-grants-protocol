@@ -62,9 +62,11 @@ model OperationVersions {
    * the major and minor. A client requesting `0.3.0` is served `0.3.1`, so
    * its entry is under `0.3.1`.
    */
+  // The emitter copies this extension as-is, so it repeats the pattern: a $ref
+  // to protocolVersion would dangle in bundled or JSON output
   @TypeSpec.JsonSchema.extension(
     "propertyNames",
-    #{ $ref: "protocolVersion.yaml" }
+    #{ type: "string", pattern: Types.protocolVersionPattern }
   )
   deprecated?: Record<VersionRetirement>;
 
@@ -112,9 +114,11 @@ model VersionDiscovery {
    * the major and minor. A client requesting `0.3.0` is served `0.3.1`, so
    * its entry is under `0.3.1`.
    */
+  // The emitter copies this extension as-is, so it repeats the pattern: a $ref
+  // to protocolVersion would dangle in bundled or JSON output
   @TypeSpec.JsonSchema.extension(
     "propertyNames",
-    #{ $ref: "protocolVersion.yaml" }
+    #{ type: "string", pattern: Types.protocolVersionPattern }
   )
   deprecated?: Record<VersionRetirement>;
 
