@@ -113,7 +113,8 @@
     "tsx": "^4.23.15",
     "typescript": "catalog:",
     "typescript-eslint": "catalog:",
-    "typespec-sdkgen-zod": "link:../../../worktrees/typespec-sdkgen-core/packages/sdkgen-zod",
+    "typespec-sdkgen": "0.1.0-alpha.0",
+    "typespec-sdkgen-zod": "0.1.0-alpha.0",
     "vitest": "catalog:"
   }
 }
