@@ -14,15 +14,17 @@ test:
 	$(RUNTIME_PREFIX) pytest
 
 # Generates the Pydantic schemas from `@common-grants/core/sdkgen` into
-# tsp-output/cg_generated/. The emitter is a dev dependency of lib/core (this
-# package isn't in the pnpm workspace), so it shares Core's typespec-sdkgen.
+# common_grants_sdk/schemas/generated/, clearing it first so removed files don't
+# linger. The emitter is a dev dependency of lib/core (this package isn't in the
+# pnpm workspace), so it shares Core's typespec-sdkgen.
 SDKGEN_PYDANTIC ?= $(abspath ../core/node_modules/typespec-sdkgen-pydantic)
 sdkgen:
+	rm -rf common_grants_sdk/schemas/generated
 	cd ../core && ./node_modules/.bin/tsp compile lib/sdkgen.tsp \
 		--config ../python-sdk/tspconfig.sdkgen.yaml --emit $(SDKGEN_PYDANTIC)
 
 # Runs the tests against the generated v0.5.0 schemas (tests/_generated_schemas.py).
-test-generated: sdkgen
+test-generated:
 	$(RUNTIME_PREFIX) pytest -p tests._generated_schemas --continue-on-collection-errors
 
 build:

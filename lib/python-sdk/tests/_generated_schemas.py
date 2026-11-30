@@ -6,20 +6,17 @@ schema class in `common_grants_sdk.schemas.pydantic` that has a generated
 counterpart, in every SDK module that refers to it. Classes with no counterpart
 (SDK-only requests and responses) stay hand-written.
 
-Run `make sdkgen` first; it writes `tsp-output/cg_generated/`.
+Uses the committed output in `common_grants_sdk/schemas/generated/` (`make sdkgen`).
 """
 
 import enum
 import importlib
 import inspect
 import pkgutil
-import sys
-from pathlib import Path
 from types import ModuleType
 
 from pydantic import BaseModel
 
-SDK_ROOT = Path(__file__).resolve().parents[1]
 SCHEMAS_PACKAGE = "common_grants_sdk.schemas.pydantic"
 
 # Hand-written names whose generated counterpart is spelled differently.
@@ -59,8 +56,7 @@ def _sdk_modules() -> list[ModuleType]:
 
 
 def pytest_configure(config) -> None:  # noqa: ARG001
-    sys.path.insert(0, str(SDK_ROOT / "tsp-output"))
-    from cg_generated import v0_5_0 as generated
+    from common_grants_sdk.schemas.generated import v0_5_0 as generated
 
     modules = _sdk_modules()
 
