@@ -108,7 +108,7 @@ flowchart LR
 
     subgraph template["Template"]
     direction LR
-        HHS/simpler-grants-protocol#332["Create an Express.js API template"]
+        HHS/simpler-grants-protocol#332["Create a TypeScript API template"]
         HHS/simpler-grants-protocol#333["Create a Go API template"]
         HHS/simpler-grants-protocol#343["Create a FastAPI template ✔️"]:::Done
     end
