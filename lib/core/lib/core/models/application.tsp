@@ -114,7 +114,7 @@ model AppDefaultFilters extends Record<Filters.DefaultFilter> {
   /** `opportunityId` matches one of the following values */
   @example(#{
     operator: Filters.ArrayOperators.in,
-    value: #["ad3b469a-d89a-42d3-c439-6c1234567890"],
+    value: #["ad3b469a-d89a-42d3-a439-6c1234567890"],
   })
   opportunityId?: Filters.StringArrayFilter;
 
@@ -219,7 +219,7 @@ namespace Examples.Application {
     id: "123e4567-e89b-12d3-a456-426614174000",
     title: "My Application",
     competitionId: "123e4567-e89b-12d3-a456-426614174000",
-    opportunityId: "ad3b469a-d89a-42d3-c439-6c1234567890",
+    opportunityId: "ad3b469a-d89a-42d3-a439-6c1234567890",
     formResponses: #{ formA: formResponse },
     status: inProgressStatus,
     submittedAt: null,
