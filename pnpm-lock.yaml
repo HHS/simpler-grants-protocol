@@ -284,6 +284,9 @@ importers:
       typescript-eslint:
         specifier: 'catalog:'
         version: 8.70.1(eslint@10.11.0(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3)
+      typespec-sdkgen:
+        specifier: link:../../../worktrees/typespec-sdkgen-core/packages/sdkgen
+        version: link:../../../worktrees/typespec-sdkgen-core/packages/sdkgen
 
   lib/ts-sdk:
     dependencies:
