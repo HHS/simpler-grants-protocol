@@ -13,7 +13,7 @@ Today each SDK ships one unversioned set of schemas and a client with no version
 
 - `0.2.0 → 0.3.0` adds a required `opportunityId` to `ApplicationBase`, which a `0.2.0` payload can't supply.
 - `0.4.0 → 0.5.0` replaces `CompetitionBase.opportunityId` with a required `opportunity` reference that carries a `title`, and renames `FormBase.name` to `title`.
-- `0.5.0 → 0.4.0` drops organization identifiers, opportunity funders, and award links that `0.4.0` has no place for.
+- `0.5.0 → 0.4.0` drops opportunity identifiers and funders, award links, and organization status, aliases, and relationships, none of which `0.4.0` has a place for.
 
 Three version identities stay distinct throughout this ADR:
 
@@ -56,7 +56,7 @@ Questions for reviewers:
 
 - **Positive consequences**
   - One client can read from servers and routes on different protocol versions, with types that match each version's contract.
-  - A response is never parsed with the wrong version's schema: mismatches fail before parsing, on every page.
+  - A response confirmed in another version is never parsed with the requested version's schema: a mismatch fails before parsing, on every page.
   - Data is never silently reshaped or dropped between versions; translation is an explicit, separate step.
   - Plugins declare the contract they target, so custom fields, filters, and the plugin's client can't mix versions.
   - Unversioned imports keep working, so existing code upgrades without import changes.
@@ -68,6 +68,8 @@ Questions for reviewers:
   - The unversioned import moves to each new protocol version on SDK releases; pinned code has to use the versioned paths.
   - Requesting `0.6.0` or later from a server that predates negotiation fails until the caller lowers the version or relaxes `unconfirmedVersion`.
   - Under provisional Option A, reads tolerate a producer sending `null` where the contract forbids it, which hides that drift from consumers.
+  - Generated models reject unknown fields wherever the contract seals them. Today's hand-written models ignore unknown fields, so reads that silently dropped extra fields in `0.9.x` fail in `0.10.0`.
+  - Below `0.6.0`, an unconfirmed response is parsed as the requested version by default, with a warning; ADR 0032 treats such a response as unconfirmed (see the exception under Protocol conformance).
 
 ### Questions
 
@@ -294,7 +296,7 @@ UnconfirmedVersionError           client-side: no CG-Version-Served on a 2xx res
 
 `VersionRetiredError` subclasses `VersionUnsupportedError` because ADR 0032 tells clients to handle both the same way.
 
-- **Lifecycle.** The client parses `Deprecation` (`@<unix-timestamp>`), `Sunset` (HTTP-date), and `Link` relations (`deprecation`, `sunset`, `successor-version`, `version-history`) into a `VersionLifecycleEvent` and passes it to `onVersionLifecycle` (`on_version_lifecycle`). With no callback, it logs one warning per base URL, served version, and kind of signal, and the default can be turned off. Python uses a dedicated warning class or `logging`, not `DeprecationWarning`, which Python hides by default.
+- **Lifecycle.** The client parses `Deprecation` (`@<unix-timestamp>`), `Sunset` (HTTP-date), and `Link` relations (`deprecation`, `sunset`, `successor-version`, `version-history`) into a `VersionLifecycleEvent` and passes it to `onVersionLifecycle` (`on_version_lifecycle`). With no callback, it logs one warning per base URL, served version, and kind of signal, and the default can be turned off. [Octokit](https://github.com/octokit/request.js/blob/main/src/fetch-wrapper.ts) logs a similar warning from the same headers, and Kubernetes' [`WarningHandler`](https://pkg.go.dev/k8s.io/client-go/rest) shows the pluggable, deduplicated form. Python uses a dedicated warning class or `logging`, not `DeprecationWarning`, which Python hides by default.
 
 ### For plugin authors
 
@@ -350,11 +352,13 @@ Emitters build each version's model graph from TypeSpec's own version projection
 - **The JSON Schema output is not versioned.** It merges every version into one schema, so the published `CompetitionBase` requires both `opportunityId` (removed in `0.5.0`) and `opportunity` (added in `0.5.0`), and `FormBase` requires both `name` and `title`. No payload can satisfy them.
 - **The OpenAPI documents are versioned but incomplete.** They omit models no route references, such as some filter and person models, and OpenAPI 3.0 can't express the difference between sealed models and open models that spread `Record<unknown>`.
 
-Generated schemas preserve the behavior the hand-written schemas already guarantee in both SDKs:
+Generated schemas keep these behaviors of today's hand-written schemas:
 
-- UUIDs accept any 32-hex-digit value, not only RFC 9562 variants, so both SDKs accept the same identifiers.
-- Python numeric and boolean filters reject `bool` where an `int` is expected, because `bool` is a subclass of `int`.
-- Models that spread `Record<unknown>` (version discovery, form schemas, mapping schemas) keep unknown fields; all other models reject them.
+- UUIDs accept any variant and version, not only RFC 9562 ones.
+- Python numeric filters reject `bool` where a number is expected, because `bool` is a subclass of `int`, and boolean filters reject numbers and strings.
+
+They change one behavior: unknown fields follow the contract. Models that spread `Record<unknown>` (version discovery, form schemas, mapping schemas) keep unknown fields, and all other models reject them. Today's hand-written models ignore unknown fields instead, so this is a breaking read change in `0.10.0`.
+
 - Defaults and enum casing match the specification. Places where `0.9.x` drifted from it are corrected and listed in the `0.10.0` changelog.
 
 #### How are optional fields and `null` handled? — open for review
@@ -363,7 +367,7 @@ Generated schemas preserve the behavior the hand-written schemas already guarant
 This section describes **Option A**, the current drafting position. It is **open for review** alongside Options B and C ([evaluation](#optional-field-nullability--open-for-review)) and will be finalized with the team's nullability decision. It does not supersede [ADR 0024](/governance/adr/0024-optional-field-nullability/).
 :::
 
-- **Explicit `| null` is always kept.** Where TypeSpec declares a field nullable, both SDKs accept and send `null`, on reads and writes. This covers merge-patch payloads such as `OrgPatchData`, where `null` deletes a field ([RFC 7396](https://www.rfc-editor.org/rfc/rfc7396)), `ApplicationBase.submittedAt`, and required `unknown` values such as `CustomField.value`.
+- **Declared nullability is always kept.** Where a version's projected contract makes a field nullable, both SDKs accept and send `null`, on reads and writes. This covers every field that `MergePatchUpdate` makes nullable in merge-patch payloads such as `OrgPatchData`, where `null` deletes a field ([RFC 7396](https://www.rfc-editor.org/rfc/rfc7396)), explicit `| null` such as `ApplicationBase.submittedAt`, and required `unknown` values such as `CustomField.value`.
 - **Plain optional fields in `0.3.0`–`0.6.0`.** The published contracts declare them optional and non-nullable. On read, both SDKs treat `null` as an omitted field, so TypeScript infers `T | undefined` and Python leaves the field unset. On write, both SDKs omit unset fields and never send `null` for them; Python serializes with unset fields excluded.
 
 #### Where do TypeScript and Python intentionally differ?
@@ -403,6 +407,28 @@ Client version tracking:
 | Version-correct types    |      ✅      |        🟡         |        ✅        |
 | Single-client ergonomics |      ✅      |        ✅         |        ❌        |
 | Cross-SDK consistency    |      ✅      |        ❌         |        ✅        |
+
+Missing `CG-Version-Served`:
+
+| Criteria              | By requested version | Always error | Always warn |
+| --------------------- | :------------------: | :----------: | :---------: |
+| Version-correct types |          🟡          |      ✅      |     ❌      |
+| Incremental adoption  |          ✅          |      ❌      |     ✅      |
+
+Plugin boundary:
+
+| Criteria              | Top-level binding | Metadata only | Defer |
+| --------------------- | :---------------: | :-----------: | :---: |
+| Version-correct types |        ✅         |      ❌       |  ❌   |
+| Cross-SDK consistency |        ✅         |      🟡       |  ✅   |
+
+TypeScript date output:
+
+| Criteria              | ISO strings in TS | Keep `Date` | ISO strings in both |
+| --------------------- | :---------------: | :---------: | :-----------------: |
+| Version-correct types |        ✅         |     🟡      |         ✅          |
+| Cross-SDK consistency |        🟡         |     🟡      |         ✅          |
+| Incremental adoption  |        🟡         |     ✅      |         ❌          |
 
 Supported window:
 
@@ -520,11 +546,21 @@ A version-dependent default is best if:
 
 #### Always error — Rejected
 
-Breaks every compliant server for versions before `0.6.0`, including when the caller pinned that version.
+:::note[Bottom line]
+Always erroring is best if:
+
+- we want ADR 0032's rule applied literally to every version
+- but can compromise on failing every compliant server for versions before `0.6.0`, even when the caller pinned that version
+  :::
 
 #### Always warn — Rejected
 
-Lets a `0.6.0` request parse a `0.4.0` response with only a log line.
+:::note[Bottom line]
+Always warning is best if:
+
+- we want the fewest failures against servers that predate negotiation
+- but can compromise on a `0.6.0` request parsing a `0.4.0` response with only a log line
+  :::
 
 Two related shapes were also rejected: discovery on the first call, which hides a network round trip ([Kubernetes](https://pkg.go.dev/k8s.io/client-go/discovery) keeps discovery as its own client), and a mutable `client.lastResponse`, which is unsafe under concurrent requests.
 
@@ -612,11 +648,21 @@ A top-level binding is best if:
 
 #### Metadata-only field — Rejected
 
-A field on `meta` alone would describe the version without selecting schemas, so TypeScript would still compile against the latest version. Python's metadata model isn't generic, so the version wouldn't stay a literal type.
+:::note[Bottom line]
+A metadata-only field is best if:
+
+- we only want registries to display a plugin's target version
+- but can compromise on schemas still compiling against the latest version, and on Python losing the literal type because its metadata model isn't generic
+  :::
 
 #### Defer all plugin versioning — Rejected
 
-Leaves plugins with no way to target anything but the latest version when the SDKs start bundling several.
+:::note[Bottom line]
+Deferring is best if:
+
+- we want plugin versioning decided together with cross-version translation
+- but can compromise on plugins targeting only the latest version once the SDKs bundle several
+  :::
 
 ### Supported window and packaging
 
@@ -631,11 +677,21 @@ Starting at `0.3.0` is best if:
 
 #### `0.4.0` to latest — Rejected
 
-Leaves out servers still on `0.3.0`.
+:::note[Bottom line]
+Starting at `0.4.0` is best if:
+
+- we want the smallest first bundle
+- but can compromise on leaving out servers still on `0.3.0`
+  :::
 
 #### `0.1.0` to latest — Rejected
 
-Carries early-draft shapes, such as `{id}` path parameters, that no released SDK shipped and no adopter needs.
+:::note[Bottom line]
+Starting at `0.1.0` is best if:
+
+- we want every published version available
+- but can compromise on carrying early-draft shapes, such as `{id}` path parameters, that no released SDK shipped
+  :::
 
 Bundling every version without a limit has not scaled elsewhere. [Azure's Python management libraries](https://github.com/Azure/azure-sdk-for-python/issues/41903) converted their multi-API packages to a single API version to cut package size, and [githubkit 0.16.0](https://github.com/yanyongyu/githubkit/releases/tag/v0.16.0) moved non-latest schema versions into separately installed packages. Retiring old versions on a schedule follows [Shopify's](https://shopify.dev/docs/api/usage/versioning) rolling support window.
 
@@ -652,28 +708,27 @@ Splitting date types by language is best if:
 
 #### Keep `Date` transforms — Rejected
 
-Keeps the off-by-one deadline risk, the `structuredClone()` failure, and the transform friction in schema generation.
+:::note[Bottom line]
+Keeping `Date` transforms is best if:
+
+- we want no breaking change to TypeScript date fields
+- but can compromise on the off-by-one deadline risk, the `structuredClone()` failure, and transform friction in schema generation
+  :::
 
 #### ISO strings in both SDKs — Rejected
 
-Python's `date` and `datetime` are the standard library types Pydantic users expect, and they don't share the JavaScript `Date` problems.
+:::note[Bottom line]
+ISO strings in both SDKs are best if:
 
-### Existing patterns
-
-| SDK                                                                             | Version model                                    | Lesson for this ADR                                             |
-| ------------------------------------------------------------------------------- | ------------------------------------------------ | --------------------------------------------------------------- |
-| [Stripe](https://github.com/stripe/stripe-node)                                 | Latest types per SDK major; per-request override | Older versions lose static types                                |
-| [githubkit](https://github.com/yanyongyu/githubkit)                             | A module per API version; `github.rest(version)` | Literal-overloaded version selection works with Pydantic        |
-| [Octokit](https://github.com/octokit/request.js/blob/main/src/fetch-wrapper.ts) | Latest types; version header                     | Logs a warning from `Deprecation`, `Sunset`, and `Link` headers |
-| [Kubernetes](https://pkg.go.dev/k8s.io/client-go/rest)                          | Per-version clients; separate discovery client   | Explicit discovery; pluggable, deduplicated warning handlers    |
-| [Azure Python](https://github.com/Azure/azure-sdk-for-python/issues/41903)      | Multi-API packages converted to one API version  | Unbounded multi-version packages don't scale                    |
-| [Zod](https://zod.dev/v4/versioning)                                            | Permanent `zod/v3` and `zod/v4/core` subpaths    | Versioned subpaths; libraries pin them, not the root            |
+- we want identical date values in both languages
+- but can compromise on Python giving up the standard `date` and `datetime` types Pydantic users expect, which don't share the JavaScript `Date` problems
+  :::
 
 ### Protocol conformance
 
 | Aspect                             | Convention                                                                                                                           | Conforms / Diverges                                                                   |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
-| Version selection and confirmation | ADR 0032: `CG-Version`, `CG-Version-Served`, major and minor match, `/common-grants/` only                                           | Conforms                                                                              |
+| Version selection and confirmation | ADR 0032: `CG-Version`, `CG-Version-Served`, major and minor match, `/common-grants/` only                                           | **Diverges (scoped exception)**: unconfirmed responses below `0.6.0` (see below)      |
 | Discovery and open models          | ADR 0032: `GET /common-grants/versions`, unknown fields ignored, 404 means not published                                             | Conforms                                                                              |
 | Version errors                     | ADR 0032: 400 `version.malformed` / `version.conflict`, 406 `version.unsupported` / `version.retired`                                | Conforms                                                                              |
 | Lifecycle headers                  | ADR 0032: `Deprecation`, `Sunset`, `Link`                                                                                            | Conforms                                                                              |
@@ -684,7 +739,9 @@ Python's `date` and `datetime` are the standard library types Pydantic users exp
 | Plugin structure and transport     | [ADR 0022](/governance/adr/0022-plugin-framework/): functional top-level keys; transport out of scope                                | Conforms (additive): adds an optional top-level `protocolVersion`, mirrored on `meta` |
 | Optional-field nullability         | [ADR 0024](/governance/adr/0024-optional-field-nullability/): `null` means "doesn't apply", absent means "not provided"              | **Diverges — provisional, open for review** (see the exception below)                 |
 
-**ADR exception — ADR 0024 (provisional, open for review).** Under provisional Option A, the SDKs read `null` on plain optional fields as absent, which ADR 0024 says consumers must not do. Conformance fails for the frozen `0.3.0`–`0.6.0` contracts because their published documents declare those fields non-nullable: a three-state reading contradicts them, and applied without care it would turn merge-patch deletes into "doesn't apply". Explicit `| null` fields keep their meaning in every option. **This ADR does not supersede ADR 0024.** The disposition will follow the team's nullability decision: either a scoped SDK exception limited to the frozen versions (Option A), a superseding ADR that makes `null` opt-in per field (Option B), or a Core change in `0.7.0` that fulfills ADR 0024 (Option C).
+**ADR exception — ADR 0032, unconfirmed responses.** ADR 0032 says a successful response without `CG-Version-Served` must not be read as the requested version. By default, the SDKs parse it as the requested version when that version is earlier than `0.6.0`, with a warning. Conformance fails consumers of compliant `0.3.0`–`0.5.0` servers: those contracts predate the header, so every response they send is unconfirmed, and a literal reading would make the SDKs unusable against them. The exception is scoped: it applies only below `0.6.0`, it always warns, `unconfirmedVersion: "error"` restores the literal rule, and from `0.6.0` the default is the literal rule.
+
+**ADR exception — ADR 0024 (provisional, open for review).** Under provisional Option A, the SDKs read `null` on plain optional fields as absent, which ADR 0024 says consumers must not do. Conformance fails for the frozen `0.3.0`–`0.6.0` contracts because their published documents declare those fields non-nullable: a three-state reading contradicts them, and applied without care it would turn merge-patch deletes into "doesn't apply". Fields the contract makes nullable keep their meaning in every option. **This ADR does not supersede ADR 0024.** The disposition will follow the team's nullability decision: either a scoped SDK exception limited to the frozen versions (Option A), a superseding ADR that makes `null` opt-in per field (Option B), or a Core change in `0.7.0` that fulfills ADR 0024 (Option C).
 
 ### Cross-cutting considerations
 
@@ -694,4 +751,4 @@ Python's `date` and `datetime` are the standard library types Pydantic users exp
 - **Reliability:** every page is checked against the requested version, which stays safe during rolling deployments. Responses that aren't JSON produce `ApiError`. Views never close the parent's connections.
 - **Performance:** side-effect-free subpaths keep tree-shaking, and lazily loaded Python submodules keep imports fast.
 - **Cost:** N/A — the SDKs run in consumers' environments, and package size is bounded by the retention policy.
-- **Operations:** breaking changes (TypeScript dates, pruning retired versions) ship only in documented breaking SDK releases. Unversioned imports stay as aliases to the latest version.
+- **Operations:** breaking changes (TypeScript dates, unknown fields rejected on sealed models, pruning retired versions) ship only in documented breaking SDK releases. Unversioned imports stay as aliases to the latest version.
