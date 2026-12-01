@@ -14,9 +14,9 @@ test:
 	$(RUNTIME_PREFIX) pytest
 
 # Generates the Pydantic schemas from `@common-grants/core/sdkgen` into
-# tsp-output/cg_generated/. typespec-sdkgen isn't published yet, so this runs a
-# local build of the emitter; set SDKGEN_PYDANTIC to its package folder.
-SDKGEN_PYDANTIC ?= $(abspath ../../../worktrees/typespec-sdkgen-core/packages/sdkgen-pydantic)
+# tsp-output/cg_generated/. The emitter is a dev dependency of lib/core (this
+# package isn't in the pnpm workspace), so it shares Core's typespec-sdkgen.
+SDKGEN_PYDANTIC ?= $(abspath ../core/node_modules/typespec-sdkgen-pydantic)
 sdkgen:
 	cd ../core && ./node_modules/.bin/tsp compile lib/sdkgen.tsp \
 		--config ../python-sdk/tspconfig.sdkgen.yaml --emit $(SDKGEN_PYDANTIC)
