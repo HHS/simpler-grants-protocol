@@ -11,8 +11,8 @@
   },
   "failures": {
     "__tests__/awards-public-api.spec.ts > award public API exports award schemas, inferred types and constants with recipient extensions": {
-      "group": "inconsistent-1192",
-      "reason": "Accepts `null` on a field that today's SDK declares `.optional()`."
+      "group": "spec",
+      "reason": "`null` on an optional property means unset, so it's accepted and dropped where today's SDK rejected it (D8, D16, D39)."
     },
     "__tests__/client/awards.spec.ts > Awards auto-paginates with client limits while explicit pages preserve their envelope": {
       "group": "deferred",
@@ -26,13 +26,17 @@
       "group": "sdk-only",
       "reason": "The coverage test reads the hand-written EXTENSIBLE_SCHEMA_MAP, not the generated EXTENSIBLE_SCHEMAS."
     },
+    "__tests__/extensions/transforms.spec.ts > buildTransforms — null preservation (three-state) validates a null-bearing toCommon result against a .nullish() Zod schema": {
+      "group": "spec",
+      "reason": "`null` on an optional property means unset, so it's accepted and dropped where today's SDK rejected it (D8, D16, D39)."
+    },
     "__tests__/schemas/zod/awards.spec.ts > award model schemas enforces award field presence and preserves protocol date wire formats": {
-      "group": "inconsistent-1192",
-      "reason": "Accepts `null` on a field that today's SDK declares `.optional()`."
+      "group": "spec",
+      "reason": "`null` on an optional property means unset, so it's accepted and dropped where today's SDK rejected it (D8, D16, D39)."
     },
     "__tests__/schemas/zod/awards.spec.ts > award model schemas matches emitted contracts and validates nested award data": {
-      "group": "inconsistent-1192",
-      "reason": "Accepts `null` on a field that today's SDK declares `.optional()`. The status object also isn't sealed (D7)."
+      "group": "spec",
+      "reason": "`null` on an optional property means unset, so it's accepted and dropped where today's SDK rejected it (D8, D16, D39). The status object also isn't sealed (D7)."
     },
     "__tests__/schemas/zod/awards.spec.ts > award model schemas retains named filter constraints and applies only emitted sorting rules": {
       "group": "unknown-keys",
@@ -43,8 +47,8 @@
       "reason": "`AwdFilters` accepts keys it doesn't declare."
     },
     "__tests__/schemas/zod/fields.spec.ts > Name Schema should match Name.yaml": {
-      "group": "inconsistent-1192",
-      "reason": "Accepts `null` on a field that today's SDK declares `.optional()`."
+      "group": "spec",
+      "reason": "`null` on an optional property means unset, so it's accepted and dropped where today's SDK rejected it (D8, D16, D39)."
     },
     "__tests__/schemas/zod/fields.spec.ts > SystemMetadata Schema should validate a valid SystemMetadata": {
       "group": "deferred",
@@ -59,8 +63,8 @@
       "reason": "A nested identifier accepts unknown keys."
     },
     "__tests__/schemas/zod/identifiers.spec.ts > SystemId Schema should match SystemId.yaml, enforcing UUID on primary and historical ids": {
-      "group": "inconsistent-1192",
-      "reason": "Accepts `null` on a field that today's SDK declares `.optional()`. It also accepts unknown keys (D7)."
+      "group": "spec",
+      "reason": "`null` on an optional property means unset, so it's accepted and dropped where today's SDK rejected it (D8, D16, D39). It also accepts unknown keys (D7)."
     },
     "__tests__/schemas/zod/models.spec.ts > OppTimeline Schema should validate a valid OppTimeline": {
       "group": "deferred",
@@ -71,16 +75,16 @@
       "reason": "`createdAt` given as a `Date` is rejected; date-times stay strings (S2)."
     },
     "__tests__/schemas/zod/models.spec.ts > OpportunityBase Schema should reject invalid funders and identifiers shapes": {
-      "group": "inconsistent-1192",
-      "reason": "Accepts `null` on a field that today's SDK declares `.optional()`."
+      "group": "spec",
+      "reason": "`null` on an optional property means unset, so it's accepted and dropped where today's SDK rejected it (D8, D16, D39)."
     },
     "__tests__/schemas/zod/models.spec.ts > OpportunityDetails Schema should preserve an arbitrary competitions shape without validating it": {
       "group": "deferred",
       "reason": "`competitions` isn't generated (S5, D13)."
     },
     "__tests__/schemas/zod/models.spec.ts > OpportunityDetails Schema should raise an error when awards is explicitly null": {
-      "group": "inconsistent-1192",
-      "reason": "Accepts `null` on a field that today's SDK declares `.optional()`."
+      "group": "spec",
+      "reason": "`null` on an optional property means unset, so it's accepted and dropped where today's SDK rejected it (D8, D16, D39)."
     },
     "__tests__/schemas/zod/models.spec.ts > OpportunityDetails Schema should reject a non-array competitions value": {
       "group": "deferred",

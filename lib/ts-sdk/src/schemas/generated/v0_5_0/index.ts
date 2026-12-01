@@ -134,7 +134,7 @@ export interface PCSClassSchema extends _PCSClassSchema {}
 export const PCSClassSchema: PCSClassSchema = _PCSClassSchema;
 export type PCSClass = z.infer<typeof PCSClassSchema>;
 
-const _EventBaseSchema = z.object({name: z.string(), eventType: EventTypeSchema, description: z.string().nullish()});
+const _EventBaseSchema = z.object({name: z.string(), eventType: EventTypeSchema, description: z.codec(z.string().nullable().optional(), z.string().optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })});
 type _EventBaseSchema = typeof _EventBaseSchema;
 export interface EventBaseSchema extends _EventBaseSchema {}
 /**
@@ -144,7 +144,7 @@ export const EventBaseSchema: EventBaseSchema = _EventBaseSchema;
 export type EventBase = z.infer<typeof EventBaseSchema>;
 export type EventBaseInput = z.input<typeof EventBaseSchema>;
 
-const _SingleDateEventSchema = EventBaseSchema.extend({eventType: z.literal("singleDate"), date: IsoDateSchema, time: IsoTimeSchema.nullish()}).meta({ examples: [{"name":"Opportunity posted date","eventType":"singleDate","date":"2024-01-15","description":"Opportunity is posted publicly"},{"name":"Opportunity close date","eventType":"singleDate","date":"2024-12-31","time":"17:00:00","description":"Opportunity closes for all applications"}] });
+const _SingleDateEventSchema = EventBaseSchema.extend({eventType: z.literal("singleDate"), date: IsoDateSchema, time: z.codec(IsoTimeSchema.nullable().optional(), IsoTimeSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })}).meta({ examples: [{"name":"Opportunity posted date","eventType":"singleDate","date":"2024-01-15","description":"Opportunity is posted publicly"},{"name":"Opportunity close date","eventType":"singleDate","date":"2024-12-31","time":"17:00:00","description":"Opportunity closes for all applications"}] });
 type _SingleDateEventSchema = typeof _SingleDateEventSchema;
 export interface SingleDateEventSchema extends _SingleDateEventSchema {}
 /**
@@ -154,7 +154,7 @@ export const SingleDateEventSchema: SingleDateEventSchema = _SingleDateEventSche
 export type SingleDateEvent = z.infer<typeof SingleDateEventSchema>;
 export type SingleDateEventInput = z.input<typeof SingleDateEventSchema>;
 
-const _DateRangeEventSchema = EventBaseSchema.extend({eventType: z.literal("dateRange"), startDate: IsoDateSchema, startTime: IsoTimeSchema.nullish(), endDate: IsoDateSchema, endTime: IsoTimeSchema.nullish()}).meta({ examples: [{"name":"Period of Performance","eventType":"dateRange","startDate":"2024-01-01","endDate":"2024-12-31","description":"Period of performance for the grant"},{"name":"Application period","eventType":"dateRange","startDate":"2024-01-01","endDate":"2024-01-31","endTime":"17:00:00","description":"Primary application period for the grant opportunity"}] });
+const _DateRangeEventSchema = EventBaseSchema.extend({eventType: z.literal("dateRange"), startDate: IsoDateSchema, startTime: z.codec(IsoTimeSchema.nullable().optional(), IsoTimeSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), endDate: IsoDateSchema, endTime: z.codec(IsoTimeSchema.nullable().optional(), IsoTimeSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })}).meta({ examples: [{"name":"Period of Performance","eventType":"dateRange","startDate":"2024-01-01","endDate":"2024-12-31","description":"Period of performance for the grant"},{"name":"Application period","eventType":"dateRange","startDate":"2024-01-01","endDate":"2024-01-31","endTime":"17:00:00","description":"Primary application period for the grant opportunity"}] });
 type _DateRangeEventSchema = typeof _DateRangeEventSchema;
 export interface DateRangeEventSchema extends _DateRangeEventSchema {}
 /**
@@ -164,7 +164,7 @@ export const DateRangeEventSchema: DateRangeEventSchema = _DateRangeEventSchema;
 export type DateRangeEvent = z.infer<typeof DateRangeEventSchema>;
 export type DateRangeEventInput = z.input<typeof DateRangeEventSchema>;
 
-const _OtherEventSchema = EventBaseSchema.extend({eventType: z.literal("other"), details: z.string().nullish(), description: z.string().nullish().meta({ examples: ["Applications begin being accepted"] })}).meta({ examples: [{"name":"Info sessions","eventType":"other","details":"Every other Tuesday at 10:00 AM during the application period","description":"Info sessions for the opportunity"}] });
+const _OtherEventSchema = EventBaseSchema.extend({eventType: z.literal("other"), details: z.codec(z.string().nullable().optional(), z.string().optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), description: z.codec(z.string().nullable().optional(), z.string().optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }).meta({ examples: ["Applications begin being accepted"] })}).meta({ examples: [{"name":"Info sessions","eventType":"other","details":"Every other Tuesday at 10:00 AM during the application period","description":"Info sessions for the opportunity"}] });
 type _OtherEventSchema = typeof _OtherEventSchema;
 export interface OtherEventSchema extends _OtherEventSchema {}
 /**
@@ -183,7 +183,7 @@ export interface EventSchema extends _EventSchema {}
 export const EventSchema: EventSchema = _EventSchema;
 export type Event = z.infer<typeof EventSchema>;
 
-const _CustomFieldSchema = z.object({name: z.string(), fieldType: CustomFieldTypeSchema, schema: z.url().nullish(), value: z.unknown(), description: z.string().nullish()}).meta({ examples: [{"name":"programArea","fieldType":"string","value":"Healthcare Innovation","description":"Primary focus area of the grant program","schema":"https://example.com/program-areas.json"},{"name":"eligibilityType","fieldType":"array","value":["nonprofit","academic"],"description":"Types of eligible organizations"}] });
+const _CustomFieldSchema = z.object({name: z.string(), fieldType: CustomFieldTypeSchema, schema: z.codec(z.url().nullable().optional(), z.url().optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), value: z.unknown(), description: z.codec(z.string().nullable().optional(), z.string().optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })}).meta({ examples: [{"name":"programArea","fieldType":"string","value":"Healthcare Innovation","description":"Primary focus area of the grant program","schema":"https://example.com/program-areas.json"},{"name":"eligibilityType","fieldType":"array","value":["nonprofit","academic"],"description":"Types of eligible organizations"}] });
 type _CustomFieldSchema = typeof _CustomFieldSchema;
 export interface CustomFieldSchema extends _CustomFieldSchema {}
 /**
@@ -193,7 +193,7 @@ export const CustomFieldSchema: CustomFieldSchema = _CustomFieldSchema;
 export type CustomField = z.infer<typeof CustomFieldSchema>;
 export type CustomFieldInput = z.input<typeof CustomFieldSchema>;
 
-export const ExtensibleEnumTSchema = <T extends z.ZodType>(tSchema: T) => z.object({value: tSchema, customValue: z.string().nullish(), description: z.string().nullish()});
+export const ExtensibleEnumTSchema = <T extends z.ZodType>(tSchema: T) => z.object({value: tSchema, customValue: z.codec(z.string().nullable().optional(), z.string().optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), description: z.codec(z.string().nullable().optional(), z.string().optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })});
 export type ExtensibleEnumT<T> = z.infer<ReturnType<typeof ExtensibleEnumTSchema<z.ZodType<T>>>>;
 
 const _ExtensibleEnumSchema = ExtensibleEnumTSchema(z.unknown()).meta({ examples: [{"value":"custom","customValue":"underReview","description":"The application is under review by the program team"}] });
@@ -226,7 +226,7 @@ export const MoneySchema: MoneySchema = _MoneySchema;
 export type Money = z.infer<typeof MoneySchema>;
 export type MoneyInput = z.input<typeof MoneySchema>;
 
-const _AddressSchema = z.object({street1: z.string(), street2: z.string().nullish(), city: z.string(), stateOrProvince: z.string(), country: z.string(), postalCode: z.string(), latitude: z.number().nullish(), longitude: z.number().nullish(), geography: z.record(z.string(), z.unknown()).nullish()}).meta({ examples: [{"street1":"123 Main St","city":"Anytown","stateOrProvince":"CA","country":"US","postalCode":"12345"}] });
+const _AddressSchema = z.object({street1: z.string(), street2: z.codec(z.string().nullable().optional(), z.string().optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), city: z.string(), stateOrProvince: z.string(), country: z.string(), postalCode: z.string(), latitude: z.codec(z.number().nullable().optional(), z.number().optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), longitude: z.codec(z.number().nullable().optional(), z.number().optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), geography: z.codec(z.record(z.string(), z.unknown()).nullable().optional(), z.record(z.string(), z.unknown()).optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })}).meta({ examples: [{"street1":"123 Main St","city":"Anytown","stateOrProvince":"CA","country":"US","postalCode":"12345"}] });
 type _AddressSchema = typeof _AddressSchema;
 export interface AddressSchema extends _AddressSchema {}
 /**
@@ -236,7 +236,7 @@ export const AddressSchema: AddressSchema = _AddressSchema;
 export type Address = z.infer<typeof AddressSchema>;
 export type AddressInput = z.input<typeof AddressSchema>;
 
-const _AddressCollectionSchema = z.object({primary: AddressSchema, otherAddresses: z.record(z.string(), AddressSchema).nullish()}).meta({ examples: [{"primary":{"street1":"123 Main St","city":"Anytown","stateOrProvince":"CA","country":"US","postalCode":"12345"},"otherAddresses":{"work":{"street1":"123 Main St","city":"Anytown","stateOrProvince":"CA","country":"US","postalCode":"12345"},"home":{"street1":"123 Main St","city":"Anytown","stateOrProvince":"CA","country":"US","postalCode":"12345"}}},{"primary":{"street1":"456 Main St","street2":"Suite 100","city":"Anytown","stateOrProvince":"CA","country":"US","postalCode":"12345"},"otherAddresses":{"satellite":{"street1":"456 Main St","street2":"Suite 100","city":"Anytown","stateOrProvince":"CA","country":"US","postalCode":"12345"},"international":{"street1":"123 Rue Principale","city":"Montreal","stateOrProvince":"QC","country":"CA","postalCode":"H2Y 1C6"}}}] });
+const _AddressCollectionSchema = z.object({primary: AddressSchema, otherAddresses: z.codec(z.record(z.string(), AddressSchema).nullable().optional(), z.record(z.string(), AddressSchema).optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })}).meta({ examples: [{"primary":{"street1":"123 Main St","city":"Anytown","stateOrProvince":"CA","country":"US","postalCode":"12345"},"otherAddresses":{"work":{"street1":"123 Main St","city":"Anytown","stateOrProvince":"CA","country":"US","postalCode":"12345"},"home":{"street1":"123 Main St","city":"Anytown","stateOrProvince":"CA","country":"US","postalCode":"12345"}}},{"primary":{"street1":"456 Main St","street2":"Suite 100","city":"Anytown","stateOrProvince":"CA","country":"US","postalCode":"12345"},"otherAddresses":{"satellite":{"street1":"456 Main St","street2":"Suite 100","city":"Anytown","stateOrProvince":"CA","country":"US","postalCode":"12345"},"international":{"street1":"123 Rue Principale","city":"Montreal","stateOrProvince":"QC","country":"CA","postalCode":"H2Y 1C6"}}}] });
 type _AddressCollectionSchema = typeof _AddressCollectionSchema;
 export interface AddressCollectionSchema extends _AddressCollectionSchema {}
 /**
@@ -246,7 +246,7 @@ export const AddressCollectionSchema: AddressCollectionSchema = _AddressCollecti
 export type AddressCollection = z.infer<typeof AddressCollectionSchema>;
 export type AddressCollectionInput = z.input<typeof AddressCollectionSchema>;
 
-export const IdentifierTSchema = <Id extends z.ZodType, Code extends z.ZodType>(idSchema: Id, codeSchema: Code) => z.object({registry: z.object({code: codeSchema.nullish(), url: z.url().nullish()}).nullish(), id: idSchema.nullish(), allIds: z.array(z.object({id: idSchema, status: IdentifierStatusSchema})).nullish()});
+export const IdentifierTSchema = <Id extends z.ZodType, Code extends z.ZodType>(idSchema: Id, codeSchema: Code) => z.object({registry: z.codec(z.object({code: z.codec(codeSchema.nullable().optional(), codeSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), url: z.codec(z.url().nullable().optional(), z.url().optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })}).nullable().optional(), z.object({code: z.codec(codeSchema.nullable().optional(), codeSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), url: z.codec(z.url().nullable().optional(), z.url().optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })}).optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), id: z.codec(idSchema.nullable().optional(), idSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), allIds: z.codec(z.array(z.object({id: idSchema, status: IdentifierStatusSchema})).nullable().optional(), z.array(z.object({id: idSchema, status: IdentifierStatusSchema})).optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })});
 export type IdentifierT<Id, Code> = z.infer<ReturnType<typeof IdentifierTSchema<z.ZodType<Id>, z.ZodType<Code>>>>;
 
 const _IdentifierSchema = IdentifierTSchema(z.string(), z.string()).meta({ examples: [{"registry":{"code":"org:us:ein","url":"https://commongrants.org/registries/org-us-ein"},"id":"123456789"},{"registry":{"code":"org:us:ein","url":"https://commongrants.org/registries/org-us-ein"},"id":"123456789","allIds":[{"id":"123456789","status":"active"},{"id":"987654321","status":"archived"}]}] });
@@ -276,7 +276,7 @@ export const SystemIdSchema: SystemIdSchema = _SystemIdSchema;
 export type SystemId = z.infer<typeof SystemIdSchema>;
 export type SystemIdInput = z.input<typeof SystemIdSchema>;
 
-const _IdentifierCollectionSchema = z.object({systemId: SystemIdSchema.nullish(), otherIds: z.record(z.string(), IdentifierSchema).nullish()}).meta({ examples: [{"systemId":{"registry":{"code":"org:grants.gov:system","url":"https://commongrants.org/registries/org-grants-gov-system"},"id":"01912a8b-7c3d-7890-abcd-ef1234567890"},"otherIds":{"org:candid:bridge":{"registry":{"code":"org:candid:bridge"},"id":"1234567"}}}] });
+const _IdentifierCollectionSchema = z.object({systemId: z.codec(SystemIdSchema.nullable().optional(), SystemIdSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), otherIds: z.codec(z.record(z.string(), IdentifierSchema).nullable().optional(), z.record(z.string(), IdentifierSchema).optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })}).meta({ examples: [{"systemId":{"registry":{"code":"org:grants.gov:system","url":"https://commongrants.org/registries/org-grants-gov-system"},"id":"01912a8b-7c3d-7890-abcd-ef1234567890"},"otherIds":{"org:candid:bridge":{"registry":{"code":"org:candid:bridge"},"id":"1234567"}}}] });
 type _IdentifierCollectionSchema = typeof _IdentifierCollectionSchema;
 export interface IdentifierCollectionSchema extends _IdentifierCollectionSchema {}
 /**
@@ -286,7 +286,7 @@ export const IdentifierCollectionSchema: IdentifierCollectionSchema = _Identifie
 export type IdentifierCollection = z.infer<typeof IdentifierCollectionSchema>;
 export type IdentifierCollectionInput = z.input<typeof IdentifierCollectionSchema>;
 
-const _NameSchema = z.object({prefix: z.string().nullish(), firstName: z.string(), middleName: z.string().nullish(), lastName: z.string(), suffix: z.string().nullish()}).meta({ examples: [{"prefix":"Dr.","firstName":"Jane","middleName":"Edward","lastName":"Doe","suffix":"Jr."}] });
+const _NameSchema = z.object({prefix: z.codec(z.string().nullable().optional(), z.string().optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), firstName: z.string(), middleName: z.codec(z.string().nullable().optional(), z.string().optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), lastName: z.string(), suffix: z.codec(z.string().nullable().optional(), z.string().optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })}).meta({ examples: [{"prefix":"Dr.","firstName":"Jane","middleName":"Edward","lastName":"Doe","suffix":"Jr."}] });
 type _NameSchema = typeof _NameSchema;
 export interface NameSchema extends _NameSchema {}
 /**
@@ -296,7 +296,7 @@ export const NameSchema: NameSchema = _NameSchema;
 export type Name = z.infer<typeof NameSchema>;
 export type NameInput = z.input<typeof NameSchema>;
 
-const _PhoneSchema = z.object({countryCode: z.string().regex(/^\+[1-9][0-9]{0,3}$/), number: z.string(), extension: z.string().nullish(), isMobile: z.boolean().default(false)}).meta({ examples: [{"countryCode":"+1","number":"444-456-1230","isMobile":true},{"countryCode":"+1","number":"555-123-4567","extension":"123","isMobile":false}] });
+const _PhoneSchema = z.object({countryCode: z.string().regex(/^\+[1-9][0-9]{0,3}$/), number: z.string(), extension: z.codec(z.string().nullable().optional(), z.string().optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), isMobile: z.boolean().default(false)}).meta({ examples: [{"countryCode":"+1","number":"444-456-1230","isMobile":true},{"countryCode":"+1","number":"555-123-4567","extension":"123","isMobile":false}] });
 type _PhoneSchema = typeof _PhoneSchema;
 export interface PhoneSchema extends _PhoneSchema {}
 /**
@@ -306,7 +306,7 @@ export const PhoneSchema: PhoneSchema = _PhoneSchema;
 export type Phone = z.infer<typeof PhoneSchema>;
 export type PhoneInput = z.input<typeof PhoneSchema>;
 
-const _PhoneCollectionSchema = z.object({primary: PhoneSchema, fax: PhoneSchema.nullish(), otherPhones: z.record(z.string(), PhoneSchema).nullish()}).meta({ examples: [{"primary":{"countryCode":"+1","number":"444-456-1230","isMobile":true},"otherPhones":{"home":{"countryCode":"+1","number":"333-456-1230","isMobile":false}}},{"primary":{"countryCode":"+1","number":"444-456-1230","isMobile":true},"fax":{"countryCode":"+1","number":"555-123-4567","extension":"123","isMobile":false},"otherPhones":{"support":{"countryCode":"+1","number":"333-456-1230","isMobile":false},"marketing":{"countryCode":"+1","number":"444-456-1230","isMobile":true}}}] });
+const _PhoneCollectionSchema = z.object({primary: PhoneSchema, fax: z.codec(PhoneSchema.nullable().optional(), PhoneSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), otherPhones: z.codec(z.record(z.string(), PhoneSchema).nullable().optional(), z.record(z.string(), PhoneSchema).optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })}).meta({ examples: [{"primary":{"countryCode":"+1","number":"444-456-1230","isMobile":true},"otherPhones":{"home":{"countryCode":"+1","number":"333-456-1230","isMobile":false}}},{"primary":{"countryCode":"+1","number":"444-456-1230","isMobile":true},"fax":{"countryCode":"+1","number":"555-123-4567","extension":"123","isMobile":false},"otherPhones":{"support":{"countryCode":"+1","number":"333-456-1230","isMobile":false},"marketing":{"countryCode":"+1","number":"444-456-1230","isMobile":true}}}] });
 type _PhoneCollectionSchema = typeof _PhoneCollectionSchema;
 export interface PhoneCollectionSchema extends _PhoneCollectionSchema {}
 /**
@@ -316,7 +316,7 @@ export const PhoneCollectionSchema: PhoneCollectionSchema = _PhoneCollectionSche
 export type PhoneCollection = z.infer<typeof PhoneCollectionSchema>;
 export type PhoneCollectionInput = z.input<typeof PhoneCollectionSchema>;
 
-const _PCSTermSchema = z.object({term: z.string(), class: PCSClassSchema, code: z.string().regex(/^[A-Z]{2}[0-9]{6}$/).meta({ examples: ["UC000000"] }), description: z.string().nullish()}).meta({ examples: [{"term":"Hospital","class":"Organization types","description":"Institutions with the primary purpose of providing in-patient physical and mental health services...","code":"EO000000"}] });
+const _PCSTermSchema = z.object({term: z.string(), class: PCSClassSchema, code: z.string().regex(/^[A-Z]{2}[0-9]{6}$/).meta({ examples: ["UC000000"] }), description: z.codec(z.string().nullable().optional(), z.string().optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })}).meta({ examples: [{"term":"Hospital","class":"Organization types","description":"Institutions with the primary purpose of providing in-patient physical and mental health services...","code":"EO000000"}] });
 type _PCSTermSchema = typeof _PCSTermSchema;
 export interface PCSTermSchema extends _PCSTermSchema {}
 /**
@@ -396,7 +396,7 @@ export const PCSTransactionTypeSchema: PCSTransactionTypeSchema = _PCSTransactio
 export type PCSTransactionType = z.infer<typeof PCSTransactionTypeSchema>;
 export type PCSTransactionTypeInput = z.input<typeof PCSTransactionTypeSchema>;
 
-const _EmailCollectionSchema = z.object({primary: EmailSchema, otherEmails: z.record(z.string(), EmailSchema).nullish()}).meta({ examples: [{"primary":"john.doe@example.com","otherEmails":{"work":"john.doe@work.com","personal":"john.doe@gmail.com","school":"john.doe@school.edu"}}] });
+const _EmailCollectionSchema = z.object({primary: EmailSchema, otherEmails: z.codec(z.record(z.string(), EmailSchema).nullable().optional(), z.record(z.string(), EmailSchema).optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })}).meta({ examples: [{"primary":"john.doe@example.com","otherEmails":{"work":"john.doe@work.com","personal":"john.doe@gmail.com","school":"john.doe@school.edu"}}] });
 type _EmailCollectionSchema = typeof _EmailCollectionSchema;
 export interface EmailCollectionSchema extends _EmailCollectionSchema {}
 /**
@@ -406,7 +406,7 @@ export const EmailCollectionSchema: EmailCollectionSchema = _EmailCollectionSche
 export type EmailCollection = z.infer<typeof EmailCollectionSchema>;
 export type EmailCollectionInput = z.input<typeof EmailCollectionSchema>;
 
-const _FileSchema = z.object({downloadUrl: z.url(), name: z.string(), description: z.string().nullish(), sizeInBytes: z.number().nullish(), mimeType: z.string().nullish(), createdAt: z.iso.datetime({ offset: true }), lastModifiedAt: z.iso.datetime({ offset: true })}).meta({ examples: [{"downloadUrl":"https://example.com/image.png","name":"image.png","sizeInBytes":1000,"mimeType":"image/png","createdAt":"2025-01-01T17:01:01Z","lastModifiedAt":"2025-01-02T17:30:00Z"},{"downloadUrl":"https://example.com/file.pdf","name":"example.pdf","description":"A PDF file with instructions","sizeInBytes":1000,"mimeType":"application/pdf","createdAt":"2025-01-01T17:01:01Z","lastModifiedAt":"2025-01-02T17:30:00Z"}] });
+const _FileSchema = z.object({downloadUrl: z.url(), name: z.string(), description: z.codec(z.string().nullable().optional(), z.string().optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), sizeInBytes: z.codec(z.number().nullable().optional(), z.number().optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), mimeType: z.codec(z.string().nullable().optional(), z.string().optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), createdAt: z.iso.datetime({ offset: true }), lastModifiedAt: z.iso.datetime({ offset: true })}).meta({ examples: [{"downloadUrl":"https://example.com/image.png","name":"image.png","sizeInBytes":1000,"mimeType":"image/png","createdAt":"2025-01-01T17:01:01Z","lastModifiedAt":"2025-01-02T17:30:00Z"},{"downloadUrl":"https://example.com/file.pdf","name":"example.pdf","description":"A PDF file with instructions","sizeInBytes":1000,"mimeType":"application/pdf","createdAt":"2025-01-01T17:01:01Z","lastModifiedAt":"2025-01-02T17:30:00Z"}] });
 type _FileSchema = typeof _FileSchema;
 export interface FileSchema extends _FileSchema {}
 /**
@@ -473,7 +473,7 @@ export const OppStatusSchema: OppStatusSchema = _OppStatusSchema;
 export type OppStatus = z.infer<typeof OppStatusSchema>;
 export type OppStatusInput = z.input<typeof OppStatusSchema>;
 
-const _OppFundingSchema = z.object({details: z.string().nullish(), totalAmountAvailable: MoneySchema.nullish(), minAwardAmount: MoneySchema.nullish(), maxAwardAmount: MoneySchema.nullish(), minAwardCount: z.int().nullish(), maxAwardCount: z.int().nullish(), estimatedAwardCount: z.int().nullish()}).meta({ examples: [{"details":"We'll be awarding between $10,000 and $50,000 per recipient","minAwardAmount":{"amount":"10000.00","currency":"USD"},"maxAwardAmount":{"amount":"50000.00","currency":"USD"},"minAwardCount":5,"maxAwardCount":20},{"details":"This opportunity has a total funding limit of $1,000,000 but no specific award range","totalAmountAvailable":{"amount":"1000000.00","currency":"USD"},"estimatedAwardCount":10},{"totalAmountAvailable":{"amount":"1000000.00","currency":"USD"},"minAwardAmount":{"amount":"10000.00","currency":"USD"},"maxAwardAmount":{"amount":"50000.00","currency":"USD"},"minAwardCount":5,"maxAwardCount":20,"estimatedAwardCount":10}] });
+const _OppFundingSchema = z.object({details: z.codec(z.string().nullable().optional(), z.string().optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), totalAmountAvailable: z.codec(MoneySchema.nullable().optional(), MoneySchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), minAwardAmount: z.codec(MoneySchema.nullable().optional(), MoneySchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), maxAwardAmount: z.codec(MoneySchema.nullable().optional(), MoneySchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), minAwardCount: z.codec(z.int().nullable().optional(), z.int().optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), maxAwardCount: z.codec(z.int().nullable().optional(), z.int().optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), estimatedAwardCount: z.codec(z.int().nullable().optional(), z.int().optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })}).meta({ examples: [{"details":"We'll be awarding between $10,000 and $50,000 per recipient","minAwardAmount":{"amount":"10000.00","currency":"USD"},"maxAwardAmount":{"amount":"50000.00","currency":"USD"},"minAwardCount":5,"maxAwardCount":20},{"details":"This opportunity has a total funding limit of $1,000,000 but no specific award range","totalAmountAvailable":{"amount":"1000000.00","currency":"USD"},"estimatedAwardCount":10},{"totalAmountAvailable":{"amount":"1000000.00","currency":"USD"},"minAwardAmount":{"amount":"10000.00","currency":"USD"},"maxAwardAmount":{"amount":"50000.00","currency":"USD"},"minAwardCount":5,"maxAwardCount":20,"estimatedAwardCount":10}] });
 type _OppFundingSchema = typeof _OppFundingSchema;
 export interface OppFundingSchema extends _OppFundingSchema {}
 /**
@@ -483,7 +483,7 @@ export const OppFundingSchema: OppFundingSchema = _OppFundingSchema;
 export type OppFunding = z.infer<typeof OppFundingSchema>;
 export type OppFundingInput = z.input<typeof OppFundingSchema>;
 
-const _OppTimelineSchema = z.object({postDate: EventSchema.nullish(), closeDate: EventSchema.nullish(), otherDates: z.record(z.string(), EventSchema).nullish()}).meta({ examples: [{"postDate":{"name":"Opportunity posted date","eventType":"singleDate","date":"2024-01-15","description":"Opportunity is posted publicly"},"closeDate":{"name":"Opportunity close date","eventType":"singleDate","date":"2024-12-31","time":"17:00:00","description":"Opportunity closes for all applications"},"otherDates":{"anticipatedAward":{"name":"Anticipated award date","eventType":"singleDate","date":"2025-03-15","description":"When we expect to announce awards for this opportunity."},"applicationPeriod":{"name":"Application period","eventType":"dateRange","startDate":"2024-01-01","endDate":"2024-01-31","endTime":"17:00:00","description":"Primary application period for the grant opportunity"},"performancePeriod":{"name":"Period of Performance","eventType":"dateRange","startDate":"2024-01-01","endDate":"2024-12-31","description":"Period of performance for the grant"},"infoSessions":{"name":"Info sessions","eventType":"other","details":"Every other Tuesday","description":"Info sessions for the opportunity"}}}] });
+const _OppTimelineSchema = z.object({postDate: z.codec(EventSchema.nullable().optional(), EventSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), closeDate: z.codec(EventSchema.nullable().optional(), EventSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), otherDates: z.codec(z.record(z.string(), EventSchema).nullable().optional(), z.record(z.string(), EventSchema).optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })}).meta({ examples: [{"postDate":{"name":"Opportunity posted date","eventType":"singleDate","date":"2024-01-15","description":"Opportunity is posted publicly"},"closeDate":{"name":"Opportunity close date","eventType":"singleDate","date":"2024-12-31","time":"17:00:00","description":"Opportunity closes for all applications"},"otherDates":{"anticipatedAward":{"name":"Anticipated award date","eventType":"singleDate","date":"2025-03-15","description":"When we expect to announce awards for this opportunity."},"applicationPeriod":{"name":"Application period","eventType":"dateRange","startDate":"2024-01-01","endDate":"2024-01-31","endTime":"17:00:00","description":"Primary application period for the grant opportunity"},"performancePeriod":{"name":"Period of Performance","eventType":"dateRange","startDate":"2024-01-01","endDate":"2024-12-31","description":"Period of performance for the grant"},"infoSessions":{"name":"Info sessions","eventType":"other","details":"Every other Tuesday","description":"Info sessions for the opportunity"}}}] });
 type _OppTimelineSchema = typeof _OppTimelineSchema;
 export interface OppTimelineSchema extends _OppTimelineSchema {}
 /**
@@ -513,7 +513,7 @@ export const OppIdAlnSchema: OppIdAlnSchema = _OppIdAlnSchema;
 export type OppIdAln = z.infer<typeof OppIdAlnSchema>;
 export type OppIdAlnInput = z.input<typeof OppIdAlnSchema>;
 
-const _OppIdsSchema = IdentifierCollectionSchema.extend({"opp:us:fon": OppIdFonSchema.nullish(), "opp:us:aln": OppIdAlnSchema.nullish()}).meta({ examples: [{"systemId":{"registry":{"code":"opp:grants.gov:system"},"id":"018f2e77-3a4b-7c1d-9e2f-abcdef123456"},"opp:us:fon":{"registry":{"code":"opp:us:fon","url":"https://commongrants.org/registries/opp-us-fon"},"id":"HHS-2026-ACF-OCC-YD-0001"},"opp:us:aln":{"registry":{"code":"opp:us:aln","url":"https://commongrants.org/registries/opp-us-aln"},"id":"93.575"}}] });
+const _OppIdsSchema = IdentifierCollectionSchema.extend({"opp:us:fon": z.codec(OppIdFonSchema.nullable().optional(), OppIdFonSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), "opp:us:aln": z.codec(OppIdAlnSchema.nullable().optional(), OppIdAlnSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })}).meta({ examples: [{"systemId":{"registry":{"code":"opp:grants.gov:system"},"id":"018f2e77-3a4b-7c1d-9e2f-abcdef123456"},"opp:us:fon":{"registry":{"code":"opp:us:fon","url":"https://commongrants.org/registries/opp-us-fon"},"id":"HHS-2026-ACF-OCC-YD-0001"},"opp:us:aln":{"registry":{"code":"opp:us:aln","url":"https://commongrants.org/registries/opp-us-aln"},"id":"93.575"}}] });
 type _OppIdsSchema = typeof _OppIdsSchema;
 export interface OppIdsSchema extends _OppIdsSchema {}
 /**
@@ -526,7 +526,7 @@ export const OppIdsSchema: OppIdsSchema = _OppIdsSchema;
 export type OppIds = z.infer<typeof OppIdsSchema>;
 export type OppIdsInput = z.input<typeof OppIdsSchema>;
 
-const _OppRefSchema = z.object({id: UuidSchema, title: z.string().meta({ examples: ["Small business grant program"] }), identifiers: OppIdsSchema.nullish()}).meta({ examples: [{"id":"018f2e77-3a4b-7c1d-9e2f-abcdef123456","title":"Health Center Capital Improvement Program","identifiers":{"opp:us:fon":{"registry":{"code":"opp:us:fon","url":"https://commongrants.org/registries/opp-us-fon"},"id":"HHS-2026-ACF-OCC-YD-0001"}}}] });
+const _OppRefSchema = z.object({id: UuidSchema, title: z.string().meta({ examples: ["Small business grant program"] }), identifiers: z.codec(OppIdsSchema.nullable().optional(), OppIdsSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })}).meta({ examples: [{"id":"018f2e77-3a4b-7c1d-9e2f-abcdef123456","title":"Health Center Capital Improvement Program","identifiers":{"opp:us:fon":{"registry":{"code":"opp:us:fon","url":"https://commongrants.org/registries/opp-us-fon"},"id":"HHS-2026-ACF-OCC-YD-0001"}}}] });
 type _OppRefSchema = typeof _OppRefSchema;
 export interface OppRefSchema extends _OppRefSchema {}
 /**
@@ -569,7 +569,7 @@ export const OrgIdDunsSchema: OrgIdDunsSchema = _OrgIdDunsSchema;
 export type OrgIdDuns = z.infer<typeof OrgIdDunsSchema>;
 export type OrgIdDunsInput = z.input<typeof OrgIdDunsSchema>;
 
-const _OrgIdsSchema = IdentifierCollectionSchema.extend({"org:us:ein": OrgIdEinSchema.nullish(), "org:us:uei": OrgIdUeiSchema.nullish(), "org:xi:duns": OrgIdDunsSchema.nullish()});
+const _OrgIdsSchema = IdentifierCollectionSchema.extend({"org:us:ein": z.codec(OrgIdEinSchema.nullable().optional(), OrgIdEinSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), "org:us:uei": z.codec(OrgIdUeiSchema.nullable().optional(), OrgIdUeiSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), "org:xi:duns": z.codec(OrgIdDunsSchema.nullable().optional(), OrgIdDunsSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })});
 type _OrgIdsSchema = typeof _OrgIdsSchema;
 export interface OrgIdsSchema extends _OrgIdsSchema {}
 /**
@@ -582,7 +582,7 @@ export const OrgIdsSchema: OrgIdsSchema = _OrgIdsSchema;
 export type OrgIds = z.infer<typeof OrgIdsSchema>;
 export type OrgIdsInput = z.input<typeof OrgIdsSchema>;
 
-const _OrgRefSchema = z.object({id: UuidSchema, name: z.string(), identifiers: OrgIdsSchema.nullish()}).meta({ examples: [{"id":"018f2e77-4b5c-7d2e-9f3a-bcdef1234567","name":"Health Resources and Services Administration","identifiers":{"otherIds":{"org:grants.gov:agency":{"registry":{"code":"org:grants.gov:agency"},"id":"HRSA"}}}}] });
+const _OrgRefSchema = z.object({id: UuidSchema, name: z.string(), identifiers: z.codec(OrgIdsSchema.nullable().optional(), OrgIdsSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })}).meta({ examples: [{"id":"018f2e77-4b5c-7d2e-9f3a-bcdef1234567","name":"Health Resources and Services Administration","identifiers":{"otherIds":{"org:grants.gov:agency":{"registry":{"code":"org:grants.gov:agency"},"id":"HRSA"}}}}] });
 type _OrgRefSchema = typeof _OrgRefSchema;
 export interface OrgRefSchema extends _OrgRefSchema {}
 /**
@@ -595,7 +595,7 @@ export const OrgRefSchema: OrgRefSchema = _OrgRefSchema;
 export type OrgRef = z.infer<typeof OrgRefSchema>;
 export type OrgRefInput = z.input<typeof OrgRefSchema>;
 
-const _OrgRefCollectionSchema = z.object({primary: OrgRefSchema, otherOrgs: z.record(z.string(), OrgRefSchema).nullish()}).meta({ examples: [{"primary":{"id":"018f2e77-4b5c-7d2e-9f3a-bcdef1234567","name":"Health Resources and Services Administration","identifiers":{"otherIds":{"org:grants.gov:agency":{"registry":{"code":"org:grants.gov:agency"},"id":"HRSA"}}}}}] });
+const _OrgRefCollectionSchema = z.object({primary: OrgRefSchema, otherOrgs: z.codec(z.record(z.string(), OrgRefSchema).nullable().optional(), z.record(z.string(), OrgRefSchema).optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })}).meta({ examples: [{"primary":{"id":"018f2e77-4b5c-7d2e-9f3a-bcdef1234567","name":"Health Resources and Services Administration","identifiers":{"otherIds":{"org:grants.gov:agency":{"registry":{"code":"org:grants.gov:agency"},"id":"HRSA"}}}}}] });
 type _OrgRefCollectionSchema = typeof _OrgRefCollectionSchema;
 export interface OrgRefCollectionSchema extends _OrgRefCollectionSchema {}
 /**
@@ -617,7 +617,7 @@ export const ApplicantTypeSchema: ApplicantTypeSchema = _ApplicantTypeSchema;
 export type ApplicantType = z.infer<typeof ApplicantTypeSchema>;
 export type ApplicantTypeInput = z.input<typeof ApplicantTypeSchema>;
 
-const _OpportunityBaseSchema = z.object({id: UuidSchema, title: z.string().meta({ examples: ["Small business grant program"] }), identifiers: OppIdsSchema.nullish(), status: OppStatusSchema, description: z.string().meta({ examples: ["This program provides funding to small businesses to help them grow and create jobs"] }), funding: OppFundingSchema.nullish(), funders: OrgRefCollectionSchema.nullish().meta({ examples: [{"primary":{"id":"018f2e77-4b5c-7d2e-9f3a-bcdef1234567","name":"Health Resources and Services Administration","identifiers":{"otherIds":{"org:grants.gov:agency":{"registry":{"code":"org:grants.gov:agency"},"id":"HRSA"}}}}}] }), keyDates: OppTimelineSchema.nullish(), acceptedApplicantTypes: z.array(ApplicantTypeSchema).nullish(), source: z.url().nullish(), customFields: z.record(z.string(), CustomFieldSchema).nullish(), createdAt: z.iso.datetime({ offset: true }), lastModifiedAt: z.iso.datetime({ offset: true })});
+const _OpportunityBaseSchema = z.object({id: UuidSchema, title: z.string().meta({ examples: ["Small business grant program"] }), identifiers: z.codec(OppIdsSchema.nullable().optional(), OppIdsSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), status: OppStatusSchema, description: z.string().meta({ examples: ["This program provides funding to small businesses to help them grow and create jobs"] }), funding: z.codec(OppFundingSchema.nullable().optional(), OppFundingSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), funders: z.codec(OrgRefCollectionSchema.nullable().optional(), OrgRefCollectionSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }).meta({ examples: [{"primary":{"id":"018f2e77-4b5c-7d2e-9f3a-bcdef1234567","name":"Health Resources and Services Administration","identifiers":{"otherIds":{"org:grants.gov:agency":{"registry":{"code":"org:grants.gov:agency"},"id":"HRSA"}}}}}] }), keyDates: z.codec(OppTimelineSchema.nullable().optional(), OppTimelineSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), acceptedApplicantTypes: z.codec(z.array(ApplicantTypeSchema).nullable().optional(), z.array(ApplicantTypeSchema).optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), source: z.codec(z.url().nullable().optional(), z.url().optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), customFields: z.codec(z.record(z.string(), CustomFieldSchema).nullable().optional(), z.record(z.string(), CustomFieldSchema).optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), createdAt: z.iso.datetime({ offset: true }), lastModifiedAt: z.iso.datetime({ offset: true })});
 type _OpportunityBaseSchema = typeof _OpportunityBaseSchema;
 export interface OpportunityBaseSchema extends _OpportunityBaseSchema {}
 /**
@@ -637,7 +637,7 @@ export const AwdIdFainSchema: AwdIdFainSchema = _AwdIdFainSchema;
 export type AwdIdFain = z.infer<typeof AwdIdFainSchema>;
 export type AwdIdFainInput = z.input<typeof AwdIdFainSchema>;
 
-const _AwdIdsSchema = IdentifierCollectionSchema.extend({"awd:us:fain": AwdIdFainSchema.nullish()}).meta({ examples: [{"systemId":{"registry":{"code":"awd:grants.gov:system"},"id":"01912a8b-7c3d-7894-abcd-ef1234567890"},"awd:us:fain":{"registry":{"code":"awd:us:fain","url":"https://commongrants.org/registries/awd-us-fain"},"id":"H80CS00001"}}] });
+const _AwdIdsSchema = IdentifierCollectionSchema.extend({"awd:us:fain": z.codec(AwdIdFainSchema.nullable().optional(), AwdIdFainSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })}).meta({ examples: [{"systemId":{"registry":{"code":"awd:grants.gov:system"},"id":"01912a8b-7c3d-7894-abcd-ef1234567890"},"awd:us:fain":{"registry":{"code":"awd:us:fain","url":"https://commongrants.org/registries/awd-us-fain"},"id":"H80CS00001"}}] });
 type _AwdIdsSchema = typeof _AwdIdsSchema;
 export interface AwdIdsSchema extends _AwdIdsSchema {}
 /**
@@ -650,7 +650,7 @@ export const AwdIdsSchema: AwdIdsSchema = _AwdIdsSchema;
 export type AwdIds = z.infer<typeof AwdIdsSchema>;
 export type AwdIdsInput = z.input<typeof AwdIdsSchema>;
 
-const _AwdRefSchema = z.object({id: UuidSchema, title: z.string().meta({ examples: ["Community Health Center Capital Improvement Grant"] }), identifiers: AwdIdsSchema.nullish()}).meta({ examples: [{"id":"01912a8b-7c3d-7894-abcd-ef1234567890","title":"Community Health Center Capital Improvement Grant","identifiers":{"systemId":{"registry":{"code":"awd:grants.gov:system"},"id":"01912a8b-7c3d-7894-abcd-ef1234567890"},"awd:us:fain":{"registry":{"code":"awd:us:fain","url":"https://commongrants.org/registries/awd-us-fain"},"id":"H80CS00001"}}}] });
+const _AwdRefSchema = z.object({id: UuidSchema, title: z.string().meta({ examples: ["Community Health Center Capital Improvement Grant"] }), identifiers: z.codec(AwdIdsSchema.nullable().optional(), AwdIdsSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })}).meta({ examples: [{"id":"01912a8b-7c3d-7894-abcd-ef1234567890","title":"Community Health Center Capital Improvement Grant","identifiers":{"systemId":{"registry":{"code":"awd:grants.gov:system"},"id":"01912a8b-7c3d-7894-abcd-ef1234567890"},"awd:us:fain":{"registry":{"code":"awd:us:fain","url":"https://commongrants.org/registries/awd-us-fain"},"id":"H80CS00001"}}}] });
 type _AwdRefSchema = typeof _AwdRefSchema;
 export interface AwdRefSchema extends _AwdRefSchema {}
 /**
@@ -663,7 +663,7 @@ export const AwdRefSchema: AwdRefSchema = _AwdRefSchema;
 export type AwdRef = z.infer<typeof AwdRefSchema>;
 export type AwdRefInput = z.input<typeof AwdRefSchema>;
 
-const _OpportunityDetailsSchema = OpportunityBaseSchema.extend({awards: z.array(AwdRefSchema).nullish()});
+const _OpportunityDetailsSchema = OpportunityBaseSchema.extend({awards: z.codec(z.array(AwdRefSchema).nullable().optional(), z.array(AwdRefSchema).optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })});
 type _OpportunityDetailsSchema = typeof _OpportunityDetailsSchema;
 export interface OpportunityDetailsSchema extends _OpportunityDetailsSchema {}
 /**
@@ -764,7 +764,7 @@ export const MoneyRangeFilterSchema: MoneyRangeFilterSchema = _MoneyRangeFilterS
 export type MoneyRangeFilter = z.infer<typeof MoneyRangeFilterSchema>;
 export type MoneyRangeFilterInput = z.input<typeof MoneyRangeFilterSchema>;
 
-const _OppDefaultFiltersSchema = z.object({status: StringArrayFilterSchema.nullish().meta({ examples: [{"operator":"in","value":["forecasted","open"]}] }), closeDateRange: DateRangeFilterSchema.nullish().meta({ examples: [{"operator":"between","value":{"min":"2021-01-01","max":"2021-01-02"}}] }), totalFundingAvailableRange: MoneyRangeFilterSchema.nullish().meta({ examples: [{"operator":"between","value":{"min":{"amount":"1000000","currency":"USD"},"max":{"amount":"2000000","currency":"USD"}}}] }), minAwardAmountRange: MoneyRangeFilterSchema.nullish().meta({ examples: [{"operator":"between","value":{"min":{"amount":"1000000","currency":"USD"},"max":{"amount":"2000000","currency":"USD"}}}] }), maxAwardAmountRange: MoneyRangeFilterSchema.nullish().meta({ examples: [{"operator":"between","value":{"min":{"amount":"1000000","currency":"USD"},"max":{"amount":"2000000","currency":"USD"}}}] })}).catchall(DefaultFilterSchema);
+const _OppDefaultFiltersSchema = z.object({status: z.codec(StringArrayFilterSchema.nullable().optional(), StringArrayFilterSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }).meta({ examples: [{"operator":"in","value":["forecasted","open"]}] }), closeDateRange: z.codec(DateRangeFilterSchema.nullable().optional(), DateRangeFilterSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }).meta({ examples: [{"operator":"between","value":{"min":"2021-01-01","max":"2021-01-02"}}] }), totalFundingAvailableRange: z.codec(MoneyRangeFilterSchema.nullable().optional(), MoneyRangeFilterSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }).meta({ examples: [{"operator":"between","value":{"min":{"amount":"1000000","currency":"USD"},"max":{"amount":"2000000","currency":"USD"}}}] }), minAwardAmountRange: z.codec(MoneyRangeFilterSchema.nullable().optional(), MoneyRangeFilterSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }).meta({ examples: [{"operator":"between","value":{"min":{"amount":"1000000","currency":"USD"},"max":{"amount":"2000000","currency":"USD"}}}] }), maxAwardAmountRange: z.codec(MoneyRangeFilterSchema.nullable().optional(), MoneyRangeFilterSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }).meta({ examples: [{"operator":"between","value":{"min":{"amount":"1000000","currency":"USD"},"max":{"amount":"2000000","currency":"USD"}}}] })}).catchall(DefaultFilterSchema);
 type _OppDefaultFiltersSchema = typeof _OppDefaultFiltersSchema;
 export interface OppDefaultFiltersSchema extends _OppDefaultFiltersSchema {}
 /**
@@ -774,7 +774,7 @@ export const OppDefaultFiltersSchema: OppDefaultFiltersSchema = _OppDefaultFilte
 export type OppDefaultFilters = z.infer<typeof OppDefaultFiltersSchema>;
 export type OppDefaultFiltersInput = z.input<typeof OppDefaultFiltersSchema>;
 
-const _OppFiltersSchema = z.object({status: StringArrayFilterSchema.nullish().meta({ examples: [{"operator":"in","value":["forecasted","open"]}] }), closeDateRange: DateRangeFilterSchema.nullish().meta({ examples: [{"operator":"between","value":{"min":"2021-01-01","max":"2021-01-02"}}] }), totalFundingAvailableRange: MoneyRangeFilterSchema.nullish().meta({ examples: [{"operator":"between","value":{"min":{"amount":"1000000","currency":"USD"},"max":{"amount":"2000000","currency":"USD"}}}] }), minAwardAmountRange: MoneyRangeFilterSchema.nullish().meta({ examples: [{"operator":"between","value":{"min":{"amount":"1000000","currency":"USD"},"max":{"amount":"2000000","currency":"USD"}}}] }), maxAwardAmountRange: MoneyRangeFilterSchema.nullish().meta({ examples: [{"operator":"between","value":{"min":{"amount":"1000000","currency":"USD"},"max":{"amount":"2000000","currency":"USD"}}}] }), customFilters: z.record(z.string(), DefaultFilterSchema).nullish()});
+const _OppFiltersSchema = z.object({status: z.codec(StringArrayFilterSchema.nullable().optional(), StringArrayFilterSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }).meta({ examples: [{"operator":"in","value":["forecasted","open"]}] }), closeDateRange: z.codec(DateRangeFilterSchema.nullable().optional(), DateRangeFilterSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }).meta({ examples: [{"operator":"between","value":{"min":"2021-01-01","max":"2021-01-02"}}] }), totalFundingAvailableRange: z.codec(MoneyRangeFilterSchema.nullable().optional(), MoneyRangeFilterSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }).meta({ examples: [{"operator":"between","value":{"min":{"amount":"1000000","currency":"USD"},"max":{"amount":"2000000","currency":"USD"}}}] }), minAwardAmountRange: z.codec(MoneyRangeFilterSchema.nullable().optional(), MoneyRangeFilterSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }).meta({ examples: [{"operator":"between","value":{"min":{"amount":"1000000","currency":"USD"},"max":{"amount":"2000000","currency":"USD"}}}] }), maxAwardAmountRange: z.codec(MoneyRangeFilterSchema.nullable().optional(), MoneyRangeFilterSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }).meta({ examples: [{"operator":"between","value":{"min":{"amount":"1000000","currency":"USD"},"max":{"amount":"2000000","currency":"USD"}}}] }), customFilters: z.codec(z.record(z.string(), DefaultFilterSchema).nullable().optional(), z.record(z.string(), DefaultFilterSchema).optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })});
 type _OppFiltersSchema = typeof _OppFiltersSchema;
 export interface OppFiltersSchema extends _OppFiltersSchema {}
 /**
@@ -790,7 +790,7 @@ export interface SortOrderSchema extends _SortOrderSchema {}
 export const SortOrderSchema: SortOrderSchema = _SortOrderSchema;
 export type SortOrder = z.infer<typeof SortOrderSchema>;
 
-const _SortBodyParamsSchema = z.object({sortBy: z.unknown().meta({ examples: ["lastModifiedAt"] }), customSortBy: z.string().nullish().meta({ examples: ["customField"] }), sortOrder: SortOrderSchema.nullish().meta({ examples: ["asc"] })});
+const _SortBodyParamsSchema = z.object({sortBy: z.unknown().meta({ examples: ["lastModifiedAt"] }), customSortBy: z.codec(z.string().nullable().optional(), z.string().optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }).meta({ examples: ["customField"] }), sortOrder: z.codec(SortOrderSchema.nullable().optional(), SortOrderSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }).meta({ examples: ["asc"] })});
 type _SortBodyParamsSchema = typeof _SortBodyParamsSchema;
 export interface SortBodyParamsSchema extends _SortBodyParamsSchema {}
 /**
@@ -817,7 +817,7 @@ export const AwdStatusSchema: AwdStatusSchema = _AwdStatusSchema;
 export type AwdStatus = z.infer<typeof AwdStatusSchema>;
 export type AwdStatusInput = z.input<typeof AwdStatusSchema>;
 
-const _AwdFundingSchema = z.object({details: z.string().nullish(), requestedAmount: MoneySchema.nullish(), awardedAmount: MoneySchema.nullish(), disbursedAmount: MoneySchema.nullish()}).meta({ examples: [{"requestedAmount":{"amount":"500000.00","currency":"USD"},"awardedAmount":{"amount":"450000.00","currency":"USD"},"disbursedAmount":{"amount":"150000.00","currency":"USD"}}] });
+const _AwdFundingSchema = z.object({details: z.codec(z.string().nullable().optional(), z.string().optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), requestedAmount: z.codec(MoneySchema.nullable().optional(), MoneySchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), awardedAmount: z.codec(MoneySchema.nullable().optional(), MoneySchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), disbursedAmount: z.codec(MoneySchema.nullable().optional(), MoneySchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })}).meta({ examples: [{"requestedAmount":{"amount":"500000.00","currency":"USD"},"awardedAmount":{"amount":"450000.00","currency":"USD"},"disbursedAmount":{"amount":"150000.00","currency":"USD"}}] });
 type _AwdFundingSchema = typeof _AwdFundingSchema;
 export interface AwdFundingSchema extends _AwdFundingSchema {}
 /**
@@ -827,7 +827,7 @@ export const AwdFundingSchema: AwdFundingSchema = _AwdFundingSchema;
 export type AwdFunding = z.infer<typeof AwdFundingSchema>;
 export type AwdFundingInput = z.input<typeof AwdFundingSchema>;
 
-const _AwdTimelineSchema = z.object({awardDate: EventSchema.nullish(), periodOfPerformance: EventSchema.nullish(), otherDates: z.record(z.string(), EventSchema).nullish()}).meta({ examples: [{"awardDate":{"name":"Award date","eventType":"singleDate","date":"2026-03-01","description":"The date the award was issued."},"periodOfPerformance":{"name":"Period of performance","eventType":"dateRange","startDate":"2026-04-01","endDate":"2027-03-31","description":"The period during which the funded work is performed."}}] });
+const _AwdTimelineSchema = z.object({awardDate: z.codec(EventSchema.nullable().optional(), EventSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), periodOfPerformance: z.codec(EventSchema.nullable().optional(), EventSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), otherDates: z.codec(z.record(z.string(), EventSchema).nullable().optional(), z.record(z.string(), EventSchema).optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })}).meta({ examples: [{"awardDate":{"name":"Award date","eventType":"singleDate","date":"2026-03-01","description":"The date the award was issued."},"periodOfPerformance":{"name":"Period of performance","eventType":"dateRange","startDate":"2026-04-01","endDate":"2027-03-31","description":"The period during which the funded work is performed."}}] });
 type _AwdTimelineSchema = typeof _AwdTimelineSchema;
 export interface AwdTimelineSchema extends _AwdTimelineSchema {}
 /**
@@ -837,7 +837,7 @@ export const AwdTimelineSchema: AwdTimelineSchema = _AwdTimelineSchema;
 export type AwdTimeline = z.infer<typeof AwdTimelineSchema>;
 export type AwdTimelineInput = z.input<typeof AwdTimelineSchema>;
 
-const _AwdRecipientIndividualSchema = z.object({name: NameSchema.nullish(), identifiers: IdentifierCollectionSchema.nullish(), customFields: z.record(z.string(), CustomFieldSchema).nullish()});
+const _AwdRecipientIndividualSchema = z.object({name: z.codec(NameSchema.nullable().optional(), NameSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), identifiers: z.codec(IdentifierCollectionSchema.nullable().optional(), IdentifierCollectionSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), customFields: z.codec(z.record(z.string(), CustomFieldSchema).nullable().optional(), z.record(z.string(), CustomFieldSchema).optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })});
 type _AwdRecipientIndividualSchema = typeof _AwdRecipientIndividualSchema;
 export interface AwdRecipientIndividualSchema extends _AwdRecipientIndividualSchema {}
 /**
@@ -860,7 +860,7 @@ export const AppRefSchema: AppRefSchema = _AppRefSchema;
 export type AppRef = z.infer<typeof AppRefSchema>;
 export type AppRefInput = z.input<typeof AppRefSchema>;
 
-const _AwardBaseSchema = z.object({id: UuidSchema, title: z.string().meta({ examples: ["Community Health Center Capital Improvement Grant"] }), identifiers: AwdIdsSchema.nullish(), description: z.string().meta({ examples: ["Supports facility upgrades at federally qualified health centers."] }), status: AwdStatusSchema, funding: AwdFundingSchema.nullish(), keyDates: AwdTimelineSchema.nullish(), opportunity: OppRefSchema.nullish(), application: AppRefSchema.nullish(), funders: OrgRefCollectionSchema.nullish(), recipientOrganizations: OrgRefCollectionSchema.nullish(), recipientIndividual: AwdRecipientIndividualSchema.nullish(), parent: AwdRefSchema.nullish(), source: z.url().nullish(), createdAt: z.iso.datetime({ offset: true }), lastModifiedAt: z.iso.datetime({ offset: true })}).meta({ examples: [{"id":"01912a8b-7c3d-7894-abcd-ef1234567890","title":"Community Health Center Capital Improvement Grant","identifiers":{"systemId":{"registry":{"code":"awd:grants.gov:system"},"id":"01912a8b-7c3d-7894-abcd-ef1234567890"},"awd:us:fain":{"registry":{"code":"awd:us:fain","url":"https://commongrants.org/registries/awd-us-fain"},"id":"H80CS00001"}},"description":"Supports facility upgrades at federally qualified health centers.","status":{"value":"awarded","description":"Award has been issued and funds are being disbursed."},"funding":{"requestedAmount":{"amount":"500000.00","currency":"USD"},"awardedAmount":{"amount":"450000.00","currency":"USD"},"disbursedAmount":{"amount":"150000.00","currency":"USD"}},"keyDates":{"awardDate":{"name":"Award date","eventType":"singleDate","date":"2026-03-01","description":"The date the award was issued."},"periodOfPerformance":{"name":"Period of performance","eventType":"dateRange","startDate":"2026-04-01","endDate":"2027-03-31","description":"The period during which the funded work is performed."}},"opportunity":{"id":"018f2e77-3a4b-7c1d-9e2f-abcdef123456","title":"Health Center Capital Improvement Program","identifiers":{"opp:us:fon":{"registry":{"code":"opp:us:fon","url":"https://commongrants.org/registries/opp-us-fon"},"id":"HHS-2026-ACF-OCC-YD-0001"}}},"funders":{"primary":{"id":"018f2e77-4b5c-7d2e-9f3a-bcdef1234567","name":"Health Resources and Services Administration","identifiers":{"otherIds":{"org:grants.gov:agency":{"registry":{"code":"org:grants.gov:agency"},"id":"HRSA"}}}}},"recipientOrganizations":{"primary":{"id":"018f2e77-6d7e-7f4a-9b5c-def123456789","name":"Riverside Community Health Center","identifiers":{"org:us:ein":{"registry":{"code":"org:us:ein"},"id":"582345679"}}}},"source":"https://www.usaspending.gov/award/ASST_NON_H80CS00001","createdAt":"2026-03-01T00:00:00Z","lastModifiedAt":"2026-06-01T00:00:00Z"}] });
+const _AwardBaseSchema = z.object({id: UuidSchema, title: z.string().meta({ examples: ["Community Health Center Capital Improvement Grant"] }), identifiers: z.codec(AwdIdsSchema.nullable().optional(), AwdIdsSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), description: z.string().meta({ examples: ["Supports facility upgrades at federally qualified health centers."] }), status: AwdStatusSchema, funding: z.codec(AwdFundingSchema.nullable().optional(), AwdFundingSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), keyDates: z.codec(AwdTimelineSchema.nullable().optional(), AwdTimelineSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), opportunity: z.codec(OppRefSchema.nullable().optional(), OppRefSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), application: z.codec(AppRefSchema.nullable().optional(), AppRefSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), funders: z.codec(OrgRefCollectionSchema.nullable().optional(), OrgRefCollectionSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), recipientOrganizations: z.codec(OrgRefCollectionSchema.nullable().optional(), OrgRefCollectionSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), recipientIndividual: z.codec(AwdRecipientIndividualSchema.nullable().optional(), AwdRecipientIndividualSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), parent: z.codec(AwdRefSchema.nullable().optional(), AwdRefSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), source: z.codec(z.url().nullable().optional(), z.url().optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }), createdAt: z.iso.datetime({ offset: true }), lastModifiedAt: z.iso.datetime({ offset: true })}).meta({ examples: [{"id":"01912a8b-7c3d-7894-abcd-ef1234567890","title":"Community Health Center Capital Improvement Grant","identifiers":{"systemId":{"registry":{"code":"awd:grants.gov:system"},"id":"01912a8b-7c3d-7894-abcd-ef1234567890"},"awd:us:fain":{"registry":{"code":"awd:us:fain","url":"https://commongrants.org/registries/awd-us-fain"},"id":"H80CS00001"}},"description":"Supports facility upgrades at federally qualified health centers.","status":{"value":"awarded","description":"Award has been issued and funds are being disbursed."},"funding":{"requestedAmount":{"amount":"500000.00","currency":"USD"},"awardedAmount":{"amount":"450000.00","currency":"USD"},"disbursedAmount":{"amount":"150000.00","currency":"USD"}},"keyDates":{"awardDate":{"name":"Award date","eventType":"singleDate","date":"2026-03-01","description":"The date the award was issued."},"periodOfPerformance":{"name":"Period of performance","eventType":"dateRange","startDate":"2026-04-01","endDate":"2027-03-31","description":"The period during which the funded work is performed."}},"opportunity":{"id":"018f2e77-3a4b-7c1d-9e2f-abcdef123456","title":"Health Center Capital Improvement Program","identifiers":{"opp:us:fon":{"registry":{"code":"opp:us:fon","url":"https://commongrants.org/registries/opp-us-fon"},"id":"HHS-2026-ACF-OCC-YD-0001"}}},"funders":{"primary":{"id":"018f2e77-4b5c-7d2e-9f3a-bcdef1234567","name":"Health Resources and Services Administration","identifiers":{"otherIds":{"org:grants.gov:agency":{"registry":{"code":"org:grants.gov:agency"},"id":"HRSA"}}}}},"recipientOrganizations":{"primary":{"id":"018f2e77-6d7e-7f4a-9b5c-def123456789","name":"Riverside Community Health Center","identifiers":{"org:us:ein":{"registry":{"code":"org:us:ein"},"id":"582345679"}}}},"source":"https://www.usaspending.gov/award/ASST_NON_H80CS00001","createdAt":"2026-03-01T00:00:00Z","lastModifiedAt":"2026-06-01T00:00:00Z"}] });
 type _AwardBaseSchema = typeof _AwardBaseSchema;
 export interface AwardBaseSchema extends _AwardBaseSchema {}
 /**
@@ -870,7 +870,7 @@ export const AwardBaseSchema: AwardBaseSchema = _AwardBaseSchema;
 export type AwardBase = z.infer<typeof AwardBaseSchema>;
 export type AwardBaseInput = z.input<typeof AwardBaseSchema>;
 
-const _AwdDefaultFiltersSchema = z.object({status: StringArrayFilterSchema.nullish().meta({ examples: [{"operator":"in","value":["awarded","completed"]}] }), opportunityId: StringArrayFilterSchema.nullish().meta({ examples: [{"operator":"in","value":["018f2e77-3a4b-7c1d-9e2f-abcdef123456"]}] }), awardDateRange: DateRangeFilterSchema.nullish().meta({ examples: [{"operator":"between","value":{"min":"2026-01-01","max":"2026-12-31"}}] }), awardedAmountRange: MoneyRangeFilterSchema.nullish().meta({ examples: [{"operator":"between","value":{"min":{"amount":"100000","currency":"USD"},"max":{"amount":"500000","currency":"USD"}}}] })}).catchall(DefaultFilterSchema);
+const _AwdDefaultFiltersSchema = z.object({status: z.codec(StringArrayFilterSchema.nullable().optional(), StringArrayFilterSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }).meta({ examples: [{"operator":"in","value":["awarded","completed"]}] }), opportunityId: z.codec(StringArrayFilterSchema.nullable().optional(), StringArrayFilterSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }).meta({ examples: [{"operator":"in","value":["018f2e77-3a4b-7c1d-9e2f-abcdef123456"]}] }), awardDateRange: z.codec(DateRangeFilterSchema.nullable().optional(), DateRangeFilterSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }).meta({ examples: [{"operator":"between","value":{"min":"2026-01-01","max":"2026-12-31"}}] }), awardedAmountRange: z.codec(MoneyRangeFilterSchema.nullable().optional(), MoneyRangeFilterSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }).meta({ examples: [{"operator":"between","value":{"min":{"amount":"100000","currency":"USD"},"max":{"amount":"500000","currency":"USD"}}}] })}).catchall(DefaultFilterSchema);
 type _AwdDefaultFiltersSchema = typeof _AwdDefaultFiltersSchema;
 export interface AwdDefaultFiltersSchema extends _AwdDefaultFiltersSchema {}
 /**
@@ -880,7 +880,7 @@ export const AwdDefaultFiltersSchema: AwdDefaultFiltersSchema = _AwdDefaultFilte
 export type AwdDefaultFilters = z.infer<typeof AwdDefaultFiltersSchema>;
 export type AwdDefaultFiltersInput = z.input<typeof AwdDefaultFiltersSchema>;
 
-const _AwdFiltersSchema = z.object({status: StringArrayFilterSchema.nullish().meta({ examples: [{"operator":"in","value":["awarded","completed"]}] }), opportunityId: StringArrayFilterSchema.nullish().meta({ examples: [{"operator":"in","value":["018f2e77-3a4b-7c1d-9e2f-abcdef123456"]}] }), awardDateRange: DateRangeFilterSchema.nullish().meta({ examples: [{"operator":"between","value":{"min":"2026-01-01","max":"2026-12-31"}}] }), awardedAmountRange: MoneyRangeFilterSchema.nullish().meta({ examples: [{"operator":"between","value":{"min":{"amount":"100000","currency":"USD"},"max":{"amount":"500000","currency":"USD"}}}] }), customFilters: z.record(z.string(), DefaultFilterSchema).nullish()});
+const _AwdFiltersSchema = z.object({status: z.codec(StringArrayFilterSchema.nullable().optional(), StringArrayFilterSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }).meta({ examples: [{"operator":"in","value":["awarded","completed"]}] }), opportunityId: z.codec(StringArrayFilterSchema.nullable().optional(), StringArrayFilterSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }).meta({ examples: [{"operator":"in","value":["018f2e77-3a4b-7c1d-9e2f-abcdef123456"]}] }), awardDateRange: z.codec(DateRangeFilterSchema.nullable().optional(), DateRangeFilterSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }).meta({ examples: [{"operator":"between","value":{"min":"2026-01-01","max":"2026-12-31"}}] }), awardedAmountRange: z.codec(MoneyRangeFilterSchema.nullable().optional(), MoneyRangeFilterSchema.optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }).meta({ examples: [{"operator":"between","value":{"min":{"amount":"100000","currency":"USD"},"max":{"amount":"500000","currency":"USD"}}}] }), customFilters: z.codec(z.record(z.string(), DefaultFilterSchema).nullable().optional(), z.record(z.string(), DefaultFilterSchema).optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })});
 type _AwdFiltersSchema = typeof _AwdFiltersSchema;
 export interface AwdFiltersSchema extends _AwdFiltersSchema {}
 /**
@@ -967,7 +967,7 @@ export const StringComparisonFilterSchema: StringComparisonFilterSchema = _Strin
 export type StringComparisonFilter = z.infer<typeof StringComparisonFilterSchema>;
 export type StringComparisonFilterInput = z.input<typeof StringComparisonFilterSchema>;
 
-const _SortedResultsInfoSchema = z.object({sortBy: z.string().meta({ examples: ["lastModifiedAt"] }), customSortBy: z.string().nullish().meta({ examples: ["customField"] }), sortOrder: SortOrderSchema.meta({ examples: ["asc"] }), errors: z.array(z.string()).nullish()});
+const _SortedResultsInfoSchema = z.object({sortBy: z.string().meta({ examples: ["lastModifiedAt"] }), customSortBy: z.codec(z.string().nullable().optional(), z.string().optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }).meta({ examples: ["customField"] }), sortOrder: SortOrderSchema.meta({ examples: ["asc"] }), errors: z.codec(z.array(z.string()).nullable().optional(), z.array(z.string()).optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })});
 type _SortedResultsInfoSchema = typeof _SortedResultsInfoSchema;
 export interface SortedResultsInfoSchema extends _SortedResultsInfoSchema {}
 /**
@@ -993,7 +993,7 @@ export const ErrorSchema: ErrorSchema = _ErrorSchema;
 export type Error = z.infer<typeof ErrorSchema>;
 export type ErrorInput = z.input<typeof ErrorSchema>;
 
-const _PaginatedResultsInfoSchema = z.object({page: z.int32().min(1).meta({ examples: [1] }), pageSize: z.int().min(1).meta({ examples: [20] }), totalItems: z.int().nullish().meta({ examples: [100] }), totalPages: z.int().nullish().meta({ examples: [5] })});
+const _PaginatedResultsInfoSchema = z.object({page: z.int32().min(1).meta({ examples: [1] }), pageSize: z.int().min(1).meta({ examples: [20] }), totalItems: z.codec(z.int().nullable().optional(), z.int().optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }).meta({ examples: [100] }), totalPages: z.codec(z.int().nullable().optional(), z.int().optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never }).meta({ examples: [5] })});
 type _PaginatedResultsInfoSchema = typeof _PaginatedResultsInfoSchema;
 export interface PaginatedResultsInfoSchema extends _PaginatedResultsInfoSchema {}
 /**
@@ -1022,7 +1022,7 @@ export type OkT<T> = z.infer<ReturnType<typeof OkTSchema<z.ZodType<T>>>>;
 export const SortedBaseSchema = <T extends z.ZodType>(tSchema: T) => z.object({items: z.array(tSchema), paginationInfo: PaginatedResultsInfoSchema, sortInfo: SortedResultsInfoSchema});
 export type SortedBase<T> = z.infer<ReturnType<typeof SortedBaseSchema<z.ZodType<T>>>>;
 
-export const FilteredBaseSchema = <ItemsT extends z.ZodType, FilterT extends z.ZodType>(itemsTSchema: ItemsT, filterTSchema: FilterT) => z.object({items: z.array(itemsTSchema), paginationInfo: PaginatedResultsInfoSchema, sortInfo: SortedResultsInfoSchema, filterInfo: z.object({filters: filterTSchema, errors: z.array(z.string()).nullish()})});
+export const FilteredBaseSchema = <ItemsT extends z.ZodType, FilterT extends z.ZodType>(itemsTSchema: ItemsT, filterTSchema: FilterT) => z.object({items: z.array(itemsTSchema), paginationInfo: PaginatedResultsInfoSchema, sortInfo: SortedResultsInfoSchema, filterInfo: z.object({filters: filterTSchema, errors: z.codec(z.array(z.string()).nullable().optional(), z.array(z.string()).optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })})});
 export type FilteredBase<ItemsT, FilterT> = z.infer<ReturnType<typeof FilteredBaseSchema<z.ZodType<ItemsT>, z.ZodType<FilterT>>>>;
 
 const _ApplicationSubmissionErrorSchema = ErrorSchema.extend({status: z.literal(400).meta({ examples: [400] })}).meta({ examples: [{"status":400,"message":"Application submission failed due to validation errors","errors":[{"field":"formA.name","message":"Name is required"}]}] });
@@ -1068,7 +1068,7 @@ export type SortedInput = z.input<typeof SortedSchema>;
 export const SortedTSchema = <T extends z.ZodType>(tSchema: T) => SuccessSchema.extend({items: z.array(tSchema), paginationInfo: PaginatedResultsInfoSchema, sortInfo: SortedResultsInfoSchema});
 export type SortedT<T> = z.infer<ReturnType<typeof SortedTSchema<z.ZodType<T>>>>;
 
-const _FilteredSchema = SuccessSchema.extend({items: z.array(z.unknown()), paginationInfo: PaginatedResultsInfoSchema, sortInfo: SortedResultsInfoSchema, filterInfo: z.object({filters: z.unknown(), errors: z.array(z.string()).nullish()})});
+const _FilteredSchema = SuccessSchema.extend({items: z.array(z.unknown()), paginationInfo: PaginatedResultsInfoSchema, sortInfo: SortedResultsInfoSchema, filterInfo: z.object({filters: z.unknown(), errors: z.codec(z.array(z.string()).nullable().optional(), z.array(z.string()).optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })})});
 type _FilteredSchema = typeof _FilteredSchema;
 export interface FilteredSchema extends _FilteredSchema {}
 /**
@@ -1078,7 +1078,7 @@ export const FilteredSchema: FilteredSchema = _FilteredSchema;
 export type Filtered = z.infer<typeof FilteredSchema>;
 export type FilteredInput = z.input<typeof FilteredSchema>;
 
-export const FilteredTSchema = <ItemsT extends z.ZodType, FilterT extends z.ZodType>(itemsTSchema: ItemsT, filterTSchema: FilterT) => SuccessSchema.extend({items: z.array(itemsTSchema), paginationInfo: PaginatedResultsInfoSchema, sortInfo: SortedResultsInfoSchema, filterInfo: z.object({filters: filterTSchema, errors: z.array(z.string()).nullish()})});
+export const FilteredTSchema = <ItemsT extends z.ZodType, FilterT extends z.ZodType>(itemsTSchema: ItemsT, filterTSchema: FilterT) => SuccessSchema.extend({items: z.array(itemsTSchema), paginationInfo: PaginatedResultsInfoSchema, sortInfo: SortedResultsInfoSchema, filterInfo: z.object({filters: filterTSchema, errors: z.codec(z.array(z.string()).nullable().optional(), z.array(z.string()).optional(), { decode: (v) => (v ?? undefined) as never, encode: (v) => v as never })})});
 export type FilteredT<ItemsT, FilterT> = z.infer<ReturnType<typeof FilteredTSchema<z.ZodType<ItemsT>, z.ZodType<FilterT>>>>;
 
 const _CreatedSchema = SuccessSchema.extend({data: z.unknown()});
