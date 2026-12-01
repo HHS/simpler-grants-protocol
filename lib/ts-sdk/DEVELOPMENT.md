@@ -60,8 +60,10 @@ what the SDK uses.
   commit the result. CI runs `pnpm run check:sdkgen` and fails when the committed output
   is out of date.
 - **Compare** with `pnpm run test:generated`. It runs the test suite with the generated
-  v0.5.0 schemas swapped in for the hand-written ones. Failures there are known
-  differences, not a CI gate.
+  v0.5.0 schemas swapped in for the hand-written ones. Each expected failure is listed,
+  with its group and reason, in `__tests__/generated-expected-failures.json`. The run
+  passes when every failure is listed and fails on one that isn't. It also prints listed
+  tests that now pass, so the list can be trimmed. It isn't a CI gate.
 - **Don't edit** the generated files. Change Core's settings in
   `lib/core/lib/sdkgen.tsp`, or this SDK's in `tspconfig.sdkgen.yaml`.
 
