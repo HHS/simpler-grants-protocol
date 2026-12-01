@@ -12,6 +12,7 @@ from pydantic import AnyUrl, ConfigDict, Field, StrictBool, StrictStr, StringCon
 from typing_extensions import TypeVar
 
 from .._base import GeneratedBaseModel
+from .._helpers import is_none
 from .._scalars import Int32, Integer, Number, OffsetDateTime, PlainDate, PlainTime
 
 VERSION: Final = "0.6.0"
@@ -108,56 +109,56 @@ class PCSClass(StrEnum):
 
 class EventBase(GeneratedBaseModel):
     """Base model for all events"""
-    __cg_nullable__ = frozenset({"description"})
+    __cg_null_as_omitted__ = frozenset({"description"})
 
     name: StrictStr
     """Human-readable name of the event (e.g., 'Application posted', 'Question deadline')"""
     event_type: EventType
     """Type of event"""
-    description: StrictStr | None = None
+    description: StrictStr | None = Field(default=None, exclude_if=is_none)
     """Description of what this event represents"""
 
 
 class SingleDateEvent(EventBase):
     """Description of an event that has a date (and possible time) associated with it"""
     model_config = ConfigDict(json_schema_extra={"examples": [{"name": "Opportunity posted date", "eventType": "singleDate", "date": "2024-01-15", "description": "Opportunity is posted publicly"}, {"name": "Opportunity close date", "eventType": "singleDate", "date": "2024-12-31", "time": "17:00:00", "description": "Opportunity closes for all applications"}]})
-    __cg_nullable__ = frozenset({"description", "time"})
+    __cg_null_as_omitted__ = frozenset({"description", "time"})
 
     event_type: Literal[EventType.SINGLE_DATE]  # pyright: ignore[reportIncompatibleVariableOverride]
     """Type of event"""
     date: IsoDate
     """Date of the event in in ISO 8601 format: YYYY-MM-DD"""
-    time: IsoTime | None = None
+    time: IsoTime | None = Field(default=None, exclude_if=is_none)
     """Time of the event in ISO 8601 format: HH:MM:SS"""
 
 
 class DateRangeEvent(EventBase):
     """Description of an event that has a start and end date (and possible time) associated with it"""
     model_config = ConfigDict(json_schema_extra={"examples": [{"name": "Period of Performance", "eventType": "dateRange", "startDate": "2024-01-01", "endDate": "2024-12-31", "description": "Period of performance for the grant"}, {"name": "Application period", "eventType": "dateRange", "startDate": "2024-01-01", "endDate": "2024-01-31", "endTime": "17:00:00", "description": "Primary application period for the grant opportunity"}]})
-    __cg_nullable__ = frozenset({"description", "end_time", "start_time"})
+    __cg_null_as_omitted__ = frozenset({"description", "end_time", "start_time"})
 
     event_type: Literal[EventType.DATE_RANGE]  # pyright: ignore[reportIncompatibleVariableOverride]
     """Type of event"""
     start_date: IsoDate
     """Start date of the event in ISO 8601 format: YYYY-MM-DD"""
-    start_time: IsoTime | None = None
+    start_time: IsoTime | None = Field(default=None, exclude_if=is_none)
     """Start time of the event in ISO 8601 format: HH:MM:SS"""
     end_date: IsoDate
     """End date of the event in ISO 8601 format: YYYY-MM-DD"""
-    end_time: IsoTime | None = None
+    end_time: IsoTime | None = Field(default=None, exclude_if=is_none)
     """End time of the event in ISO 8601 format: HH:MM:SS"""
 
 
 class OtherEvent(EventBase):
     """Description of an event that is not a single date or date range"""
     model_config = ConfigDict(json_schema_extra={"examples": [{"name": "Info sessions", "eventType": "other", "details": "Every other Tuesday at 10:00 AM during the application period", "description": "Info sessions for the opportunity"}]})
-    __cg_nullable__ = frozenset({"description", "details"})
+    __cg_null_as_omitted__ = frozenset({"description", "details"})
 
     event_type: Literal[EventType.OTHER]  # pyright: ignore[reportIncompatibleVariableOverride]
     """Type of event"""
-    details: StrictStr | None = None
+    details: StrictStr | None = Field(default=None, exclude_if=is_none)
     """Details of the event's timeline (e.g. "Every other Tuesday")"""
-    description: StrictStr | None = Field(default=None, examples=["Applications begin being accepted"])  # pyright: ignore[reportIncompatibleVariableOverride]
+    description: StrictStr | None = Field(default=None, exclude_if=is_none, examples=["Applications begin being accepted"])  # pyright: ignore[reportIncompatibleVariableOverride]
     """Description of the event"""
 
 
@@ -168,17 +169,18 @@ Event = Annotated[Union[SingleDateEvent, DateRangeEvent, OtherEvent], Field(disc
 class CustomField(GeneratedBaseModel):
     """A custom field on a model"""
     model_config = ConfigDict(json_schema_extra={"examples": [{"name": "programArea", "fieldType": "string", "value": "Healthcare Innovation", "description": "Primary focus area of the grant program", "schema": "https://example.com/program-areas.json"}, {"name": "eligibilityType", "fieldType": "array", "value": ["nonprofit", "academic"], "description": "Types of eligible organizations"}]})
-    __cg_nullable__ = frozenset({"description", "schema_", "value"})
+    __cg_nullable__ = frozenset({"value"})
+    __cg_null_as_omitted__ = frozenset({"description", "schema_"})
 
     name: StrictStr
     """Name of the custom field"""
     field_type: CustomFieldType
     """The JSON schema type to use when de-serializing the `value` field"""
-    schema_: AnyUrl | None = Field(default=None, alias="schema")
+    schema_: AnyUrl | None = Field(default=None, exclude_if=is_none, alias="schema")
     """Link to the full JSON schema for this custom field"""
     value: Any
     """Value of the custom field"""
-    description: StrictStr | None = None
+    description: StrictStr | None = Field(default=None, exclude_if=is_none)
     """Description of the custom field's purpose"""
 
 
@@ -187,17 +189,17 @@ _ExtensibleEnumT_T = TypeVar("_ExtensibleEnumT_T")
 
 
 class ExtensibleEnumT(GeneratedBaseModel, Generic[_ExtensibleEnumT_T]):
-    __cg_nullable__ = frozenset({"custom_value", "description"})
+    __cg_null_as_omitted__ = frozenset({"custom_value", "description"})
 
     value: _ExtensibleEnumT_T
-    custom_value: StrictStr | None = None
-    description: StrictStr | None = None
+    custom_value: StrictStr | None = Field(default=None, exclude_if=is_none)
+    description: StrictStr | None = Field(default=None, exclude_if=is_none)
 
 
 class ExtensibleEnum(ExtensibleEnumT[Any]):
     """A value from a predefined set of options that can be extended with a custom value when needed"""
     model_config = ConfigDict(json_schema_extra={"examples": [{"value": "custom", "customValue": "underReview", "description": "The application is under review by the program team"}]})
-    __cg_nullable__ = frozenset({"custom_value", "description"})
+    __cg_null_as_omitted__ = frozenset({"custom_value", "description"})
 
 
 class SystemMetadata(GeneratedBaseModel):
@@ -223,11 +225,11 @@ class Money(GeneratedBaseModel):
 class Address(GeneratedBaseModel):
     """A mailing address."""
     model_config = ConfigDict(json_schema_extra={"examples": [{"street1": "123 Main St", "city": "Anytown", "stateOrProvince": "CA", "country": "US", "postalCode": "12345"}]})
-    __cg_nullable__ = frozenset({"geography", "latitude", "longitude", "street2"})
+    __cg_null_as_omitted__ = frozenset({"geography", "latitude", "longitude", "street2"})
 
     street1: StrictStr
     """The primary street address line."""
-    street2: StrictStr | None = None
+    street2: StrictStr | None = Field(default=None, exclude_if=is_none)
     """Additional street address information (e.g., apartment number, suite, etc.)."""
     city: StrictStr
     """The city or municipality name."""
@@ -237,22 +239,22 @@ class Address(GeneratedBaseModel):
     """The country name or ISO country code."""
     postal_code: StrictStr
     """The postal or ZIP code for the address."""
-    latitude: Number | None = None
+    latitude: Number | None = Field(default=None, exclude_if=is_none)
     """The latitude coordinate of the address location."""
-    longitude: Number | None = None
+    longitude: Number | None = Field(default=None, exclude_if=is_none)
     """The longitude coordinate of the address location."""
-    geography: dict[str, Any] | None = None
+    geography: dict[str, Any] | None = Field(default=None, exclude_if=is_none)
     """Additional geospatial data in GeoJSON format."""
 
 
 class AddressCollection(GeneratedBaseModel):
     """A collection of addresses."""
     model_config = ConfigDict(json_schema_extra={"examples": [{"primary": {"street1": "123 Main St", "city": "Anytown", "stateOrProvince": "CA", "country": "US", "postalCode": "12345"}, "otherAddresses": {"work": {"street1": "123 Main St", "city": "Anytown", "stateOrProvince": "CA", "country": "US", "postalCode": "12345"}, "home": {"street1": "123 Main St", "city": "Anytown", "stateOrProvince": "CA", "country": "US", "postalCode": "12345"}}}, {"primary": {"street1": "456 Main St", "street2": "Suite 100", "city": "Anytown", "stateOrProvince": "CA", "country": "US", "postalCode": "12345"}, "otherAddresses": {"satellite": {"street1": "456 Main St", "street2": "Suite 100", "city": "Anytown", "stateOrProvince": "CA", "country": "US", "postalCode": "12345"}, "international": {"street1": "123 Rue Principale", "city": "Montreal", "stateOrProvince": "QC", "country": "CA", "postalCode": "H2Y 1C6"}}}]})
-    __cg_nullable__ = frozenset({"other_addresses"})
+    __cg_null_as_omitted__ = frozenset({"other_addresses"})
 
     primary: Address
     """The primary address for a person or organization."""
-    other_addresses: dict[str, Address] | None = None
+    other_addresses: dict[str, Address] | None = Field(default=None, exclude_if=is_none)
     """Additional addresses keyed by a descriptive label (e.g., "work", "home", "international")."""
 
 
@@ -262,10 +264,10 @@ _IdentifierT_Code = TypeVar("_IdentifierT_Code", default=StrictStr)
 
 
 class IdentifierTRegistry(GeneratedBaseModel, Generic[_IdentifierT_Code]):
-    __cg_nullable__ = frozenset({"code", "url"})
+    __cg_null_as_omitted__ = frozenset({"code", "url"})
 
-    code: _IdentifierT_Code | None = None
-    url: AnyUrl | None = None
+    code: _IdentifierT_Code | None = Field(default=None, exclude_if=is_none)
+    url: AnyUrl | None = Field(default=None, exclude_if=is_none)
 
 
 class IdentifierTAllIdsItem(GeneratedBaseModel, Generic[_IdentifierT_Id]):
@@ -274,11 +276,11 @@ class IdentifierTAllIdsItem(GeneratedBaseModel, Generic[_IdentifierT_Id]):
 
 
 class IdentifierT(GeneratedBaseModel, Generic[_IdentifierT_Id, _IdentifierT_Code]):
-    __cg_nullable__ = frozenset({"all_ids", "id", "registry"})
+    __cg_null_as_omitted__ = frozenset({"all_ids", "id", "registry"})
 
-    registry: IdentifierTRegistry[_IdentifierT_Code] | None = None
-    id: _IdentifierT_Id | None = None
-    all_ids: list[IdentifierTAllIdsItem[_IdentifierT_Id]] | None = None
+    registry: IdentifierTRegistry[_IdentifierT_Code] | None = Field(default=None, exclude_if=is_none)
+    id: _IdentifierT_Id | None = Field(default=None, exclude_if=is_none)
+    all_ids: list[IdentifierTAllIdsItem[_IdentifierT_Id]] | None = Field(default=None, exclude_if=is_none)
 
 
 class Identifier(IdentifierT[StrictStr, StrictStr]):
@@ -289,7 +291,7 @@ class Identifier(IdentifierT[StrictStr, StrictStr]):
     identifiers, and this generic form for extension identifiers under `otherIds`.
     """
     model_config = ConfigDict(json_schema_extra={"examples": [{"registry": {"code": "org:us:ein", "url": "https://commongrants.org/registries/org-us-ein"}, "id": "123456789"}, {"registry": {"code": "org:us:ein", "url": "https://commongrants.org/registries/org-us-ein"}, "id": "123456789", "allIds": [{"id": "123456789", "status": "active"}, {"id": "987654321", "status": "archived"}]}]})
-    __cg_nullable__ = frozenset({"all_ids", "id", "registry"})
+    __cg_null_as_omitted__ = frozenset({"all_ids", "id", "registry"})
 
 
 class SystemId(IdentifierT[Uuid, StrictStr]):
@@ -299,17 +301,17 @@ class SystemId(IdentifierT[Uuid, StrictStr]):
     registry code names that system (e.g. `org:grants.gov:system`).
     """
     model_config = ConfigDict(json_schema_extra={"examples": [{"registry": {"code": "org:grants.gov:system", "url": "https://commongrants.org/registries/org-grants-gov-system"}, "id": "01912a8b-7c3d-7890-abcd-ef1234567890"}]})
-    __cg_nullable__ = frozenset({"all_ids", "id", "registry"})
+    __cg_null_as_omitted__ = frozenset({"all_ids", "id", "registry"})
 
 
 class IdentifierCollection(GeneratedBaseModel):
     """A collection of identifiers associated with a record."""
     model_config = ConfigDict(json_schema_extra={"examples": [{"systemId": {"registry": {"code": "org:grants.gov:system", "url": "https://commongrants.org/registries/org-grants-gov-system"}, "id": "01912a8b-7c3d-7890-abcd-ef1234567890"}, "otherIds": {"org:candid:bridge": {"registry": {"code": "org:candid:bridge"}, "id": "1234567"}}}]})
-    __cg_nullable__ = frozenset({"other_ids", "system_id"})
+    __cg_null_as_omitted__ = frozenset({"other_ids", "system_id"})
 
-    system_id: SystemId | None = None
+    system_id: SystemId | None = Field(default=None, exclude_if=is_none)
     """The hosting system's own identifier for this record."""
-    other_ids: dict[str, Identifier] | None = None
+    other_ids: dict[str, Identifier] | None = Field(default=None, exclude_if=is_none)
     """Additional identifiers keyed by their registry code, for registries the
     protocol does not define as a base identifier on the model.
     """
@@ -318,30 +320,30 @@ class IdentifierCollection(GeneratedBaseModel):
 class Name(GeneratedBaseModel):
     """A person's name."""
     model_config = ConfigDict(json_schema_extra={"examples": [{"prefix": "Dr.", "firstName": "Jane", "middleName": "Edward", "lastName": "Doe", "suffix": "Jr."}]})
-    __cg_nullable__ = frozenset({"middle_name", "prefix", "suffix"})
+    __cg_null_as_omitted__ = frozenset({"middle_name", "prefix", "suffix"})
 
-    prefix: StrictStr | None = None
+    prefix: StrictStr | None = Field(default=None, exclude_if=is_none)
     """Honorific prefix (e.g., Mr., Mrs., Dr., Prof.)."""
     first_name: StrictStr
     """The person's first or given name."""
-    middle_name: StrictStr | None = None
+    middle_name: StrictStr | None = Field(default=None, exclude_if=is_none)
     """The person's middle name or names."""
     last_name: StrictStr
     """The person's last name or family name."""
-    suffix: StrictStr | None = None
+    suffix: StrictStr | None = Field(default=None, exclude_if=is_none)
     """Name suffix (e.g., Jr., Sr., III, Ph.D.)."""
 
 
 class Phone(GeneratedBaseModel):
     """A phone number."""
     model_config = ConfigDict(json_schema_extra={"examples": [{"countryCode": "+1", "number": "444-456-1230", "isMobile": True}, {"countryCode": "+1", "number": "555-123-4567", "extension": "123", "isMobile": False}]})
-    __cg_nullable__ = frozenset({"extension", "is_mobile"})
+    __cg_null_as_omitted__ = frozenset({"extension", "is_mobile"})
 
     country_code: StrictStr = Field(pattern=r"^\+[1-9][0-9]{0,3}$")
     """The international country code (e.g., "+1" for US/Canada)."""
     number: StrictStr
     """The local phone number without the country code."""
-    extension: StrictStr | None = None
+    extension: StrictStr | None = Field(default=None, exclude_if=is_none)
     """Optional extension number for the phone line."""
     is_mobile: StrictBool = False
     """Indicates whether this is a mobile/cell phone number."""
@@ -350,13 +352,13 @@ class Phone(GeneratedBaseModel):
 class PhoneCollection(GeneratedBaseModel):
     """A collection of phone numbers for a person."""
     model_config = ConfigDict(json_schema_extra={"examples": [{"primary": {"countryCode": "+1", "number": "444-456-1230", "isMobile": True}, "otherPhones": {"home": {"countryCode": "+1", "number": "333-456-1230", "isMobile": False}}}, {"primary": {"countryCode": "+1", "number": "444-456-1230", "isMobile": True}, "fax": {"countryCode": "+1", "number": "555-123-4567", "extension": "123", "isMobile": False}, "otherPhones": {"support": {"countryCode": "+1", "number": "333-456-1230", "isMobile": False}, "marketing": {"countryCode": "+1", "number": "444-456-1230", "isMobile": True}}}]})
-    __cg_nullable__ = frozenset({"fax", "other_phones"})
+    __cg_null_as_omitted__ = frozenset({"fax", "other_phones"})
 
     primary: Phone
     """The person's primary phone number."""
-    fax: Phone | None = None
+    fax: Phone | None = Field(default=None, exclude_if=is_none)
     """The person's fax number, if applicable."""
-    other_phones: dict[str, Phone] | None = None
+    other_phones: dict[str, Phone] | None = Field(default=None, exclude_if=is_none)
     """Additional phone numbers not covered by the standard fields."""
 
 
@@ -374,7 +376,7 @@ class PCSTerm(GeneratedBaseModel):
     See https://taxonomy.candid.org/ for more information.
     """
     model_config = ConfigDict(json_schema_extra={"examples": [{"term": "Hospital", "class": "Organization types", "description": "Institutions with the primary purpose of providing in-patient physical and mental health services...", "code": "EO000000"}]})
-    __cg_nullable__ = frozenset({"description"})
+    __cg_null_as_omitted__ = frozenset({"description"})
 
     term: StrictStr
     """The plain language PCS term."""
@@ -382,7 +384,7 @@ class PCSTerm(GeneratedBaseModel):
     """The class to which the PCS term belongs."""
     code: StrictStr = Field(pattern=r"^[A-Z]{2}[0-9]{6}$", examples=["UC000000"])
     """The code for this PCS term."""
-    description: StrictStr | None = None
+    description: StrictStr | None = Field(default=None, exclude_if=is_none)
     """Description of the PCS term"""
 
 
@@ -392,7 +394,7 @@ class PCSOrgType(PCSTerm):
     See https://taxonomy.candid.org/organization-type for more information.
     """
     model_config = ConfigDict(json_schema_extra=None)
-    __cg_nullable__ = frozenset({"description"})
+    __cg_null_as_omitted__ = frozenset({"description"})
 
     class_: Literal[PCSClass.ORG_TYPES] = Field(alias="class")  # pyright: ignore[reportIncompatibleVariableOverride]
     """The PCS term for the organization type."""
@@ -404,7 +406,7 @@ class PCSSubject(PCSTerm):
     See https://taxonomy.candid.org/subjects for more information.
     """
     model_config = ConfigDict(json_schema_extra=None)
-    __cg_nullable__ = frozenset({"description"})
+    __cg_null_as_omitted__ = frozenset({"description"})
 
     class_: Literal[PCSClass.SUBJECTS] = Field(alias="class")  # pyright: ignore[reportIncompatibleVariableOverride]
     """The PCS term for the subject."""
@@ -416,7 +418,7 @@ class PCSPopulation(PCSTerm):
     See https://taxonomy.candid.org/populations for more information.
     """
     model_config = ConfigDict(json_schema_extra=None)
-    __cg_nullable__ = frozenset({"description"})
+    __cg_null_as_omitted__ = frozenset({"description"})
 
     class_: Literal[PCSClass.POPULATION_GROUPS] = Field(alias="class")  # pyright: ignore[reportIncompatibleVariableOverride]
     """The PCS term for the population."""
@@ -428,7 +430,7 @@ class PCSSupportStrategy(PCSTerm):
     See https://taxonomy.candid.org/support-strategies for more information.
     """
     model_config = ConfigDict(json_schema_extra=None)
-    __cg_nullable__ = frozenset({"description"})
+    __cg_null_as_omitted__ = frozenset({"description"})
 
     class_: Literal[PCSClass.SUPPORT_STRATEGIES] = Field(alias="class")  # pyright: ignore[reportIncompatibleVariableOverride]
     """The PCS term for the support strategy."""
@@ -440,7 +442,7 @@ class PCSTransactionType(PCSTerm):
     See https://taxonomy.candid.org/transaction-types for more information.
     """
     model_config = ConfigDict(json_schema_extra=None)
-    __cg_nullable__ = frozenset({"description"})
+    __cg_null_as_omitted__ = frozenset({"description"})
 
     class_: Literal[PCSClass.TRANSACTION_TYPES] = Field(alias="class")  # pyright: ignore[reportIncompatibleVariableOverride]
     """The PCS term for the transaction type."""
@@ -449,28 +451,28 @@ class PCSTransactionType(PCSTerm):
 class EmailCollection(GeneratedBaseModel):
     """A collection of email addresses."""
     model_config = ConfigDict(json_schema_extra={"examples": [{"primary": "john.doe@example.com", "otherEmails": {"work": "john.doe@work.com", "personal": "john.doe@gmail.com", "school": "john.doe@school.edu"}}]})
-    __cg_nullable__ = frozenset({"other_emails"})
+    __cg_null_as_omitted__ = frozenset({"other_emails"})
 
     primary: Email
     """The primary email address for a person or organization."""
-    other_emails: dict[str, Email] | None = None
+    other_emails: dict[str, Email] | None = Field(default=None, exclude_if=is_none)
     """Additional email addresses keyed by a descriptive label (e.g., "work", "personal", "support")."""
 
 
 class File(GeneratedBaseModel):
     """A field representing a downloadable file."""
     model_config = ConfigDict(json_schema_extra={"examples": [{"downloadUrl": "https://example.com/image.png", "name": "image.png", "sizeInBytes": 1000, "mimeType": "image/png", "createdAt": "2025-01-01T17:01:01Z", "lastModifiedAt": "2025-01-02T17:30:00Z"}, {"downloadUrl": "https://example.com/file.pdf", "name": "example.pdf", "description": "A PDF file with instructions", "sizeInBytes": 1000, "mimeType": "application/pdf", "createdAt": "2025-01-01T17:01:01Z", "lastModifiedAt": "2025-01-02T17:30:00Z"}]})
-    __cg_nullable__ = frozenset({"description", "mime_type", "size_in_bytes"})
+    __cg_null_as_omitted__ = frozenset({"description", "mime_type", "size_in_bytes"})
 
     download_url: AnyUrl
     """The file's download URL."""
     name: StrictStr
     """The file's name."""
-    description: StrictStr | None = None
+    description: StrictStr | None = Field(default=None, exclude_if=is_none)
     """The file's description."""
-    size_in_bytes: Number | None = None
+    size_in_bytes: Number | None = Field(default=None, exclude_if=is_none)
     """The file's size in bytes."""
-    mime_type: StrictStr | None = None
+    mime_type: StrictStr | None = Field(default=None, exclude_if=is_none)
     """The file's MIME type."""
     created_at: OffsetDateTime
     """The timestamp (in UTC) at which the record was created."""
@@ -568,40 +570,40 @@ class AwdSortBy(StrEnum):
 class OppStatus(ExtensibleEnumT[OppStatusOptions]):
     """The status of the opportunity"""
     model_config = ConfigDict(json_schema_extra={"examples": [{"value": "custom", "customValue": "archived", "description": "The opportunity is archived and shouldn't appear in search results"}, {"value": "open", "description": "The opportunity is currently accepting applications"}]})
-    __cg_nullable__ = frozenset({"custom_value", "description"})
+    __cg_null_as_omitted__ = frozenset({"custom_value", "description"})
 
 
 class OppFunding(GeneratedBaseModel):
     """Details about the funding available for this opportunity"""
     model_config = ConfigDict(json_schema_extra={"examples": [{"details": "We'll be awarding between $10,000 and $50,000 per recipient", "minAwardAmount": {"amount": "10000.00", "currency": "USD"}, "maxAwardAmount": {"amount": "50000.00", "currency": "USD"}, "minAwardCount": 5, "maxAwardCount": 20}, {"details": "This opportunity has a total funding limit of $1,000,000 but no specific award range", "totalAmountAvailable": {"amount": "1000000.00", "currency": "USD"}, "estimatedAwardCount": 10}, {"totalAmountAvailable": {"amount": "1000000.00", "currency": "USD"}, "minAwardAmount": {"amount": "10000.00", "currency": "USD"}, "maxAwardAmount": {"amount": "50000.00", "currency": "USD"}, "minAwardCount": 5, "maxAwardCount": 20, "estimatedAwardCount": 10}]})
-    __cg_nullable__ = frozenset({"details", "estimated_award_count", "max_award_amount", "max_award_count", "min_award_amount", "min_award_count", "total_amount_available"})
+    __cg_null_as_omitted__ = frozenset({"details", "estimated_award_count", "max_award_amount", "max_award_count", "min_award_amount", "min_award_count", "total_amount_available"})
 
-    details: StrictStr | None = None
+    details: StrictStr | None = Field(default=None, exclude_if=is_none)
     """Details about the funding available for this opportunity that don't fit other fields"""
-    total_amount_available: Money | None = None
+    total_amount_available: Money | None = Field(default=None, exclude_if=is_none)
     """Total amount of funding available for this opportunity"""
-    min_award_amount: Money | None = None
+    min_award_amount: Money | None = Field(default=None, exclude_if=is_none)
     """Minimum amount of funding granted per award"""
-    max_award_amount: Money | None = None
+    max_award_amount: Money | None = Field(default=None, exclude_if=is_none)
     """Maximum amount of funding granted per award"""
-    min_award_count: Integer | None = None
+    min_award_count: Integer | None = Field(default=None, exclude_if=is_none)
     """Minimum number of awards granted"""
-    max_award_count: Integer | None = None
+    max_award_count: Integer | None = Field(default=None, exclude_if=is_none)
     """Maximum number of awards granted"""
-    estimated_award_count: Integer | None = None
+    estimated_award_count: Integer | None = Field(default=None, exclude_if=is_none)
     """Estimated number of awards that will be granted"""
 
 
 class OppTimeline(GeneratedBaseModel):
     """Key dates and events in the opportunity's timeline, such as when the opportunity is posted and closes"""
     model_config = ConfigDict(json_schema_extra={"examples": [{"postDate": {"name": "Opportunity posted date", "eventType": "singleDate", "date": "2024-01-15", "description": "Opportunity is posted publicly"}, "closeDate": {"name": "Opportunity close date", "eventType": "singleDate", "date": "2024-12-31", "time": "17:00:00", "description": "Opportunity closes for all applications"}, "otherDates": {"anticipatedAward": {"name": "Anticipated award date", "eventType": "singleDate", "date": "2025-03-15", "description": "When we expect to announce awards for this opportunity."}, "applicationPeriod": {"name": "Application period", "eventType": "dateRange", "startDate": "2024-01-01", "endDate": "2024-01-31", "endTime": "17:00:00", "description": "Primary application period for the grant opportunity"}, "performancePeriod": {"name": "Period of Performance", "eventType": "dateRange", "startDate": "2024-01-01", "endDate": "2024-12-31", "description": "Period of performance for the grant"}, "infoSessions": {"name": "Info sessions", "eventType": "other", "details": "Every other Tuesday", "description": "Info sessions for the opportunity"}}}]})
-    __cg_nullable__ = frozenset({"close_date", "other_dates", "post_date"})
+    __cg_null_as_omitted__ = frozenset({"close_date", "other_dates", "post_date"})
 
-    post_date: Event | None = None
+    post_date: Event | None = Field(default=None, exclude_if=is_none)
     """The date (and time) at which the opportunity is posted"""
-    close_date: Event | None = None
+    close_date: Event | None = Field(default=None, exclude_if=is_none)
     """The date (and time) at which the opportunity closes"""
-    other_dates: dict[str, Event] | None = None
+    other_dates: dict[str, Event] | None = Field(default=None, exclude_if=is_none)
     """An optional map of other key dates or events in the opportunity timeline
 
     Examples might include a deadline for questions, anticipated award date, etc.
@@ -611,13 +613,13 @@ class OppTimeline(GeneratedBaseModel):
 class OppIdFon(IdentifierT[StrictStr, Literal["opp:us:fon"]]):
     """An opportunity's Funding Opportunity Number (FON), assigned by the awarding agency."""
     model_config = ConfigDict(json_schema_extra={"examples": [{"registry": {"code": "opp:us:fon", "url": "https://commongrants.org/registries/opp-us-fon"}, "id": "HHS-2026-ACF-OCC-YD-0001"}]})
-    __cg_nullable__ = frozenset({"all_ids", "id", "registry"})
+    __cg_null_as_omitted__ = frozenset({"all_ids", "id", "registry"})
 
 
 class OppIdAln(IdentifierT[StrictStr, Literal["opp:us:aln"]]):
     """An opportunity's Assistance Listing Number (ALN), formerly the CFDA number."""
     model_config = ConfigDict(json_schema_extra={"examples": [{"registry": {"code": "opp:us:aln", "url": "https://commongrants.org/registries/opp-us-aln"}, "id": "93.575"}]})
-    __cg_nullable__ = frozenset({"all_ids", "id", "registry"})
+    __cg_null_as_omitted__ = frozenset({"all_ids", "id", "registry"})
 
 
 class OppIds(IdentifierCollection):
@@ -627,11 +629,11 @@ class OppIds(IdentifierCollection):
     defines for opportunities. Additional registries can be published under `otherIds`.
     """
     model_config = ConfigDict(json_schema_extra={"examples": [{"systemId": {"registry": {"code": "opp:grants.gov:system"}, "id": "018f2e77-3a4b-7c1d-9e2f-abcdef123456"}, "opp:us:fon": {"registry": {"code": "opp:us:fon", "url": "https://commongrants.org/registries/opp-us-fon"}, "id": "HHS-2026-ACF-OCC-YD-0001"}, "opp:us:aln": {"registry": {"code": "opp:us:aln", "url": "https://commongrants.org/registries/opp-us-aln"}, "id": "93.575"}}]})
-    __cg_nullable__ = frozenset({"opp_us_aln", "opp_us_fon", "other_ids", "system_id"})
+    __cg_null_as_omitted__ = frozenset({"opp_us_aln", "opp_us_fon", "other_ids", "system_id"})
 
-    opp_us_fon: OppIdFon | None = Field(default=None, alias="opp:us:fon")
+    opp_us_fon: OppIdFon | None = Field(default=None, exclude_if=is_none, alias="opp:us:fon")
     """The opportunity's Funding Opportunity Number (FON)."""
-    opp_us_aln: OppIdAln | None = Field(default=None, alias="opp:us:aln")
+    opp_us_aln: OppIdAln | None = Field(default=None, exclude_if=is_none, alias="opp:us:aln")
     """The opportunity's Assistance Listing Number (ALN)."""
 
 
@@ -642,32 +644,32 @@ class OppRef(GeneratedBaseModel):
     an award resulted from.
     """
     model_config = ConfigDict(json_schema_extra={"examples": [{"id": "018f2e77-3a4b-7c1d-9e2f-abcdef123456", "title": "Health Center Capital Improvement Program", "identifiers": {"opp:us:fon": {"registry": {"code": "opp:us:fon", "url": "https://commongrants.org/registries/opp-us-fon"}, "id": "HHS-2026-ACF-OCC-YD-0001"}}}]})
-    __cg_nullable__ = frozenset({"identifiers"})
+    __cg_null_as_omitted__ = frozenset({"identifiers"})
 
     id: Uuid
     """Globally unique id for the opportunity"""
     title: StrictStr = Field(examples=["Small business grant program"])
     """Title or name of the funding opportunity"""
-    identifiers: OppIds | None = None
+    identifiers: OppIds | None = Field(default=None, exclude_if=is_none)
     """System and registry-specific identifiers for the opportunity"""
 
 
 class OrgIdEin(IdentifierT[EmployerTaxId, Literal["org:us:ein"]]):
     """An organization's Employer Identification Number (EIN), assigned by the IRS."""
     model_config = ConfigDict(json_schema_extra={"examples": [{"registry": {"code": "org:us:ein", "url": "https://commongrants.org/registries/org-us-ein"}, "id": "123456789"}]})
-    __cg_nullable__ = frozenset({"all_ids", "id", "registry"})
+    __cg_null_as_omitted__ = frozenset({"all_ids", "id", "registry"})
 
 
 class OrgIdUei(IdentifierT[SamUEI, Literal["org:us:uei"]]):
     """An organization's Unique Entity Identifier (UEI) from SAM.gov."""
     model_config = ConfigDict(json_schema_extra={"examples": [{"registry": {"code": "org:us:uei", "url": "https://commongrants.org/registries/org-us-uei"}, "id": "AB0123456789"}]})
-    __cg_nullable__ = frozenset({"all_ids", "id", "registry"})
+    __cg_null_as_omitted__ = frozenset({"all_ids", "id", "registry"})
 
 
 class OrgIdDuns(IdentifierT[Duns, Literal["org:xi:duns"]]):
     """An organization's Data Universal Numbering System (DUNS) number."""
     model_config = ConfigDict(json_schema_extra={"examples": [{"registry": {"code": "org:xi:duns", "url": "https://commongrants.org/registries/org-xi-duns"}, "id": "123456789"}]})
-    __cg_nullable__ = frozenset({"all_ids", "id", "registry"})
+    __cg_null_as_omitted__ = frozenset({"all_ids", "id", "registry"})
 
 
 class OrgIds(IdentifierCollection):
@@ -677,13 +679,13 @@ class OrgIds(IdentifierCollection):
     defines for organizations. Additional registries can be published under `otherIds`.
     """
     model_config = ConfigDict(json_schema_extra=None)
-    __cg_nullable__ = frozenset({"org_us_ein", "org_us_uei", "org_xi_duns", "other_ids", "system_id"})
+    __cg_null_as_omitted__ = frozenset({"org_us_ein", "org_us_uei", "org_xi_duns", "other_ids", "system_id"})
 
-    org_us_ein: OrgIdEin | None = Field(default=None, alias="org:us:ein")
+    org_us_ein: OrgIdEin | None = Field(default=None, exclude_if=is_none, alias="org:us:ein")
     """The organization's Employer Identification Number (EIN), assigned by the IRS."""
-    org_us_uei: OrgIdUei | None = Field(default=None, alias="org:us:uei")
+    org_us_uei: OrgIdUei | None = Field(default=None, exclude_if=is_none, alias="org:us:uei")
     """The organization's Unique Entity Identifier (UEI) from SAM.gov."""
-    org_xi_duns: OrgIdDuns | None = Field(default=None, alias="org:xi:duns")
+    org_xi_duns: OrgIdDuns | None = Field(default=None, exclude_if=is_none, alias="org:xi:duns")
     """The organization's Data Universal Numbering System (DUNS) number."""
 
 
@@ -694,13 +696,13 @@ class OrgRef(GeneratedBaseModel):
     or recipient.
     """
     model_config = ConfigDict(json_schema_extra={"examples": [{"id": "018f2e77-4b5c-7d2e-9f3a-bcdef1234567", "name": "Health Resources and Services Administration", "identifiers": {"otherIds": {"org:grants.gov:agency": {"registry": {"code": "org:grants.gov:agency"}, "id": "HRSA"}}}}]})
-    __cg_nullable__ = frozenset({"identifiers"})
+    __cg_null_as_omitted__ = frozenset({"identifiers"})
 
     id: Uuid
     """The organization's unique identifier."""
     name: StrictStr
     """The name this organization is known by; for a legal entity, its legal name."""
-    identifiers: OrgIds | None = None
+    identifiers: OrgIds | None = Field(default=None, exclude_if=is_none)
     """Identifiers associated with the organization, keyed by registry code."""
 
 
@@ -710,18 +712,18 @@ class OrgRefCollection(GeneratedBaseModel):
     record, such as an award's funders or recipient organizations.
     """
     model_config = ConfigDict(json_schema_extra={"examples": [{"primary": {"id": "018f2e77-4b5c-7d2e-9f3a-bcdef1234567", "name": "Health Resources and Services Administration", "identifiers": {"otherIds": {"org:grants.gov:agency": {"registry": {"code": "org:grants.gov:agency"}, "id": "HRSA"}}}}}]})
-    __cg_nullable__ = frozenset({"other_orgs"})
+    __cg_null_as_omitted__ = frozenset({"other_orgs"})
 
     primary: OrgRef
     """The primary organization in the collection."""
-    other_orgs: dict[str, OrgRef] | None = None
+    other_orgs: dict[str, OrgRef] | None = Field(default=None, exclude_if=is_none)
     """Other organizations in the collection, keyed by an implementation-defined role."""
 
 
 class ApplicantType(ExtensibleEnumT[ApplicantTypeOptions]):
     """The type of applicant eligible to apply for funding"""
     model_config = ConfigDict(json_schema_extra={"examples": [{"value": "organization", "description": "Any type of organization"}, {"value": "individual", "description": "An individual applicant"}]})
-    __cg_nullable__ = frozenset({"custom_value", "description"})
+    __cg_null_as_omitted__ = frozenset({"custom_value", "description"})
 
 
 # Extensible: generic over its custom-fields container (invariant I5)
@@ -730,29 +732,29 @@ _OpportunityBase_CF = TypeVar("_OpportunityBase_CF", default=dict[str, CustomFie
 
 class OpportunityBase(GeneratedBaseModel, Generic[_OpportunityBase_CF]):
     """A funding opportunity"""
-    __cg_nullable__ = frozenset({"accepted_applicant_types", "custom_fields", "funders", "funding", "identifiers", "key_dates", "source"})
+    __cg_null_as_omitted__ = frozenset({"accepted_applicant_types", "custom_fields", "funders", "funding", "identifiers", "key_dates", "source"})
 
     id: Uuid
     """Globally unique id for the opportunity"""
     title: StrictStr = Field(examples=["Small business grant program"])
     """Title or name of the funding opportunity"""
-    identifiers: OppIds | None = None
+    identifiers: OppIds | None = Field(default=None, exclude_if=is_none)
     """System and registry-specific identifiers for the opportunity"""
     status: OppStatus
     """Status of the opportunity"""
     description: StrictStr = Field(examples=["This program provides funding to small businesses to help them grow and create jobs"])
     """Description of the opportunity's purpose and scope"""
-    funding: OppFunding | None = None
+    funding: OppFunding | None = Field(default=None, exclude_if=is_none)
     """Details about the funding available"""
-    funders: OrgRefCollection | None = Field(default=None, examples=[{"primary": {"id": "018f2e77-4b5c-7d2e-9f3a-bcdef1234567", "name": "Health Resources and Services Administration", "identifiers": {"otherIds": {"org:grants.gov:agency": {"registry": {"code": "org:grants.gov:agency"}, "id": "HRSA"}}}}}])
+    funders: OrgRefCollection | None = Field(default=None, exclude_if=is_none, examples=[{"primary": {"id": "018f2e77-4b5c-7d2e-9f3a-bcdef1234567", "name": "Health Resources and Services Administration", "identifiers": {"otherIds": {"org:grants.gov:agency": {"registry": {"code": "org:grants.gov:agency"}, "id": "HRSA"}}}}}])
     """Organization(s) offering the funding for this opportunity"""
-    key_dates: OppTimeline | None = None
+    key_dates: OppTimeline | None = Field(default=None, exclude_if=is_none)
     """Key dates for the opportunity, such as when the application opens and closes"""
-    accepted_applicant_types: list[ApplicantType] | None = None
+    accepted_applicant_types: list[ApplicantType] | None = Field(default=None, exclude_if=is_none)
     """The type of applicant for the opportunity"""
-    source: AnyUrl | None = None
+    source: AnyUrl | None = Field(default=None, exclude_if=is_none)
     """URL for the original source of the opportunity"""
-    custom_fields: _OpportunityBase_CF | None = None
+    custom_fields: _OpportunityBase_CF | None = Field(default=None, exclude_if=is_none)
     """Additional custom fields specific to this opportunity"""
     created_at: OffsetDateTime
     """The timestamp (in UTC) at which the record was created."""
@@ -763,7 +765,7 @@ class OpportunityBase(GeneratedBaseModel, Generic[_OpportunityBase_CF]):
 class AwdIdFain(IdentifierT[StrictStr, Literal["awd:us:fain"]]):
     """An award's Federal Award Identification Number (FAIN), assigned by the awarding agency."""
     model_config = ConfigDict(json_schema_extra={"examples": [{"registry": {"code": "awd:us:fain", "url": "https://commongrants.org/registries/awd-us-fain"}, "id": "H80CS00001"}]})
-    __cg_nullable__ = frozenset({"all_ids", "id", "registry"})
+    __cg_null_as_omitted__ = frozenset({"all_ids", "id", "registry"})
 
 
 class AwdIds(IdentifierCollection):
@@ -773,9 +775,9 @@ class AwdIds(IdentifierCollection):
     defines for awards. Additional registries can be published under `otherIds`.
     """
     model_config = ConfigDict(json_schema_extra={"examples": [{"systemId": {"registry": {"code": "awd:grants.gov:system"}, "id": "01912a8b-7c3d-7894-abcd-ef1234567890"}, "awd:us:fain": {"registry": {"code": "awd:us:fain", "url": "https://commongrants.org/registries/awd-us-fain"}, "id": "H80CS00001"}}]})
-    __cg_nullable__ = frozenset({"awd_us_fain", "other_ids", "system_id"})
+    __cg_null_as_omitted__ = frozenset({"awd_us_fain", "other_ids", "system_id"})
 
-    awd_us_fain: AwdIdFain | None = Field(default=None, alias="awd:us:fain")
+    awd_us_fain: AwdIdFain | None = Field(default=None, exclude_if=is_none, alias="awd:us:fain")
     """The award's Federal Award Identification Number (FAIN)."""
 
 
@@ -786,21 +788,21 @@ class AwdRef(GeneratedBaseModel):
     or tranche.
     """
     model_config = ConfigDict(json_schema_extra={"examples": [{"id": "01912a8b-7c3d-7894-abcd-ef1234567890", "title": "Community Health Center Capital Improvement Grant", "identifiers": {"systemId": {"registry": {"code": "awd:grants.gov:system"}, "id": "01912a8b-7c3d-7894-abcd-ef1234567890"}, "awd:us:fain": {"registry": {"code": "awd:us:fain", "url": "https://commongrants.org/registries/awd-us-fain"}, "id": "H80CS00001"}}}]})
-    __cg_nullable__ = frozenset({"identifiers"})
+    __cg_null_as_omitted__ = frozenset({"identifiers"})
 
     id: Uuid
     """Globally unique id for the award"""
     title: StrictStr = Field(examples=["Community Health Center Capital Improvement Grant"])
     """Title or name of the award"""
-    identifiers: AwdIds | None = None
+    identifiers: AwdIds | None = Field(default=None, exclude_if=is_none)
     """System and registry-specific identifiers for the award"""
 
 
 class OpportunityDetails(OpportunityBase[_OpportunityBase_CF], Generic[_OpportunityBase_CF]):
     """A funding opportunity with additional details, like available competitions."""
-    __cg_nullable__ = frozenset({"accepted_applicant_types", "awards", "custom_fields", "funders", "funding", "identifiers", "key_dates", "source"})
+    __cg_null_as_omitted__ = frozenset({"accepted_applicant_types", "awards", "custom_fields", "funders", "funding", "identifiers", "key_dates", "source"})
 
-    awards: list[AwdRef] | None = None
+    awards: list[AwdRef] | None = Field(default=None, exclude_if=is_none)
     """Awards that resulted from this opportunity, as references.
 
     Each entry references an award that resulted from this opportunity; the
@@ -938,26 +940,26 @@ class MoneyRangeFilter(GeneratedBaseModel):
 class OppDefaultFilters(GeneratedBaseModel):
     """The standard set of filters supported for opportunity searches"""
     model_config = ConfigDict(extra="allow")
-    __cg_nullable__ = frozenset({"close_date_range", "max_award_amount_range", "min_award_amount_range", "status", "total_funding_available_range"})
+    __cg_null_as_omitted__ = frozenset({"close_date_range", "max_award_amount_range", "min_award_amount_range", "status", "total_funding_available_range"})
     __pydantic_extra__: dict[str, DefaultFilter] = Field(init=False)  # pyright: ignore[reportIncompatibleVariableOverride]
 
-    status: StringArrayFilter | None = Field(default=None, examples=[{"operator": "in", "value": ["forecasted", "open"]}])
+    status: StringArrayFilter | None = Field(default=None, exclude_if=is_none, examples=[{"operator": "in", "value": ["forecasted", "open"]}])
     """`status.value` matches one of the following values"""
-    close_date_range: DateRangeFilter | None = Field(default=None, examples=[{"operator": "between", "value": {"min": "2021-01-01", "max": "2021-01-02"}}])
+    close_date_range: DateRangeFilter | None = Field(default=None, exclude_if=is_none, examples=[{"operator": "between", "value": {"min": "2021-01-01", "max": "2021-01-02"}}])
     """`keyDates.closeDate` is between the given range"""
-    total_funding_available_range: MoneyRangeFilter | None = Field(default=None, examples=[{"operator": "between", "value": {"min": {"amount": "1000000", "currency": "USD"}, "max": {"amount": "2000000", "currency": "USD"}}}])
+    total_funding_available_range: MoneyRangeFilter | None = Field(default=None, exclude_if=is_none, examples=[{"operator": "between", "value": {"min": {"amount": "1000000", "currency": "USD"}, "max": {"amount": "2000000", "currency": "USD"}}}])
     """`funding.totalAmountAvailable` is between the given range
 
     Funding amounts that are denominated in a different currency will
     be excluded from the search.
     """
-    min_award_amount_range: MoneyRangeFilter | None = Field(default=None, examples=[{"operator": "between", "value": {"min": {"amount": "1000000", "currency": "USD"}, "max": {"amount": "2000000", "currency": "USD"}}}])
+    min_award_amount_range: MoneyRangeFilter | None = Field(default=None, exclude_if=is_none, examples=[{"operator": "between", "value": {"min": {"amount": "1000000", "currency": "USD"}, "max": {"amount": "2000000", "currency": "USD"}}}])
     """`funding.minAwardAmount` is between the given range
 
     Funding amounts that are denominated in a different currency will
     be excluded from the search.
     """
-    max_award_amount_range: MoneyRangeFilter | None = Field(default=None, examples=[{"operator": "between", "value": {"min": {"amount": "1000000", "currency": "USD"}, "max": {"amount": "2000000", "currency": "USD"}}}])
+    max_award_amount_range: MoneyRangeFilter | None = Field(default=None, exclude_if=is_none, examples=[{"operator": "between", "value": {"min": {"amount": "1000000", "currency": "USD"}, "max": {"amount": "2000000", "currency": "USD"}}}])
     """`funding.maxAwardAmount` is between the given range.
 
     Funding amounts that are denominated in a different currency will
@@ -967,31 +969,31 @@ class OppDefaultFilters(GeneratedBaseModel):
 
 class OppFilters(GeneratedBaseModel):
     """Filters to apply when searching for opportunities"""
-    __cg_nullable__ = frozenset({"close_date_range", "custom_filters", "max_award_amount_range", "min_award_amount_range", "status", "total_funding_available_range"})
+    __cg_null_as_omitted__ = frozenset({"close_date_range", "custom_filters", "max_award_amount_range", "min_award_amount_range", "status", "total_funding_available_range"})
 
-    status: StringArrayFilter | None = Field(default=None, examples=[{"operator": "in", "value": ["forecasted", "open"]}])
+    status: StringArrayFilter | None = Field(default=None, exclude_if=is_none, examples=[{"operator": "in", "value": ["forecasted", "open"]}])
     """`status.value` matches one of the following values"""
-    close_date_range: DateRangeFilter | None = Field(default=None, examples=[{"operator": "between", "value": {"min": "2021-01-01", "max": "2021-01-02"}}])
+    close_date_range: DateRangeFilter | None = Field(default=None, exclude_if=is_none, examples=[{"operator": "between", "value": {"min": "2021-01-01", "max": "2021-01-02"}}])
     """`keyDates.closeDate` is between the given range"""
-    total_funding_available_range: MoneyRangeFilter | None = Field(default=None, examples=[{"operator": "between", "value": {"min": {"amount": "1000000", "currency": "USD"}, "max": {"amount": "2000000", "currency": "USD"}}}])
+    total_funding_available_range: MoneyRangeFilter | None = Field(default=None, exclude_if=is_none, examples=[{"operator": "between", "value": {"min": {"amount": "1000000", "currency": "USD"}, "max": {"amount": "2000000", "currency": "USD"}}}])
     """`funding.totalAmountAvailable` is between the given range
 
     Funding amounts that are denominated in a different currency will
     be excluded from the search.
     """
-    min_award_amount_range: MoneyRangeFilter | None = Field(default=None, examples=[{"operator": "between", "value": {"min": {"amount": "1000000", "currency": "USD"}, "max": {"amount": "2000000", "currency": "USD"}}}])
+    min_award_amount_range: MoneyRangeFilter | None = Field(default=None, exclude_if=is_none, examples=[{"operator": "between", "value": {"min": {"amount": "1000000", "currency": "USD"}, "max": {"amount": "2000000", "currency": "USD"}}}])
     """`funding.minAwardAmount` is between the given range
 
     Funding amounts that are denominated in a different currency will
     be excluded from the search.
     """
-    max_award_amount_range: MoneyRangeFilter | None = Field(default=None, examples=[{"operator": "between", "value": {"min": {"amount": "1000000", "currency": "USD"}, "max": {"amount": "2000000", "currency": "USD"}}}])
+    max_award_amount_range: MoneyRangeFilter | None = Field(default=None, exclude_if=is_none, examples=[{"operator": "between", "value": {"min": {"amount": "1000000", "currency": "USD"}, "max": {"amount": "2000000", "currency": "USD"}}}])
     """`funding.maxAwardAmount` is between the given range.
 
     Funding amounts that are denominated in a different currency will
     be excluded from the search.
     """
-    custom_filters: dict[str, DefaultFilter] | None = None
+    custom_filters: dict[str, DefaultFilter] | None = Field(default=None, exclude_if=is_none)
     """Additional implementation-defined filters to apply to the search"""
 
 
@@ -1002,18 +1004,20 @@ class SortOrder(StrEnum):
 
 class SortBodyParams(GeneratedBaseModel):
     """Sorting parameters included in the request body"""
-    __cg_nullable__ = frozenset({"custom_sort_by", "sort_by", "sort_order"})
+    __cg_nullable__ = frozenset({"sort_by"})
+    __cg_null_as_omitted__ = frozenset({"custom_sort_by", "sort_order"})
 
     sort_by: Any = Field(examples=["lastModifiedAt"])
     """The field to sort by"""
-    custom_sort_by: StrictStr | None = Field(default=None, examples=["customField"])
+    custom_sort_by: StrictStr | None = Field(default=None, exclude_if=is_none, examples=["customField"])
     """Implementation-defined sort key"""
-    sort_order: SortOrder | None = Field(default=None, examples=["asc"])
+    sort_order: SortOrder | None = Field(default=None, exclude_if=is_none, examples=["asc"])
     """The order to sort by"""
 
 
 class OppSorting(SortBodyParams):
-    __cg_nullable__ = frozenset({"custom_sort_by", "sort_by", "sort_order"})
+    __cg_nullable__ = frozenset({"sort_by"})
+    __cg_null_as_omitted__ = frozenset({"custom_sort_by", "sort_order"})
 
     sort_by: OppSortBy = Field(examples=["lastModifiedAt"])  # pyright: ignore[reportIncompatibleVariableOverride]
     """The field to sort by"""
@@ -1022,34 +1026,34 @@ class OppSorting(SortBodyParams):
 class AwdStatus(ExtensibleEnumT[AwdStatusOptions]):
     """The status of the award"""
     model_config = ConfigDict(json_schema_extra={"examples": [{"value": "custom", "customValue": "suspended", "description": "Disbursements are paused pending a compliance review."}, {"value": "awarded", "description": "Award has been issued and funds are being disbursed."}]})
-    __cg_nullable__ = frozenset({"custom_value", "description"})
+    __cg_null_as_omitted__ = frozenset({"custom_value", "description"})
 
 
 class AwdFunding(GeneratedBaseModel):
     """Financial details about the award, including the amounts requested, awarded, and disbursed"""
     model_config = ConfigDict(json_schema_extra={"examples": [{"requestedAmount": {"amount": "500000.00", "currency": "USD"}, "awardedAmount": {"amount": "450000.00", "currency": "USD"}, "disbursedAmount": {"amount": "150000.00", "currency": "USD"}}]})
-    __cg_nullable__ = frozenset({"awarded_amount", "details", "disbursed_amount", "requested_amount"})
+    __cg_null_as_omitted__ = frozenset({"awarded_amount", "details", "disbursed_amount", "requested_amount"})
 
-    details: StrictStr | None = None
+    details: StrictStr | None = Field(default=None, exclude_if=is_none)
     """Details about the award's funding that don't fit other fields"""
-    requested_amount: Money | None = None
+    requested_amount: Money | None = Field(default=None, exclude_if=is_none)
     """Amount of funding requested by the recipient"""
-    awarded_amount: Money | None = None
+    awarded_amount: Money | None = Field(default=None, exclude_if=is_none)
     """Amount of funding awarded to the recipient"""
-    disbursed_amount: Money | None = None
+    disbursed_amount: Money | None = Field(default=None, exclude_if=is_none)
     """Amount of funding disbursed to the recipient so far"""
 
 
 class AwdTimeline(GeneratedBaseModel):
     """Key dates in the award's timeline, such as the award date and period of performance"""
     model_config = ConfigDict(json_schema_extra={"examples": [{"awardDate": {"name": "Award date", "eventType": "singleDate", "date": "2026-03-01", "description": "The date the award was issued."}, "periodOfPerformance": {"name": "Period of performance", "eventType": "dateRange", "startDate": "2026-04-01", "endDate": "2027-03-31", "description": "The period during which the funded work is performed."}}]})
-    __cg_nullable__ = frozenset({"award_date", "other_dates", "period_of_performance"})
+    __cg_null_as_omitted__ = frozenset({"award_date", "other_dates", "period_of_performance"})
 
-    award_date: Event | None = None
+    award_date: Event | None = Field(default=None, exclude_if=is_none)
     """The date (and time) on which the award was issued"""
-    period_of_performance: Event | None = None
+    period_of_performance: Event | None = Field(default=None, exclude_if=is_none)
     """The period during which the funded work is expected to be performed"""
-    other_dates: dict[str, Event] | None = None
+    other_dates: dict[str, Event] | None = Field(default=None, exclude_if=is_none)
     """An optional map of other key dates or events in the award timeline
 
     Examples might include a reporting deadline, close-out date, etc.
@@ -1058,13 +1062,13 @@ class AwdTimeline(GeneratedBaseModel):
 
 class AwdRecipientIndividual(GeneratedBaseModel):
     """An individual who received an award, when the recipient is a person rather than an organization."""
-    __cg_nullable__ = frozenset({"custom_fields", "identifiers", "name"})
+    __cg_null_as_omitted__ = frozenset({"custom_fields", "identifiers", "name"})
 
-    name: Name | None = None
+    name: Name | None = Field(default=None, exclude_if=is_none)
     """The individual's name."""
-    identifiers: IdentifierCollection | None = None
+    identifiers: IdentifierCollection | None = Field(default=None, exclude_if=is_none)
     """Identifiers associated with the individual, keyed by registry code."""
-    custom_fields: dict[str, CustomField] | None = None
+    custom_fields: dict[str, CustomField] | None = Field(default=None, exclude_if=is_none)
     """Custom fields about the individual recipient."""
 
 
@@ -1085,35 +1089,35 @@ class AppRef(GeneratedBaseModel):
 class AwardBase(GeneratedBaseModel):
     """A grant award"""
     model_config = ConfigDict(json_schema_extra={"examples": [{"id": "01912a8b-7c3d-7894-abcd-ef1234567890", "title": "Community Health Center Capital Improvement Grant", "identifiers": {"systemId": {"registry": {"code": "awd:grants.gov:system"}, "id": "01912a8b-7c3d-7894-abcd-ef1234567890"}, "awd:us:fain": {"registry": {"code": "awd:us:fain", "url": "https://commongrants.org/registries/awd-us-fain"}, "id": "H80CS00001"}}, "description": "Supports facility upgrades at federally qualified health centers.", "status": {"value": "awarded", "description": "Award has been issued and funds are being disbursed."}, "funding": {"requestedAmount": {"amount": "500000.00", "currency": "USD"}, "awardedAmount": {"amount": "450000.00", "currency": "USD"}, "disbursedAmount": {"amount": "150000.00", "currency": "USD"}}, "keyDates": {"awardDate": {"name": "Award date", "eventType": "singleDate", "date": "2026-03-01", "description": "The date the award was issued."}, "periodOfPerformance": {"name": "Period of performance", "eventType": "dateRange", "startDate": "2026-04-01", "endDate": "2027-03-31", "description": "The period during which the funded work is performed."}}, "opportunity": {"id": "018f2e77-3a4b-7c1d-9e2f-abcdef123456", "title": "Health Center Capital Improvement Program", "identifiers": {"opp:us:fon": {"registry": {"code": "opp:us:fon", "url": "https://commongrants.org/registries/opp-us-fon"}, "id": "HHS-2026-ACF-OCC-YD-0001"}}}, "funders": {"primary": {"id": "018f2e77-4b5c-7d2e-9f3a-bcdef1234567", "name": "Health Resources and Services Administration", "identifiers": {"otherIds": {"org:grants.gov:agency": {"registry": {"code": "org:grants.gov:agency"}, "id": "HRSA"}}}}}, "recipientOrganizations": {"primary": {"id": "018f2e77-6d7e-7f4a-9b5c-def123456789", "name": "Riverside Community Health Center", "identifiers": {"org:us:ein": {"registry": {"code": "org:us:ein"}, "id": "582345679"}}}}, "source": "https://www.usaspending.gov/award/ASST_NON_H80CS00001", "createdAt": "2026-03-01T00:00:00Z", "lastModifiedAt": "2026-06-01T00:00:00Z"}]})
-    __cg_nullable__ = frozenset({"application", "funders", "funding", "identifiers", "key_dates", "opportunity", "parent", "recipient_individual", "recipient_organizations", "source"})
+    __cg_null_as_omitted__ = frozenset({"application", "funders", "funding", "identifiers", "key_dates", "opportunity", "parent", "recipient_individual", "recipient_organizations", "source"})
 
     id: Uuid
     """Globally unique id for the award"""
     title: StrictStr = Field(examples=["Community Health Center Capital Improvement Grant"])
     """Title or name of the award"""
-    identifiers: AwdIds | None = None
+    identifiers: AwdIds | None = Field(default=None, exclude_if=is_none)
     """System and registry-specific identifiers for the award"""
     description: StrictStr = Field(examples=["Supports facility upgrades at federally qualified health centers."])
     """Description of the award's purpose"""
     status: AwdStatus
     """Lifecycle status of the award"""
-    funding: AwdFunding | None = None
+    funding: AwdFunding | None = Field(default=None, exclude_if=is_none)
     """Requested, awarded, and disbursed amounts"""
-    key_dates: AwdTimeline | None = None
+    key_dates: AwdTimeline | None = Field(default=None, exclude_if=is_none)
     """Award date and period of performance"""
-    opportunity: OppRef | None = None
+    opportunity: OppRef | None = Field(default=None, exclude_if=is_none)
     """The opportunity this award resulted from"""
-    application: AppRef | None = None
+    application: AppRef | None = Field(default=None, exclude_if=is_none)
     """The application this award resulted from"""
-    funders: OrgRefCollection | None = None
+    funders: OrgRefCollection | None = Field(default=None, exclude_if=is_none)
     """Organization(s) that funded the award"""
-    recipient_organizations: OrgRefCollection | None = None
+    recipient_organizations: OrgRefCollection | None = Field(default=None, exclude_if=is_none)
     """Organization(s) that received the award, if the recipient is an organization"""
-    recipient_individual: AwdRecipientIndividual | None = None
+    recipient_individual: AwdRecipientIndividual | None = Field(default=None, exclude_if=is_none)
     """The individual who received the award, if the recipient is a person"""
-    parent: AwdRef | None = None
+    parent: AwdRef | None = Field(default=None, exclude_if=is_none)
     """Parent award, for amendments or multi-tranche awards"""
-    source: AnyUrl | None = None
+    source: AnyUrl | None = Field(default=None, exclude_if=is_none)
     """URL for the canonical source record of the award"""
     created_at: OffsetDateTime
     """The timestamp (in UTC) at which the record was created."""
@@ -1124,16 +1128,16 @@ class AwardBase(GeneratedBaseModel):
 class AwdDefaultFilters(GeneratedBaseModel):
     """The standard set of filters supported for award searches"""
     model_config = ConfigDict(extra="allow")
-    __cg_nullable__ = frozenset({"award_date_range", "awarded_amount_range", "opportunity_id", "status"})
+    __cg_null_as_omitted__ = frozenset({"award_date_range", "awarded_amount_range", "opportunity_id", "status"})
     __pydantic_extra__: dict[str, DefaultFilter] = Field(init=False)  # pyright: ignore[reportIncompatibleVariableOverride]
 
-    status: StringArrayFilter | None = Field(default=None, examples=[{"operator": "in", "value": ["awarded", "completed"]}])
+    status: StringArrayFilter | None = Field(default=None, exclude_if=is_none, examples=[{"operator": "in", "value": ["awarded", "completed"]}])
     """`status.value` matches one of the following values"""
-    opportunity_id: StringArrayFilter | None = Field(default=None, examples=[{"operator": "in", "value": ["018f2e77-3a4b-7c1d-9e2f-abcdef123456"]}])
+    opportunity_id: StringArrayFilter | None = Field(default=None, exclude_if=is_none, examples=[{"operator": "in", "value": ["018f2e77-3a4b-7c1d-9e2f-abcdef123456"]}])
     """`opportunity.id` matches one of the following values"""
-    award_date_range: DateRangeFilter | None = Field(default=None, examples=[{"operator": "between", "value": {"min": "2026-01-01", "max": "2026-12-31"}}])
+    award_date_range: DateRangeFilter | None = Field(default=None, exclude_if=is_none, examples=[{"operator": "between", "value": {"min": "2026-01-01", "max": "2026-12-31"}}])
     """`keyDates.awardDate` is between the given range"""
-    awarded_amount_range: MoneyRangeFilter | None = Field(default=None, examples=[{"operator": "between", "value": {"min": {"amount": "100000", "currency": "USD"}, "max": {"amount": "500000", "currency": "USD"}}}])
+    awarded_amount_range: MoneyRangeFilter | None = Field(default=None, exclude_if=is_none, examples=[{"operator": "between", "value": {"min": {"amount": "100000", "currency": "USD"}, "max": {"amount": "500000", "currency": "USD"}}}])
     """`funding.awardedAmount` is between the given range
 
     Funding amounts that are denominated in a different currency will
@@ -1143,26 +1147,27 @@ class AwdDefaultFilters(GeneratedBaseModel):
 
 class AwdFilters(GeneratedBaseModel):
     """Filters to apply when searching for awards"""
-    __cg_nullable__ = frozenset({"award_date_range", "awarded_amount_range", "custom_filters", "opportunity_id", "status"})
+    __cg_null_as_omitted__ = frozenset({"award_date_range", "awarded_amount_range", "custom_filters", "opportunity_id", "status"})
 
-    status: StringArrayFilter | None = Field(default=None, examples=[{"operator": "in", "value": ["awarded", "completed"]}])
+    status: StringArrayFilter | None = Field(default=None, exclude_if=is_none, examples=[{"operator": "in", "value": ["awarded", "completed"]}])
     """`status.value` matches one of the following values"""
-    opportunity_id: StringArrayFilter | None = Field(default=None, examples=[{"operator": "in", "value": ["018f2e77-3a4b-7c1d-9e2f-abcdef123456"]}])
+    opportunity_id: StringArrayFilter | None = Field(default=None, exclude_if=is_none, examples=[{"operator": "in", "value": ["018f2e77-3a4b-7c1d-9e2f-abcdef123456"]}])
     """`opportunity.id` matches one of the following values"""
-    award_date_range: DateRangeFilter | None = Field(default=None, examples=[{"operator": "between", "value": {"min": "2026-01-01", "max": "2026-12-31"}}])
+    award_date_range: DateRangeFilter | None = Field(default=None, exclude_if=is_none, examples=[{"operator": "between", "value": {"min": "2026-01-01", "max": "2026-12-31"}}])
     """`keyDates.awardDate` is between the given range"""
-    awarded_amount_range: MoneyRangeFilter | None = Field(default=None, examples=[{"operator": "between", "value": {"min": {"amount": "100000", "currency": "USD"}, "max": {"amount": "500000", "currency": "USD"}}}])
+    awarded_amount_range: MoneyRangeFilter | None = Field(default=None, exclude_if=is_none, examples=[{"operator": "between", "value": {"min": {"amount": "100000", "currency": "USD"}, "max": {"amount": "500000", "currency": "USD"}}}])
     """`funding.awardedAmount` is between the given range
 
     Funding amounts that are denominated in a different currency will
     be excluded from the search.
     """
-    custom_filters: dict[str, DefaultFilter] | None = None
+    custom_filters: dict[str, DefaultFilter] | None = Field(default=None, exclude_if=is_none)
     """Additional implementation-defined filters to apply to the search"""
 
 
 class AwdSorting(SortBodyParams):
-    __cg_nullable__ = frozenset({"custom_sort_by", "sort_by", "sort_order"})
+    __cg_nullable__ = frozenset({"sort_by"})
+    __cg_null_as_omitted__ = frozenset({"custom_sort_by", "sort_order"})
 
     sort_by: AwdSortBy = Field(examples=["lastModifiedAt"])  # pyright: ignore[reportIncompatibleVariableOverride]
     """The field to sort by"""
@@ -1182,28 +1187,28 @@ class UpcomingDefault(GeneratedBaseModel):
 class VersionRetirement(GeneratedBaseModel):
     """The retirement schedule for a deprecated version"""
     model_config = ConfigDict(extra="allow")
-    __cg_nullable__ = frozenset({"sunset"})
+    __cg_null_as_omitted__ = frozenset({"sunset"})
     __pydantic_extra__: dict[str, Any] = Field(init=False)  # pyright: ignore[reportIncompatibleVariableOverride]
 
     deprecation: OffsetDateTime
     """When the version was or will be deprecated"""
-    sunset: OffsetDateTime | None = None
+    sunset: OffsetDateTime | None = Field(default=None, exclude_if=is_none)
     """When the server will stop serving the version, if scheduled"""
 
 
 class OperationVersions(GeneratedBaseModel):
     """The versions a single route serves, when they differ from the API-wide values"""
     model_config = ConfigDict(extra="allow")
-    __cg_nullable__ = frozenset({"deprecated", "upcoming_default"})
+    __cg_null_as_omitted__ = frozenset({"deprecated", "upcoming_default"})
     __pydantic_extra__: dict[str, Any] = Field(init=False)  # pyright: ignore[reportIncompatibleVariableOverride]
 
     versions: list[ProtocolVersion] = Field(min_length=1)
     """The versions this route serves"""
     default_version: ProtocolVersion
     """The version this route serves when a request doesn't name one, one of `versions`"""
-    upcoming_default: UpcomingDefault | None = None
+    upcoming_default: UpcomingDefault | None = Field(default=None, exclude_if=is_none)
     """A scheduled change to this route's default version, if any. Its `version` is one of `versions`"""
-    deprecated: dict[str, VersionRetirement] | None = None
+    deprecated: dict[str, VersionRetirement] | None = Field(default=None, exclude_if=is_none)
     """Deprecated versions of this route, keyed by version, with their retirement schedule
 
     Each key is a version from `versions`, written exactly as it appears
@@ -1225,16 +1230,16 @@ class VersionDiscovery(GeneratedBaseModel):
     don't recognize.
     """
     model_config = ConfigDict(extra="allow", json_schema_extra={"examples": [{"versions": ["0.4.0"], "defaultVersion": "0.4.0", "operations": {"GET /common-grants/forms": {"versions": ["0.5.0"], "defaultVersion": "0.5.0"}, "GET /common-grants/forms/{formId}": {"versions": ["0.4.0", "0.5.0"], "defaultVersion": "0.4.0"}}}, {"versions": ["0.3.0", "0.4.0", "0.5.0"], "defaultVersion": "0.4.0", "upcomingDefault": {"version": "0.5.0", "date": "2027-03-01T00:00:00Z"}, "deprecated": {"0.3.0": {"deprecation": "2026-12-01T00:00:00Z", "sunset": "2027-06-01T00:00:00Z"}}}]})
-    __cg_nullable__ = frozenset({"deprecated", "operations", "upcoming_default"})
+    __cg_null_as_omitted__ = frozenset({"deprecated", "operations", "upcoming_default"})
     __pydantic_extra__: dict[str, Any] = Field(init=False)  # pyright: ignore[reportIncompatibleVariableOverride]
 
     versions: list[ProtocolVersion] = Field(min_length=1)
     """The versions every route without an `operations` entry serves"""
     default_version: ProtocolVersion
     """The version every route without an `operations` entry serves when a request doesn't name one, one of `versions`"""
-    upcoming_default: UpcomingDefault | None = None
+    upcoming_default: UpcomingDefault | None = Field(default=None, exclude_if=is_none)
     """A scheduled change to the API-wide default version, if any. Its `version` is one of `versions`"""
-    deprecated: dict[str, VersionRetirement] | None = None
+    deprecated: dict[str, VersionRetirement] | None = Field(default=None, exclude_if=is_none)
     """Deprecated versions, keyed by version, with their retirement schedule
 
     Each key is a version from `versions`, written exactly as it appears
@@ -1245,7 +1250,7 @@ class VersionDiscovery(GeneratedBaseModel):
     the major and minor. A client requesting `0.3.0` is served `0.3.1`, so
     its entry is under `0.3.1`.
     """
-    operations: dict[str, OperationVersions] | None = None
+    operations: dict[str, OperationVersions] | None = Field(default=None, exclude_if=is_none)
     """Routes whose versions differ from the API-wide values
 
     Each key is the HTTP method and the route's published path, separated
@@ -1325,15 +1330,15 @@ class StringComparisonFilter(GeneratedBaseModel):
 
 class SortedResultsInfo(GeneratedBaseModel):
     """Information about the sort order of the items returned"""
-    __cg_nullable__ = frozenset({"custom_sort_by", "errors"})
+    __cg_null_as_omitted__ = frozenset({"custom_sort_by", "errors"})
 
     sort_by: StrictStr = Field(examples=["lastModifiedAt"])
     """The field results are sorted by, or "custom" if an implementation-defined sort key is used"""
-    custom_sort_by: StrictStr | None = Field(default=None, examples=["customField"])
+    custom_sort_by: StrictStr | None = Field(default=None, exclude_if=is_none, examples=["customField"])
     """Implementation-defined sort key used to sort the results, if applicable"""
     sort_order: SortOrder = Field(examples=["asc"])
     """The order in which the results are sorted, e.g. ascending or descending"""
-    errors: list[StrictStr] | None = None
+    errors: list[StrictStr] | None = Field(default=None, exclude_if=is_none)
     """Non-fatal errors that occurred during sorting"""
 
 
@@ -1347,7 +1352,7 @@ class VersionErrorScope(StrEnum):
 
 class VersionErrorDetail(GeneratedBaseModel):
     """Details shared by every version error, describing the route that was called"""
-    __cg_nullable__ = frozenset({"discovery"})
+    __cg_null_as_omitted__ = frozenset({"discovery"})
 
     field: Literal["CG-Version"]
     """The request header the error is about"""
@@ -1357,7 +1362,7 @@ class VersionErrorDetail(GeneratedBaseModel):
     """The versions this route serves"""
     default_version: ProtocolVersion
     """The version this route serves when a request doesn't name one"""
-    discovery: AnyUrl | None = None
+    discovery: AnyUrl | None = Field(default=None, exclude_if=is_none)
     """The server's version discovery URL
 
     Omitted by servers that serve one version and don't publish discovery.
@@ -1367,7 +1372,7 @@ class VersionErrorDetail(GeneratedBaseModel):
 class VersionMalformedDetail(VersionErrorDetail):
     """The `CG-Version` value isn't a full `MAJOR.MINOR.PATCH` version"""
     model_config = ConfigDict(extra="allow")
-    __cg_nullable__ = frozenset({"discovery"})
+    __cg_null_as_omitted__ = frozenset({"discovery"})
     __pydantic_extra__: dict[str, Any] = Field(init=False)  # pyright: ignore[reportIncompatibleVariableOverride]
 
     code: Literal["version.malformed"]
@@ -1379,7 +1384,7 @@ class VersionMalformedDetail(VersionErrorDetail):
 class VersionConflictDetail(VersionErrorDetail):
     """The request sent more than one `CG-Version` value"""
     model_config = ConfigDict(extra="allow")
-    __cg_nullable__ = frozenset({"discovery"})
+    __cg_null_as_omitted__ = frozenset({"discovery"})
     __pydantic_extra__: dict[str, Any] = Field(init=False)  # pyright: ignore[reportIncompatibleVariableOverride]
 
     code: Literal["version.conflict"]
@@ -1389,7 +1394,7 @@ class VersionConflictDetail(VersionErrorDetail):
 class VersionUnsupportedDetail(VersionErrorDetail):
     """The requested version isn't served by this server or this route"""
     model_config = ConfigDict(extra="allow")
-    __cg_nullable__ = frozenset({"discovery"})
+    __cg_null_as_omitted__ = frozenset({"discovery"})
     __pydantic_extra__: dict[str, Any] = Field(init=False)  # pyright: ignore[reportIncompatibleVariableOverride]
 
     code: Literal["version.unsupported"]
@@ -1403,7 +1408,7 @@ class VersionUnsupportedDetail(VersionErrorDetail):
 class VersionRetiredDetail(VersionErrorDetail):
     """The requested version was retired from this server or this route"""
     model_config = ConfigDict(extra="allow")
-    __cg_nullable__ = frozenset({"discovery"})
+    __cg_null_as_omitted__ = frozenset({"discovery"})
     __pydantic_extra__: dict[str, Any] = Field(init=False)  # pyright: ignore[reportIncompatibleVariableOverride]
 
     code: Literal["version.retired"]
@@ -1499,15 +1504,15 @@ class VersionRetiredError(Error):
 
 class PaginatedResultsInfo(GeneratedBaseModel):
     """Details about the paginated results"""
-    __cg_nullable__ = frozenset({"total_items", "total_pages"})
+    __cg_null_as_omitted__ = frozenset({"total_items", "total_pages"})
 
     page: Integer = Field(ge=1, examples=[1])
     """Current page number (indexing starts at 1)"""
     page_size: Integer = Field(ge=1, examples=[20])
     """Number of items per page"""
-    total_items: Integer | None = Field(default=None, examples=[100])
+    total_items: Integer | None = Field(default=None, exclude_if=is_none, examples=[100])
     """Total number of items across all pages"""
-    total_pages: Integer | None = Field(default=None, examples=[5])
+    total_pages: Integer | None = Field(default=None, exclude_if=is_none, examples=[5])
     """Total number of pages"""
 
 
@@ -1561,10 +1566,10 @@ _FilteredBase_FilterT = TypeVar("_FilteredBase_FilterT")
 
 
 class FilteredBaseFilterInfo(GeneratedBaseModel, Generic[_FilteredBase_FilterT]):
-    __cg_nullable__ = frozenset({"errors"})
+    __cg_null_as_omitted__ = frozenset({"errors"})
 
     filters: _FilteredBase_FilterT
-    errors: list[StrictStr] | None = None
+    errors: list[StrictStr] | None = Field(default=None, exclude_if=is_none)
 
 
 class FilteredBase(GeneratedBaseModel, Generic[_FilteredBase_ItemsT, _FilteredBase_FilterT]):
@@ -1587,20 +1592,20 @@ _SearchResultsBase_FilterT = TypeVar("_SearchResultsBase_FilterT")
 
 
 class SearchResultsBaseFilterInfo(GeneratedBaseModel, Generic[_SearchResultsBase_FilterT]):
-    __cg_nullable__ = frozenset({"errors"})
+    __cg_null_as_omitted__ = frozenset({"errors"})
 
     filters: _SearchResultsBase_FilterT
-    errors: list[StrictStr] | None = None
+    errors: list[StrictStr] | None = Field(default=None, exclude_if=is_none)
 
 
 class SearchResultsBase(GeneratedBaseModel, Generic[_SearchResultsBase_ItemsT, _SearchResultsBase_FilterT]):
-    __cg_nullable__ = frozenset({"search_info"})
+    __cg_null_as_omitted__ = frozenset({"search_info"})
 
     items: list[_SearchResultsBase_ItemsT]
     pagination_info: PaginatedResultsInfo
     sort_info: SortedResultsInfo
     filter_info: SearchResultsBaseFilterInfo[_SearchResultsBase_FilterT]
-    search_info: SearchResultsInfo | None = None
+    search_info: SearchResultsInfo | None = Field(default=None, exclude_if=is_none)
 
 
 # Template SearchResultsT<ItemsT, FilterT> (invariant I4)
@@ -1609,14 +1614,14 @@ _SearchResultsT_FilterT = TypeVar("_SearchResultsT_FilterT")
 
 
 class SearchResultsTFilterInfo(GeneratedBaseModel, Generic[_SearchResultsT_FilterT]):
-    __cg_nullable__ = frozenset({"errors"})
+    __cg_null_as_omitted__ = frozenset({"errors"})
 
     filters: _SearchResultsT_FilterT
-    errors: list[StrictStr] | None = None
+    errors: list[StrictStr] | None = Field(default=None, exclude_if=is_none)
 
 
 class SearchResultsT(Success, Generic[_SearchResultsT_ItemsT, _SearchResultsT_FilterT]):
-    __cg_nullable__ = frozenset({"search_info"})
+    __cg_null_as_omitted__ = frozenset({"search_info"})
 
     items: list[_SearchResultsT_ItemsT]
     """Items from the current page"""
@@ -1626,7 +1631,7 @@ class SearchResultsT(Success, Generic[_SearchResultsT_ItemsT, _SearchResultsT_Fi
     """The sort order of the items"""
     filter_info: SearchResultsTFilterInfo[_SearchResultsT_FilterT]
     """The filters applied to the response items"""
-    search_info: SearchResultsInfo | None = None
+    search_info: SearchResultsInfo | None = Field(default=None, exclude_if=is_none)
     """The search term applied to the response items
 
     Omitted when the request had no search term. An empty or whitespace-only
@@ -1687,10 +1692,11 @@ class SortedT(Success, Generic[_SortedT_T]):
 
 
 class FilteredFilterInfo(GeneratedBaseModel):
-    __cg_nullable__ = frozenset({"errors", "filters"})
+    __cg_nullable__ = frozenset({"filters"})
+    __cg_null_as_omitted__ = frozenset({"errors"})
 
     filters: Any
-    errors: list[StrictStr] | None = None
+    errors: list[StrictStr] | None = Field(default=None, exclude_if=is_none)
     """Non-fatal errors that occurred during filtering"""
 
 
@@ -1713,10 +1719,10 @@ _FilteredT_FilterT = TypeVar("_FilteredT_FilterT")
 
 
 class FilteredTFilterInfo(GeneratedBaseModel, Generic[_FilteredT_FilterT]):
-    __cg_nullable__ = frozenset({"errors"})
+    __cg_null_as_omitted__ = frozenset({"errors"})
 
     filters: _FilteredT_FilterT
-    errors: list[StrictStr] | None = None
+    errors: list[StrictStr] | None = Field(default=None, exclude_if=is_none)
 
 
 class FilteredT(Success, Generic[_FilteredT_ItemsT, _FilteredT_FilterT]):
@@ -1731,16 +1737,17 @@ class FilteredT(Success, Generic[_FilteredT_ItemsT, _FilteredT_FilterT]):
 
 
 class SearchResultsFilterInfo(GeneratedBaseModel):
-    __cg_nullable__ = frozenset({"errors", "filters"})
+    __cg_nullable__ = frozenset({"filters"})
+    __cg_null_as_omitted__ = frozenset({"errors"})
 
     filters: Any
-    errors: list[StrictStr] | None = None
+    errors: list[StrictStr] | None = Field(default=None, exclude_if=is_none)
     """Non-fatal errors that occurred during filtering"""
 
 
 class SearchResults(Success):
     """A paginated list of items matching a search"""
-    __cg_nullable__ = frozenset({"search_info"})
+    __cg_null_as_omitted__ = frozenset({"search_info"})
 
     items: list[Any]
     """Items from the current page"""
@@ -1750,7 +1757,7 @@ class SearchResults(Success):
     """The sort order of the items"""
     filter_info: SearchResultsFilterInfo
     """The filters applied to the response items"""
-    search_info: SearchResultsInfo | None = None
+    search_info: SearchResultsInfo | None = Field(default=None, exclude_if=is_none)
     """The search term applied to the response items
 
     Omitted when the request had no search term. An empty or whitespace-only
@@ -1794,7 +1801,7 @@ class AcceptedT(Success, Generic[_AcceptedT_T]):
 
 class PaginatedBodyParams(GeneratedBaseModel):
     """Body parameters for paginated routes"""
-    __cg_nullable__ = frozenset({"page", "page_size"})
+    __cg_null_as_omitted__ = frozenset({"page", "page_size"})
 
     page: Integer = Field(default=1, ge=1)
     """The page to return"""

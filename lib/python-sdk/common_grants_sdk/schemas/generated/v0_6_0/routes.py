@@ -32,7 +32,7 @@ from .._scalars import ParameterInteger
 from .._types import RouteSpec, RouteTable
 
 class OpportunitiesListQuery(GeneratedBaseModel):
-    __cg_nullable__ = frozenset({"page", "page_size"})
+    __cg_null_as_omitted__ = frozenset({"page", "page_size"})
 
     page: ParameterInteger = Field(default=1, ge=1)
     """The page to return"""
@@ -61,7 +61,7 @@ class OpportunitiesSearchBody(GeneratedBaseModel):
 
 
 class AwardsListQuery(GeneratedBaseModel):
-    __cg_nullable__ = frozenset({"page", "page_size"})
+    __cg_null_as_omitted__ = frozenset({"page", "page_size"})
 
     page: ParameterInteger = Field(default=1, ge=1)
     """The page to return"""
