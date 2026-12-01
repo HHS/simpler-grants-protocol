@@ -36,6 +36,7 @@ check-sdkgen: sdkgen
 	echo "common_grants_sdk/schemas/generated is up to date."
 
 # Runs the tests against the generated v0.5.0 schemas (tests/_generated_schemas.py).
+# Passes when every failure is listed in tests/generated_expected_failures.json.
 test-generated:
 	$(RUNTIME_PREFIX) pytest -p tests._generated_schemas --continue-on-collection-errors
 

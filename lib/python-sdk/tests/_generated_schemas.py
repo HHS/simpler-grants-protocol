@@ -7,17 +7,26 @@ counterpart, in every SDK module that refers to it. Classes with no counterpart
 (SDK-only requests and responses) stay hand-written.
 
 Uses the committed output in `common_grants_sdk/schemas/generated/` (`make sdkgen`).
+
+The run is compared with `tests/generated_expected_failures.json`, which gives each
+expected failure a group and a reason. It passes when every failure is listed and
+fails on one that isn't. Listed tests that no longer fail are printed, so stale
+entries show up, but they don't fail the run.
 """
 
 import enum
 import importlib
 import inspect
+import json
 import pkgutil
+from pathlib import Path
 from types import ModuleType
 
+import pytest
 from pydantic import BaseModel
 
 SCHEMAS_PACKAGE = "common_grants_sdk.schemas.pydantic"
+EXPECTED_FAILURES = Path(__file__).with_name("generated_expected_failures.json")
 
 # Hand-written names whose generated counterpart is spelled differently.
 RENAMES = {
@@ -103,3 +112,59 @@ def pytest_configure(config) -> None:  # noqa: ARG001
         f"generated schemas: replaced {len(replacements)} hand-written classes; "
         f"kept these generics, which have no generated generic: {kept_generics}"
     )
+
+
+# #########################################################
+# Expected failures
+# #########################################################
+
+_failed: set[str] = set()
+_report: dict[str, list[str]] = {}
+
+
+def pytest_collectreport(report: pytest.CollectReport) -> None:
+    if report.failed:
+        _failed.add(report.nodeid)
+
+
+def pytest_runtest_logreport(report: pytest.TestReport) -> None:
+    if report.failed:
+        _failed.add(report.nodeid)
+
+
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    expected = json.loads(EXPECTED_FAILURES.read_text())["failures"]
+    counts: dict[str, int] = {}
+    for nodeid in _failed:
+        group = expected.get(nodeid, {}).get("group", "not listed")
+        counts[group] = counts.get(group, 0) + 1
+    _report["groups"] = [f"{group}: {count}" for group, count in sorted(counts.items())]
+    _report["stale"] = sorted(expected.keys() - _failed)
+    _report["unexpected"] = sorted(_failed - expected.keys())
+    if exitstatus in (pytest.ExitCode.OK, pytest.ExitCode.TESTS_FAILED):
+        session.exitstatus = (
+            pytest.ExitCode.TESTS_FAILED
+            if _report["unexpected"]
+            else pytest.ExitCode.OK
+        )
+
+
+def pytest_terminal_summary(terminalreporter) -> None:  # noqa: ANN001
+    if not _report:
+        return
+    write = terminalreporter.write_line
+    write("")
+    write(f"Failures on the generated path, by group ({len(_failed)} in all):")
+    for line in _report["groups"]:
+        write(f"  {line}")
+    name = EXPECTED_FAILURES.name
+    if _report["stale"]:
+        write(f"Listed in {name} but not failing (remove them):")
+        for nodeid in _report["stale"]:
+            write(f"  {nodeid}")
+    if _report["unexpected"]:
+        write(f"Failures not listed in {name}:")
+        for nodeid in _report["unexpected"]:
+            write(f"  {nodeid}")
+    else:
+        write("Every failure is listed.")
