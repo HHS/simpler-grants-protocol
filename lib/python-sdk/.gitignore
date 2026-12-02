@@ -16,4 +16,4 @@ __pycache__/
 venv/
 
 #Generated Schema objects
-generated/
+/generated/

@@ -1,5 +1,5 @@
 RUNTIME_PREFIX := poetry run
-.PHONY: install format lint test build check-format check-lint check-types check-fixtures check-award-fixtures check-award-schema check-opportunity-schema checks
+.PHONY: install format lint test test-generated sdkgen check-sdkgen build check-format check-lint check-types check-fixtures check-award-fixtures check-award-schema check-opportunity-schema checks
 
 install:
 	poetry install
@@ -12,6 +12,33 @@ lint:
 
 test:
 	$(RUNTIME_PREFIX) pytest
+
+# Generates the Pydantic schemas from `@common-grants/core/sdkgen` into
+# common_grants_sdk/schemas/generated/, clearing it first so removed files don't
+# linger. The emitter is a dev dependency of lib/core (this package isn't in the
+# pnpm workspace), so it shares Core's typespec-sdkgen.
+SDKGEN_PYDANTIC ?= $(abspath ../core/node_modules/typespec-sdkgen-pydantic)
+sdkgen:
+	rm -rf common_grants_sdk/schemas/generated
+	cd ../core && ./node_modules/.bin/tsp compile lib/sdkgen.tsp \
+		--config ../python-sdk/tspconfig.sdkgen.yaml --emit $(SDKGEN_PYDANTIC)
+
+# Fails if the committed generated schemas differ from a fresh `make sdkgen`,
+# including new or deleted files.
+check-sdkgen: sdkgen
+	@changes=$$(git status --porcelain -- common_grants_sdk/schemas/generated); \
+	if [ -n "$$changes" ]; then \
+		echo "common_grants_sdk/schemas/generated is out of date with Core or the emitter:"; \
+		echo "$$changes"; \
+		echo "Run 'make sdkgen' in lib/python-sdk and commit the result."; \
+		exit 1; \
+	fi; \
+	echo "common_grants_sdk/schemas/generated is up to date."
+
+# Runs the tests against the generated v0.5.0 schemas (tests/_generated_schemas.py).
+# Passes when every failure is listed in tests/generated_expected_failures.json.
+test-generated:
+	$(RUNTIME_PREFIX) pytest -p tests._generated_schemas --continue-on-collection-errors
 
 build:
 	poetry build

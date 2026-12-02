@@ -55,6 +55,18 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: make test
 
+      # The generated schemas come from Core through a Node emitter, which is one of
+      # Core's dev dependencies.
+      - name: Install Core's dev dependencies
+        id: core-tooling
+        if: ${{ !cancelled() }}
+        working-directory: .
+        run: pnpm --filter @common-grants/core install --frozen-lockfile
+
+      - name: Check the generated schemas are up to date
+        if: ${{ !cancelled() && steps.core-tooling.outcome == 'success' }}
+        run: make check-sdkgen
+
       # The schema oracle needs the TS SDK's AJV dependencies; the award check also
       # needs its generated route bundle. A missing piece fails the step rather
       # than skipping it.

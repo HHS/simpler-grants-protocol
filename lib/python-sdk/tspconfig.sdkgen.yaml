@@ -1,0 +1,8 @@
+# Options for `make sdkgen`, which generates the Pydantic schemas from
+# `@common-grants/core/sdkgen`. The output is committed to
+# common_grants_sdk/schemas/generated/ as a preview: it isn't in the package or
+# documented, and `make check-sdkgen` fails when it's out of date.
+options:
+  "typespec-sdkgen-pydantic":
+    versions: ["0.3.0", "0.4.0", "0.5.0", "0.6.0"]
+    emitter-output-dir: "{project-root}/common_grants_sdk/schemas/generated"

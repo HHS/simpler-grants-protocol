@@ -1,0 +1,762 @@
+{
+  "description": "Tests expected to fail when the suite runs against the generated v0.5.0 schemas (`make test-generated`). Keyed by pytest node ID.",
+  "groups": {
+    "unknown-keys": "Today's SDK rejects unknown keys on some models; the spec doesn't seal them (D7, D39).",
+    "inconsistent-1192": "Today's SDK is inconsistent about null: it reads null as omitted on these models, and keeps it on others (#1192, D39).",
+    "spec": "The generated schema follows the spec where today's SDK didn't.",
+    "rename": "A name that changes on the generated side (D36, kind B).",
+    "sdk-only": "An SDK-only piece that isn't generated (D36, kind D).",
+    "deferred": "Deferred to the long-term switch (D36: S2, S3, S5, S6).",
+    "harness": "An artifact of running hand-written tests against generated schemas."
+  },
+  "failures": {
+    "tests/client/test_awards.py": {
+      "group": "rename",
+      "reason": "Imports `ComparisonOperator.EQUAL`; the generated member is `EQ` (not aliasable)."
+    },
+    "tests/client/test_awards_client_example.py::test_awards_client_example_runs_offline": {
+      "group": "rename",
+      "reason": "`ComparisonOperator.EQUAL` is `EQ` (not aliasable)."
+    },
+    "tests/client/test_client.py::TestClientSearch::test_search_with_page_calls_list_some_items": {
+      "group": "deferred",
+      "reason": "The generated `FilteredT` isn't a subclass of `PaginatedT` (S5)."
+    },
+    "tests/client/test_client.py::TestClientSearch::test_search_without_page_calls_list_all_items": {
+      "group": "deferred",
+      "reason": "The generated `FilteredT` isn't a subclass of `PaginatedT` (S5)."
+    },
+    "tests/client/test_client.py::TestClientSearchSomeItems::test_search_some_returns_paginated": {
+      "group": "deferred",
+      "reason": "The generated `FilteredT` isn't a subclass of `PaginatedT` (S5)."
+    },
+    "tests/client/test_opportunities.py::TestCoreV05Additions::test_per_call_schema_keeps_additions": {
+      "group": "sdk-only",
+      "reason": "`with_custom_fields` / `get_custom_field_value` are SDK helpers (D24)."
+    },
+    "tests/client/test_opportunities.py::TestCoreV05Additions::test_plugin_client_keeps_additions_and_typed_custom_fields": {
+      "group": "sdk-only",
+      "reason": "`with_custom_fields` / `get_custom_field_value` are SDK helpers (D24)."
+    },
+    "tests/client/test_opportunities.py::TestOpportunityDetails::test_differently_bound_clients_keep_their_own_detail_models": {
+      "group": "sdk-only",
+      "reason": "`get_custom_field_value` is an SDK helper (D24)."
+    },
+    "tests/client/test_opportunities.py::TestOpportunityDetails::test_explicit_custom_override_wins": {
+      "group": "sdk-only",
+      "reason": "`with_custom_fields` is an SDK helper (D24)."
+    },
+    "tests/client/test_opportunities.py::TestOpportunityDetails::test_get_reads_null_awards_as_omitted[plugin]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/client/test_opportunities.py::TestOpportunityDetails::test_get_reads_null_awards_as_omitted[unbound]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/client/test_opportunities.py::TestOpportunityDetails::test_plugin_get_promotes_the_bound_model": {
+      "group": "sdk-only",
+      "reason": "`get_custom_field_value` is an SDK helper (D24)."
+    },
+    "tests/client/test_opportunities.py::TestOpportunityGet::test_get_opportunity_with_string_id": {
+      "group": "sdk-only",
+      "reason": "`with_custom_fields` is an SDK helper (D24)."
+    },
+    "tests/client/test_opportunities.py::TestOpportunityList::test_list_opportunities_success": {
+      "group": "sdk-only",
+      "reason": "`with_custom_fields` is an SDK helper (D24)."
+    },
+    "tests/client/test_opportunities.py::TestOpportunitySearch::test_search_opportunities_success": {
+      "group": "sdk-only",
+      "reason": "`with_custom_fields` is an SDK helper (D24)."
+    },
+    "tests/client/test_opportunities.py::TestUnregisteredCustomFields::test_per_call_schema_overrides_plugin_schema": {
+      "group": "sdk-only",
+      "reason": "`with_custom_fields` / `get_custom_field_value` are SDK helpers (D24)."
+    },
+    "tests/client/test_opportunities.py::TestUnregisteredCustomFields::test_plugin_get_preserves_unregistered_entry": {
+      "group": "sdk-only",
+      "reason": "`with_custom_fields` / `get_custom_field_value` are SDK helpers (D24)."
+    },
+    "tests/client/test_opportunities.py::TestUnregisteredCustomFields::test_plugin_list_and_search_partition_malformed_rows": {
+      "group": "sdk-only",
+      "reason": "`with_custom_fields` / `get_custom_field_value` are SDK helpers (D24)."
+    },
+    "tests/client/test_opportunities.py::test_typed_opportunity_details_example_runs": {
+      "group": "harness",
+      "reason": "The example checks the hand-written detail model (`isinstance`), and expects `null` awards to be omitted."
+    },
+    "tests/extensions/test_filters.py": {
+      "group": "rename",
+      "reason": "Imports `ComparisonOperator.EQUAL`; the generated member is `EQ` (not aliasable)."
+    },
+    "tests/schemas/test_applicant_type.py::test_applicant_type_camel_alias_for_custom_value": {
+      "group": "rename",
+      "reason": "Enum members are UPPER_SNAKE (`GOVERNMENT_STATE`, `CUSTOM`; not aliasable)."
+    },
+    "tests/schemas/test_applicant_type.py::test_applicant_type_minimal": {
+      "group": "rename",
+      "reason": "Enum members are UPPER_SNAKE (`GOVERNMENT_STATE`, `CUSTOM`; not aliasable)."
+    },
+    "tests/schemas/test_applicant_type.py::test_applicant_type_options_enum_values": {
+      "group": "rename",
+      "reason": "Enum members are UPPER_SNAKE (`GOVERNMENT_STATE`, `CUSTOM`; not aliasable)."
+    },
+    "tests/schemas/test_applicant_type.py::test_applicant_type_with_custom_value": {
+      "group": "rename",
+      "reason": "Enum members are UPPER_SNAKE (`GOVERNMENT_STATE`, `CUSTOM`; not aliasable)."
+    },
+    "tests/schemas/test_award_filters.py::test_award_date_range_requires_both_valid_bounds[value5]": {
+      "group": "unknown-keys",
+      "reason": "Accepts an unknown key that today's sealed range rejects."
+    },
+    "tests/schemas/test_award_filters.py::test_awarded_amount_range_requires_both_valid_money_bounds[value2]": {
+      "group": "unknown-keys",
+      "reason": "Accepts an unknown key that today's sealed range rejects."
+    },
+    "tests/schemas/test_award_filters.py::test_awarded_amount_range_requires_both_valid_money_bounds[value4]": {
+      "group": "unknown-keys",
+      "reason": "Accepts an unknown key that today's sealed range rejects."
+    },
+    "tests/schemas/test_award_filters.py::test_explicit_null_filters_read_as_omitted[awardDateRange]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_award_filters.py::test_explicit_null_filters_read_as_omitted[awardedAmountRange]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_award_filters.py::test_explicit_null_filters_read_as_omitted[customFilters]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_award_filters.py::test_explicit_null_filters_read_as_omitted[opportunityId]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_award_filters.py::test_explicit_null_filters_read_as_omitted[status]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_award_filters.py::test_filters_are_closed_outside_custom_filters": {
+      "group": "unknown-keys",
+      "reason": "Accepts unknown keys that today's sealed class rejects."
+    },
+    "tests/schemas/test_award_filters.py::test_invalid_filters_are_rejected[awardDateRange-filter_6]": {
+      "group": "unknown-keys",
+      "reason": "Accepts an unknown key that today's sealed filter rejects."
+    },
+    "tests/schemas/test_award_filters.py::test_invalid_filters_are_rejected[awardedAmountRange-filter_7]": {
+      "group": "unknown-keys",
+      "reason": "Accepts an unknown key that today's sealed filter rejects."
+    },
+    "tests/schemas/test_award_filters.py::test_invalid_filters_are_rejected[customFilters-filter_10]": {
+      "group": "unknown-keys",
+      "reason": "Accepts an unknown key that today's sealed filter rejects."
+    },
+    "tests/schemas/test_award_filters.py::test_invalid_filters_are_rejected[status-filter_3]": {
+      "group": "unknown-keys",
+      "reason": "Accepts an unknown key that today's sealed filter rejects."
+    },
+    "tests/schemas/test_award_inventory.py::test_identifier_inline_objects_match_the_emitted_schema[Identifier]": {
+      "group": "harness",
+      "reason": "The inventory introspects `StrictStr`, which is `Annotated` on the generated side."
+    },
+    "tests/schemas/test_award_inventory.py::test_identifier_inline_objects_match_the_emitted_schema[SystemId]": {
+      "group": "harness",
+      "reason": "The inventory introspects `StrictStr`, which is `Annotated` on the generated side."
+    },
+    "tests/schemas/test_award_inventory.py::test_model_sealing_matches_the_emitted_schema[AppRef.yaml]": {
+      "group": "unknown-keys",
+      "reason": "Today's class is sealed (`extra=\"forbid\"`) or open (`\"allow\"`); the generated model ignores unknown keys."
+    },
+    "tests/schemas/test_award_inventory.py::test_model_sealing_matches_the_emitted_schema[AwdFilters.yaml]": {
+      "group": "unknown-keys",
+      "reason": "Today's class is sealed (`extra=\"forbid\"`) or open (`\"allow\"`); the generated model ignores unknown keys."
+    },
+    "tests/schemas/test_award_inventory.py::test_model_sealing_matches_the_emitted_schema[AwdFunding.yaml]": {
+      "group": "unknown-keys",
+      "reason": "Today's class is sealed (`extra=\"forbid\"`) or open (`\"allow\"`); the generated model ignores unknown keys."
+    },
+    "tests/schemas/test_award_inventory.py::test_model_sealing_matches_the_emitted_schema[AwdIdFain.yaml]": {
+      "group": "unknown-keys",
+      "reason": "Today's class is sealed (`extra=\"forbid\"`) or open (`\"allow\"`); the generated model ignores unknown keys."
+    },
+    "tests/schemas/test_award_inventory.py::test_model_sealing_matches_the_emitted_schema[AwdIds.yaml]": {
+      "group": "unknown-keys",
+      "reason": "Today's class is sealed (`extra=\"forbid\"`) or open (`\"allow\"`); the generated model ignores unknown keys."
+    },
+    "tests/schemas/test_award_inventory.py::test_model_sealing_matches_the_emitted_schema[AwdRef.yaml]": {
+      "group": "unknown-keys",
+      "reason": "Today's class is sealed (`extra=\"forbid\"`) or open (`\"allow\"`); the generated model ignores unknown keys."
+    },
+    "tests/schemas/test_award_inventory.py::test_model_sealing_matches_the_emitted_schema[AwdSorting.yaml]": {
+      "group": "unknown-keys",
+      "reason": "Today's class is sealed (`extra=\"forbid\"`) or open (`\"allow\"`); the generated model ignores unknown keys."
+    },
+    "tests/schemas/test_award_inventory.py::test_model_sealing_matches_the_emitted_schema[AwdStatus.yaml]": {
+      "group": "unknown-keys",
+      "reason": "Today's class is sealed (`extra=\"forbid\"`) or open (`\"allow\"`); the generated model ignores unknown keys."
+    },
+    "tests/schemas/test_award_inventory.py::test_model_sealing_matches_the_emitted_schema[AwdTimeline.yaml]": {
+      "group": "unknown-keys",
+      "reason": "Today's class is sealed (`extra=\"forbid\"`) or open (`\"allow\"`); the generated model ignores unknown keys."
+    },
+    "tests/schemas/test_award_inventory.py::test_model_sealing_matches_the_emitted_schema[DateRangeEvent.yaml]": {
+      "group": "unknown-keys",
+      "reason": "Today's class is sealed (`extra=\"forbid\"`) or open (`\"allow\"`); the generated model ignores unknown keys."
+    },
+    "tests/schemas/test_award_inventory.py::test_model_sealing_matches_the_emitted_schema[EventBase.yaml]": {
+      "group": "unknown-keys",
+      "reason": "Today's class is sealed (`extra=\"forbid\"`) or open (`\"allow\"`); the generated model ignores unknown keys."
+    },
+    "tests/schemas/test_award_inventory.py::test_model_sealing_matches_the_emitted_schema[Identifier.yaml]": {
+      "group": "unknown-keys",
+      "reason": "Today's class is sealed (`extra=\"forbid\"`) or open (`\"allow\"`); the generated model ignores unknown keys."
+    },
+    "tests/schemas/test_award_inventory.py::test_model_sealing_matches_the_emitted_schema[IdentifierCollection.yaml]": {
+      "group": "unknown-keys",
+      "reason": "Today's class is sealed (`extra=\"forbid\"`) or open (`\"allow\"`); the generated model ignores unknown keys."
+    },
+    "tests/schemas/test_award_inventory.py::test_model_sealing_matches_the_emitted_schema[Money.yaml]": {
+      "group": "unknown-keys",
+      "reason": "Today's class is sealed (`extra=\"forbid\"`) or open (`\"allow\"`); the generated model ignores unknown keys."
+    },
+    "tests/schemas/test_award_inventory.py::test_model_sealing_matches_the_emitted_schema[Name.yaml]": {
+      "group": "unknown-keys",
+      "reason": "Today's class is sealed (`extra=\"forbid\"`) or open (`\"allow\"`); the generated model ignores unknown keys."
+    },
+    "tests/schemas/test_award_inventory.py::test_model_sealing_matches_the_emitted_schema[OppIdAln.yaml]": {
+      "group": "unknown-keys",
+      "reason": "Today's class is sealed (`extra=\"forbid\"`) or open (`\"allow\"`); the generated model ignores unknown keys."
+    },
+    "tests/schemas/test_award_inventory.py::test_model_sealing_matches_the_emitted_schema[OppIdFon.yaml]": {
+      "group": "unknown-keys",
+      "reason": "Today's class is sealed (`extra=\"forbid\"`) or open (`\"allow\"`); the generated model ignores unknown keys."
+    },
+    "tests/schemas/test_award_inventory.py::test_model_sealing_matches_the_emitted_schema[OppIds.yaml]": {
+      "group": "unknown-keys",
+      "reason": "Today's class is sealed (`extra=\"forbid\"`) or open (`\"allow\"`); the generated model ignores unknown keys."
+    },
+    "tests/schemas/test_award_inventory.py::test_model_sealing_matches_the_emitted_schema[OppRef.yaml]": {
+      "group": "unknown-keys",
+      "reason": "Today's class is sealed (`extra=\"forbid\"`) or open (`\"allow\"`); the generated model ignores unknown keys."
+    },
+    "tests/schemas/test_award_inventory.py::test_model_sealing_matches_the_emitted_schema[OrgIdDuns.yaml]": {
+      "group": "unknown-keys",
+      "reason": "Today's class is sealed (`extra=\"forbid\"`) or open (`\"allow\"`); the generated model ignores unknown keys."
+    },
+    "tests/schemas/test_award_inventory.py::test_model_sealing_matches_the_emitted_schema[OrgIdEin.yaml]": {
+      "group": "unknown-keys",
+      "reason": "Today's class is sealed (`extra=\"forbid\"`) or open (`\"allow\"`); the generated model ignores unknown keys."
+    },
+    "tests/schemas/test_award_inventory.py::test_model_sealing_matches_the_emitted_schema[OrgIdUei.yaml]": {
+      "group": "unknown-keys",
+      "reason": "Today's class is sealed (`extra=\"forbid\"`) or open (`\"allow\"`); the generated model ignores unknown keys."
+    },
+    "tests/schemas/test_award_inventory.py::test_model_sealing_matches_the_emitted_schema[OrgIds.yaml]": {
+      "group": "unknown-keys",
+      "reason": "Today's class is sealed (`extra=\"forbid\"`) or open (`\"allow\"`); the generated model ignores unknown keys."
+    },
+    "tests/schemas/test_award_inventory.py::test_model_sealing_matches_the_emitted_schema[OrgRef.yaml]": {
+      "group": "unknown-keys",
+      "reason": "Today's class is sealed (`extra=\"forbid\"`) or open (`\"allow\"`); the generated model ignores unknown keys."
+    },
+    "tests/schemas/test_award_inventory.py::test_model_sealing_matches_the_emitted_schema[OrgRefCollection.yaml]": {
+      "group": "unknown-keys",
+      "reason": "Today's class is sealed (`extra=\"forbid\"`) or open (`\"allow\"`); the generated model ignores unknown keys."
+    },
+    "tests/schemas/test_award_inventory.py::test_model_sealing_matches_the_emitted_schema[OtherEvent.yaml]": {
+      "group": "unknown-keys",
+      "reason": "Today's class is sealed (`extra=\"forbid\"`) or open (`\"allow\"`); the generated model ignores unknown keys."
+    },
+    "tests/schemas/test_award_inventory.py::test_model_sealing_matches_the_emitted_schema[SingleDateEvent.yaml]": {
+      "group": "unknown-keys",
+      "reason": "Today's class is sealed (`extra=\"forbid\"`) or open (`\"allow\"`); the generated model ignores unknown keys."
+    },
+    "tests/schemas/test_award_inventory.py::test_model_sealing_matches_the_emitted_schema[SystemId.yaml]": {
+      "group": "unknown-keys",
+      "reason": "Today's class is sealed (`extra=\"forbid\"`) or open (`\"allow\"`); the generated model ignores unknown keys."
+    },
+    "tests/schemas/test_award_routes.py::test_search_request_accepts_typed_parts": {
+      "group": "harness",
+      "reason": "The hand-written `AwdSearchRequest` re-serializes the generated parts, writing unset filters and sorting options as `null`."
+    },
+    "tests/schemas/test_award_shared_conformance.py": {
+      "group": "spec",
+      "reason": "A module-level `SingleDateEvent` omits `eventType`, which the spec requires (D7)."
+    },
+    "tests/schemas/test_award_sorting.py::test_explicit_null_sorting_options_read_as_omitted[customSortBy]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_award_sorting.py::test_explicit_null_sorting_options_read_as_omitted[sortOrder]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_award_sorting.py::test_invalid_sorting_is_rejected[payload4]": {
+      "group": "unknown-keys",
+      "reason": "Accepts an unknown key that today's sealed sorting rejects."
+    },
+    "tests/schemas/test_awards.py::test_award_built_in_python_serializes_to_camel_case": {
+      "group": "spec",
+      "reason": "`eventType` is required (D7)."
+    },
+    "tests/schemas/test_awards.py::test_full_award_parses_into_the_shared_models": {
+      "group": "harness",
+      "reason": "`isinstance` across hand-written and generated classes."
+    },
+    "tests/schemas/test_awards.py::test_recipient_identifiers_use_the_open_generic_collection": {
+      "group": "harness",
+      "reason": "Identity check against the hand-written class."
+    },
+    "tests/schemas/test_fields.py::test_single_date_event_validation": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_filters.py::test_boolean_comparison_filter_constructs": {
+      "group": "rename",
+      "reason": "Operator members are `EQ`, `GT`, `GTE`, … (not aliasable)."
+    },
+    "tests/schemas/test_filters.py::test_date_comparison_filter": {
+      "group": "rename",
+      "reason": "Operator members are `EQ`, `GT`, `GTE`, … (not aliasable)."
+    },
+    "tests/schemas/test_filters.py::test_date_filters_edge_cases": {
+      "group": "rename",
+      "reason": "Operator members are `EQ`, `GT`, `GTE`, … (not aliasable)."
+    },
+    "tests/schemas/test_filters.py::test_date_range": {
+      "group": "spec",
+      "reason": "`min` and `max` are both required in a date range filter value (D7)."
+    },
+    "tests/schemas/test_filters.py::test_date_range_string_dates": {
+      "group": "spec",
+      "reason": "`min` and `max` are both required in a date range filter value (D7)."
+    },
+    "tests/schemas/test_filters.py::test_default_filter": {
+      "group": "rename",
+      "reason": "Operator members are `EQ`, `GT`, `GTE`, … (not aliasable)."
+    },
+    "tests/schemas/test_filters.py::test_default_filter_edge_cases": {
+      "group": "rename",
+      "reason": "Operator members are `EQ`, `GT`, `GTE`, … (not aliasable)."
+    },
+    "tests/schemas/test_filters.py::test_default_filter_string_operators": {
+      "group": "rename",
+      "reason": "Operator members are `EQ`, `GT`, `GTE`, … (not aliasable)."
+    },
+    "tests/schemas/test_filters.py::test_filter_operators": {
+      "group": "rename",
+      "reason": "Operator members are `EQ`, `GT`, `GTE`, … (not aliasable)."
+    },
+    "tests/schemas/test_filters.py::test_money_comparison_filter": {
+      "group": "rename",
+      "reason": "Operator members are `EQ`, `GT`, `GTE`, … (not aliasable)."
+    },
+    "tests/schemas/test_filters.py::test_money_range": {
+      "group": "harness",
+      "reason": "Asserts today's error text; the generated message differs."
+    },
+    "tests/schemas/test_filters.py::test_money_range_filter": {
+      "group": "harness",
+      "reason": "Asserts today's error text; the generated message differs."
+    },
+    "tests/schemas/test_filters.py::test_money_range_filter_validation": {
+      "group": "harness",
+      "reason": "Asserts today's error text; the generated message differs."
+    },
+    "tests/schemas/test_filters.py::test_money_range_validation_errors": {
+      "group": "harness",
+      "reason": "Asserts today's error text; the generated message differs."
+    },
+    "tests/schemas/test_filters.py::test_number_comparison_filter": {
+      "group": "rename",
+      "reason": "Operator members are `EQ`, `GT`, `GTE`, … (not aliasable)."
+    },
+    "tests/schemas/test_filters.py::test_string_comparison_filter": {
+      "group": "rename",
+      "reason": "Operator members are `EQ`, `GT`, `GTE`, … (not aliasable)."
+    },
+    "tests/schemas/test_filters.py::test_string_filters_edge_cases": {
+      "group": "rename",
+      "reason": "Operator members are `EQ`, `GT`, `GTE`, … (not aliasable)."
+    },
+    "tests/schemas/test_identifiers.py::test_explicit_null_identifier_properties_read_as_omitted[payload0-expected0]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_identifiers.py::test_explicit_null_identifier_properties_read_as_omitted[payload1-expected1]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_identifiers.py::test_explicit_null_identifier_properties_read_as_omitted[payload2-expected2]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_identifiers.py::test_explicit_null_identifier_properties_read_as_omitted[payload3-expected3]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_identifiers.py::test_explicit_null_identifier_properties_read_as_omitted[payload4-expected4]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_identifiers.py::test_generic_collection_is_open_and_keeps_unknown_entries": {
+      "group": "spec",
+      "reason": "Drops an entry that isn't an `Identifier`; today's collection keeps any entry (`extra=\"allow\"`)."
+    },
+    "tests/schemas/test_identifiers.py::test_identifier_objects_are_closed[payload0]": {
+      "group": "unknown-keys",
+      "reason": "Accepts unknown keys that today's sealed class rejects."
+    },
+    "tests/schemas/test_identifiers.py::test_identifier_objects_are_closed[payload1]": {
+      "group": "unknown-keys",
+      "reason": "Accepts unknown keys that today's sealed class rejects."
+    },
+    "tests/schemas/test_identifiers.py::test_identifier_objects_are_closed[payload2]": {
+      "group": "unknown-keys",
+      "reason": "Accepts unknown keys that today's sealed class rejects."
+    },
+    "tests/schemas/test_identifiers.py::test_specialized_collections_reject_other_spellings[org:us:EIN]": {
+      "group": "unknown-keys",
+      "reason": "Ignores a misspelled registry key that today's sealed collection rejects."
+    },
+    "tests/schemas/test_identifiers.py::test_specialized_collections_reject_other_spellings[orgUsEin]": {
+      "group": "unknown-keys",
+      "reason": "Ignores a misspelled registry key that today's sealed collection rejects."
+    },
+    "tests/schemas/test_identifiers.py::test_specialized_collections_reject_other_spellings[org_us_ein_]": {
+      "group": "unknown-keys",
+      "reason": "Ignores a misspelled registry key that today's sealed collection rejects."
+    },
+    "tests/schemas/test_opportunity.py::TestAcceptedApplicantTypes::test_parses_list": {
+      "group": "rename",
+      "reason": "Enum members are UPPER_SNAKE (`GOVERNMENT_STATE`; not aliasable)."
+    },
+    "tests/schemas/test_opportunity.py::test_details_accept_runtime_custom_fields": {
+      "group": "sdk-only",
+      "reason": "`with_custom_fields` is an SDK helper (D24)."
+    },
+    "tests/schemas/test_opportunity.py::test_details_read_null_v05_additions_as_omitted": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_opportunity.py::test_details_validate_opportunity_instances_keeping_omissions[base-bare]": {
+      "group": "harness",
+      "reason": "Passes a hand-written instance to a generated model."
+    },
+    "tests/schemas/test_opportunity.py::test_details_validate_opportunity_instances_keeping_omissions[base-typed]": {
+      "group": "harness",
+      "reason": "Passes a hand-written instance to a generated model."
+    },
+    "tests/schemas/test_opportunity.py::test_details_validate_opportunity_instances_keeping_omissions[typed base-bare]": {
+      "group": "harness",
+      "reason": "Passes a hand-written instance to a generated model."
+    },
+    "tests/schemas/test_opportunity.py::test_details_validate_opportunity_instances_keeping_omissions[typed base-typed]": {
+      "group": "harness",
+      "reason": "Passes a hand-written instance to a generated model."
+    },
+    "tests/schemas/test_opportunity.py::test_explicit_null_additions_read_as_omitted[funders-OpportunityBase[OpportunityFields]]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_opportunity.py::test_explicit_null_additions_read_as_omitted[funders-OpportunityBase]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_opportunity.py::test_explicit_null_additions_read_as_omitted[identifiers-OpportunityBase[OpportunityFields]]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_opportunity.py::test_explicit_null_additions_read_as_omitted[identifiers-OpportunityBase]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_opportunity.py::test_explicit_null_awards_read_as_omitted[OpportunityDetails[OpportunityFields]]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_opportunity.py::test_explicit_null_awards_read_as_omitted[OpportunityDetails]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_opportunity.py::test_invalid_additions_are_rejected[extra funder property-OpportunityBase[OpportunityFields]]": {
+      "group": "unknown-keys",
+      "reason": "Accepts an unknown key that today's sealed class rejects."
+    },
+    "tests/schemas/test_opportunity.py::test_invalid_additions_are_rejected[extra funder property-OpportunityBase]": {
+      "group": "unknown-keys",
+      "reason": "Accepts an unknown key that today's sealed class rejects."
+    },
+    "tests/schemas/test_opportunity.py::test_invalid_additions_are_rejected[extra funders property-OpportunityBase[OpportunityFields]]": {
+      "group": "unknown-keys",
+      "reason": "Accepts an unknown key that today's sealed class rejects."
+    },
+    "tests/schemas/test_opportunity.py::test_invalid_additions_are_rejected[extra funders property-OpportunityBase]": {
+      "group": "unknown-keys",
+      "reason": "Accepts an unknown key that today's sealed class rejects."
+    },
+    "tests/schemas/test_opportunity.py::test_invalid_additions_are_rejected[extra registry-specific identifier property-OpportunityBase[OpportunityFields]]": {
+      "group": "unknown-keys",
+      "reason": "Accepts an unknown key that today's sealed class rejects."
+    },
+    "tests/schemas/test_opportunity.py::test_invalid_additions_are_rejected[extra registry-specific identifier property-OpportunityBase]": {
+      "group": "unknown-keys",
+      "reason": "Accepts an unknown key that today's sealed class rejects."
+    },
+    "tests/schemas/test_opportunity.py::test_invalid_awards_are_rejected[extra FAIN identifier property-OpportunityDetails[OpportunityFields]]": {
+      "group": "unknown-keys",
+      "reason": "Accepts an unknown key that today's sealed class rejects."
+    },
+    "tests/schemas/test_opportunity.py::test_invalid_awards_are_rejected[extra FAIN identifier property-OpportunityDetails]": {
+      "group": "unknown-keys",
+      "reason": "Accepts an unknown key that today's sealed class rejects."
+    },
+    "tests/schemas/test_opportunity.py::test_invalid_awards_are_rejected[extra award property-OpportunityDetails[OpportunityFields]]": {
+      "group": "unknown-keys",
+      "reason": "Accepts an unknown key that today's sealed class rejects."
+    },
+    "tests/schemas/test_opportunity.py::test_invalid_awards_are_rejected[extra award property-OpportunityDetails]": {
+      "group": "unknown-keys",
+      "reason": "Accepts an unknown key that today's sealed class rejects."
+    },
+    "tests/schemas/test_opportunity.py::test_non_wire_round_trips_and_instances_read_null_additions_as_omitted": {
+      "group": "sdk-only",
+      "reason": "`from_json` is an SDK helper that isn't carried over (helper audit, D24)."
+    },
+    "tests/schemas/test_opportunity.py::test_null_optional_additions_read_as_omitted[null FON-OpportunityBase[OpportunityFields]]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_opportunity.py::test_null_optional_additions_read_as_omitted[null FON-OpportunityBase]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_opportunity.py::test_null_optional_additions_read_as_omitted[null funders-OpportunityBase[OpportunityFields]]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_opportunity.py::test_null_optional_additions_read_as_omitted[null funders-OpportunityBase]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_opportunity.py::test_null_optional_additions_read_as_omitted[null identifiers-OpportunityBase[OpportunityFields]]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_opportunity.py::test_null_optional_additions_read_as_omitted[null identifiers-OpportunityBase]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_opportunity.py::test_null_optional_additions_read_as_omitted[null otherOrgs-OpportunityBase[OpportunityFields]]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_opportunity.py::test_null_optional_additions_read_as_omitted[null otherOrgs-OpportunityBase]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_opportunity.py::test_null_optional_awards_read_as_omitted[null award identifiers-OpportunityDetails[OpportunityFields]]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_opportunity.py::test_null_optional_awards_read_as_omitted[null award identifiers-OpportunityDetails]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_opportunity.py::test_null_optional_awards_read_as_omitted[null awards-OpportunityDetails[OpportunityFields]]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_opportunity.py::test_null_optional_awards_read_as_omitted[null awards-OpportunityDetails]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_opportunity.py::test_opportunity_with_custom_fields": {
+      "group": "sdk-only",
+      "reason": "`with_custom_fields` is an SDK helper (D24)."
+    },
+    "tests/schemas/test_opportunity.py::test_typed_details_keep_custom_fields_and_null_values": {
+      "group": "sdk-only",
+      "reason": "`get_custom_field_value` is an SDK helper (D24)."
+    },
+    "tests/schemas/test_opportunity.py::test_typed_opportunities_example_runs": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_pagination.py::TestPaginated::test_empty_items": {
+      "group": "spec",
+      "reason": "No SDK-invented defaults: `message` is required (D7)."
+    },
+    "tests/schemas/test_pagination.py::TestPaginated::test_json_serialization": {
+      "group": "spec",
+      "reason": "No SDK-invented defaults: `message` is required (D7)."
+    },
+    "tests/schemas/test_pagination.py::TestPaginated::test_with_dict_items": {
+      "group": "spec",
+      "reason": "No SDK-invented defaults: `message` is required (D7)."
+    },
+    "tests/schemas/test_pagination.py::TestPaginated::test_with_string_items": {
+      "group": "spec",
+      "reason": "No SDK-invented defaults: `message` is required (D7)."
+    },
+    "tests/schemas/test_pagination.py::TestPaginatedBase::test_custom_values": {
+      "group": "rename",
+      "reason": "The generated `PaginatedBase` is a different model (the paginated response base), so the name means something else."
+    },
+    "tests/schemas/test_pagination.py::TestPaginatedBase::test_default_values": {
+      "group": "rename",
+      "reason": "The generated `PaginatedBase` is a different model (the paginated response base), so the name means something else."
+    },
+    "tests/schemas/test_pagination.py::TestPaginatedBase::test_json_serialization": {
+      "group": "rename",
+      "reason": "The generated `PaginatedBase` is a different model (the paginated response base), so the name means something else."
+    },
+    "tests/schemas/test_pagination.py::TestPaginatedBodyParams::test_inherits_from_pagination_base": {
+      "group": "deferred",
+      "reason": "Response and parameter classes don't inherit from each other (S5)."
+    },
+    "tests/schemas/test_plugin_registry.py::test_registered_schema_keeps_identifiers_and_funders": {
+      "group": "sdk-only",
+      "reason": "`with_custom_fields` is an SDK helper (D24)."
+    },
+    "tests/schemas/test_plugin_registry.py::test_registered_schema_reads_null_identifiers_and_funders_as_omitted[funders]": {
+      "group": "sdk-only",
+      "reason": "`with_custom_fields` is an SDK helper (D24)."
+    },
+    "tests/schemas/test_plugin_registry.py::test_registered_schema_reads_null_identifiers_and_funders_as_omitted[identifiers]": {
+      "group": "sdk-only",
+      "reason": "`with_custom_fields` is an SDK helper (D24)."
+    },
+    "tests/schemas/test_plugin_registry.py::test_two_calls_produce_distinct_schemas": {
+      "group": "sdk-only",
+      "reason": "`with_custom_fields` is an SDK helper (D24)."
+    },
+    "tests/schemas/test_plugin_registry.py::test_validates_payload_and_exposes_typed_custom_fields": {
+      "group": "sdk-only",
+      "reason": "`with_custom_fields` is an SDK helper (D24)."
+    },
+    "tests/schemas/test_plugin_registry.py::test_with_custom_fields_is_subclass_of_opportunity_base": {
+      "group": "sdk-only",
+      "reason": "`with_custom_fields` is an SDK helper (D24)."
+    },
+    "tests/schemas/test_references.py::test_explicit_null_optional_properties_read_as_omitted[Name-payload3-middleName]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_references.py::test_explicit_null_optional_properties_read_as_omitted[OppRef-payload0-identifiers]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_references.py::test_explicit_null_optional_properties_read_as_omitted[OrgRef-payload1-identifiers]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_references.py::test_explicit_null_optional_properties_read_as_omitted[OrgRefCollection-payload2-otherOrgs]": {
+      "group": "inconsistent-1192",
+      "reason": "Today's SDK reads `null` as omitted here; the generated model keeps it."
+    },
+    "tests/schemas/test_references.py::test_references_are_closed[AppRef-payload0]": {
+      "group": "unknown-keys",
+      "reason": "Accepts unknown keys that today's sealed class rejects."
+    },
+    "tests/schemas/test_references.py::test_references_are_closed[Name-payload4]": {
+      "group": "unknown-keys",
+      "reason": "Accepts unknown keys that today's sealed class rejects."
+    },
+    "tests/schemas/test_references.py::test_references_are_closed[OppRef-payload1]": {
+      "group": "unknown-keys",
+      "reason": "Accepts unknown keys that today's sealed class rejects."
+    },
+    "tests/schemas/test_references.py::test_references_are_closed[OrgRef-payload2]": {
+      "group": "unknown-keys",
+      "reason": "Accepts unknown keys that today's sealed class rejects."
+    },
+    "tests/schemas/test_references.py::test_references_are_closed[OrgRefCollection-payload3]": {
+      "group": "unknown-keys",
+      "reason": "Accepts unknown keys that today's sealed class rejects."
+    },
+    "tests/schemas/test_responses.py::TestError::test_error_default_values": {
+      "group": "spec",
+      "reason": "No SDK-invented defaults: `status` and `message` are required, as in Core (D7)."
+    },
+    "tests/schemas/test_responses.py::TestFiltered::test_filtered_response": {
+      "group": "spec",
+      "reason": "No SDK-invented defaults: `status` and `message` are required, as in Core (D7)."
+    },
+    "tests/schemas/test_responses.py::TestFiltered::test_filtered_response_type_safety": {
+      "group": "spec",
+      "reason": "No SDK-invented defaults: `status` and `message` are required, as in Core (D7)."
+    },
+    "tests/schemas/test_responses.py::TestOpportunityResponses::test_get_envelope_builds_details_from_opportunity_instances": {
+      "group": "harness",
+      "reason": "`isinstance` across hand-written and generated classes."
+    },
+    "tests/schemas/test_responses.py::TestOpportunityResponses::test_get_envelope_keeps_detail_awards": {
+      "group": "harness",
+      "reason": "`isinstance` across hand-written and generated classes."
+    },
+    "tests/schemas/test_responses.py::TestOpportunityResponses::test_get_envelope_validates_awards_an_instance_supplies": {
+      "group": "harness",
+      "reason": "The hand-written `LegacyOpportunity` envelope rejects the `awards: None` that a generated instance carries."
+    },
+    "tests/schemas/test_responses.py::TestPaginated::test_paginated_response": {
+      "group": "spec",
+      "reason": "No SDK-invented defaults: `status` and `message` are required, as in Core (D7)."
+    },
+    "tests/schemas/test_responses.py::TestPaginated::test_paginated_with_models": {
+      "group": "spec",
+      "reason": "No SDK-invented defaults: `status` and `message` are required, as in Core (D7)."
+    },
+    "tests/schemas/test_responses.py::TestResponseSerialization::test_error_response_serialization": {
+      "group": "spec",
+      "reason": "No SDK-invented defaults: `status` and `message` are required, as in Core (D7)."
+    },
+    "tests/schemas/test_responses.py::TestResponseSerialization::test_paginated_response_serialization": {
+      "group": "spec",
+      "reason": "No SDK-invented defaults: `status` and `message` are required, as in Core (D7)."
+    },
+    "tests/schemas/test_responses.py::TestResponseSerialization::test_success_response_serialization": {
+      "group": "spec",
+      "reason": "No SDK-invented defaults: `status` and `message` are required, as in Core (D7)."
+    },
+    "tests/schemas/test_responses.py::TestSorted::test_sorted_response": {
+      "group": "spec",
+      "reason": "No SDK-invented defaults: `status` and `message` are required, as in Core (D7)."
+    },
+    "tests/schemas/test_responses.py::TestSuccess::test_success_default_values": {
+      "group": "spec",
+      "reason": "No SDK-invented defaults: `status` and `message` are required, as in Core (D7)."
+    },
+    "tests/schemas/test_sorting.py::TestOppSorting::test_all_sort_by_values": {
+      "group": "spec",
+      "reason": "No SDK-invented defaults (`sortOrder=\"desc\"`, `errors=[]`) (D7)."
+    },
+    "tests/schemas/test_sorting.py::TestOppSorting::test_custom_sort_by_required_when_sort_by_is_custom": {
+      "group": "deferred",
+      "reason": "The `customSortBy` rule isn't enforced (S6)."
+    },
+    "tests/schemas/test_sorting.py::TestOppSorting::test_required_fields": {
+      "group": "spec",
+      "reason": "No SDK-invented defaults (`sortOrder=\"desc\"`, `errors=[]`) (D7)."
+    },
+    "tests/schemas/test_sorting.py::TestSortedResultsInfo::test_default_errors_list": {
+      "group": "spec",
+      "reason": "No SDK-invented defaults (`sortOrder=\"desc\"`, `errors=[]`) (D7)."
+    },
+    "tests/schemas/test_sorting.py::TestSortedResultsInfo::test_required_fields": {
+      "group": "spec",
+      "reason": "No SDK-invented defaults (`sortOrder=\"desc\"`, `errors=[]`) (D7)."
+    },
+    "tests/schemas/test_sorting.py::TestSortedResultsInfo::test_with_custom_sort_by": {
+      "group": "spec",
+      "reason": "No SDK-invented defaults (`sortOrder=\"desc\"`, `errors=[]`) (D7)."
+    },
+    "tests/utils/test_custom_fields.py": {
+      "group": "sdk-only",
+      "reason": "`with_custom_fields` is an SDK helper (D24)."
+    }
+  }
+}

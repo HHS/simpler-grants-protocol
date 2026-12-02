@@ -287,6 +287,9 @@ importers:
       typespec-sdkgen:
         specifier: 0.1.0-alpha.0
         version: 0.1.0-alpha.0(@typespec/compiler@1.18.0(@types/node@22.20.4))(@typespec/http@1.18.0(@typespec/compiler@1.18.0(@types/node@22.20.4)))(@typespec/versioning@0.88.0(@typespec/compiler@1.18.0(@types/node@22.20.4)))
+      typespec-sdkgen-pydantic:
+        specifier: 0.1.0-alpha.0
+        version: 0.1.0-alpha.0(@typespec/compiler@1.18.0(@types/node@22.20.4))(typespec-sdkgen@0.1.0-alpha.0(@typespec/compiler@1.18.0(@types/node@22.20.4))(@typespec/http@1.18.0(@typespec/compiler@1.18.0(@types/node@22.20.4)))(@typespec/versioning@0.88.0(@typespec/compiler@1.18.0(@types/node@22.20.4))))
 
   lib/ts-sdk:
     dependencies:
@@ -4947,6 +4950,13 @@ packages:
     resolution: {integrity: sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw==}
     engines: {node: '>=14.17'}
     hasBin: true
+
+  typespec-sdkgen-pydantic@0.1.0-alpha.0:
+    resolution: {integrity: sha512-8wrnCccVWuSFiMLmehFMxJ0QI8DU9tj1/gqcB9ECqN/3WKEy7/FJGb3SxcdszTpkliJlze5iR0Dh4EMfdupVQg==}
+    engines: {node: '>=22.0.0'}
+    peerDependencies:
+      '@typespec/compiler': '>=1.17.0 <2.0.0'
+      typespec-sdkgen: ^0.1.0-alpha.0
 
   typespec-sdkgen-zod@0.1.0-alpha.0:
     resolution: {integrity: sha512-ZNid9Fx2iowJEYrtB2lG3RZznKduPOaJJKInrzRZsPOVjIKQ54cqTA4YQ2Qx38zOV9aTshmY5K9mV6NSYc86dA==}
@@ -10367,6 +10377,11 @@ snapshots:
       - supports-color
 
   typescript@6.0.3: {}
+
+  typespec-sdkgen-pydantic@0.1.0-alpha.0(@typespec/compiler@1.18.0(@types/node@22.20.4))(typespec-sdkgen@0.1.0-alpha.0(@typespec/compiler@1.18.0(@types/node@22.20.4))(@typespec/http@1.18.0(@typespec/compiler@1.18.0(@types/node@22.20.4)))(@typespec/versioning@0.88.0(@typespec/compiler@1.18.0(@types/node@22.20.4)))):
+    dependencies:
+      '@typespec/compiler': 1.18.0(@types/node@22.20.4)
+      typespec-sdkgen: 0.1.0-alpha.0(@typespec/compiler@1.18.0(@types/node@22.20.4))(@typespec/http@1.18.0(@typespec/compiler@1.18.0(@types/node@22.20.4)))(@typespec/versioning@0.88.0(@typespec/compiler@1.18.0(@types/node@22.20.4)))
 
   typespec-sdkgen-zod@0.1.0-alpha.0(@alloy-js/csharp@0.25.0)(@alloy-js/python@0.6.0)(@typespec/compiler@1.18.0(@types/node@22.20.4))(typespec-sdkgen@0.1.0-alpha.0(@typespec/compiler@1.18.0(@types/node@22.20.4))(@typespec/http@1.18.0(@typespec/compiler@1.18.0(@types/node@22.20.4)))(@typespec/versioning@0.88.0(@typespec/compiler@1.18.0(@types/node@22.20.4)))):
     dependencies:
