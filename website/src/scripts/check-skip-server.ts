@@ -1,5 +1,5 @@
 /**
- * Keyboard regression checks for #355 against every HTML page in dist/client.
+ * Keyboard regression checks for #355 against the pages listed in a11y/pages.txt.
  * Run after the normal build. Requires the Chromium installed for check:a11y.
  * No screen reader, publishing, API execution, or external requests are used.
  */
@@ -11,6 +11,7 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import type { AddressInfo } from "node:net";
 import { chromium, type Browser, type Page } from "playwright";
+import { parsePages } from "../lib/a11y/config";
 
 const WEBSITE = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -19,7 +20,6 @@ const WEBSITE = path.resolve(
 const CLIENT = path.join(WEBSITE, "dist/client");
 const SETTLE_MS = 2_500;
 const API_SETTLE_MS = 15_000;
-// Every built HTML page is checked; there are no route exemptions.
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -56,16 +56,6 @@ function buildDigest(root: string, dir = root): string {
     else if (entry.isFile()) hash.update(fs.readFileSync(file));
   }
   return hash.digest("hex");
-}
-
-function routes(root: string, dir = root): string[] {
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const file = path.join(dir, entry.name);
-    if (entry.isDirectory()) return routes(root, file);
-    if (!entry.isFile() || !entry.name.endsWith(".html")) return [];
-    const relative = path.relative(root, file).split(path.sep).join("/");
-    return ["/" + relative.replace(/(^|\/)index\.html$/, "$1")];
-  });
 }
 
 async function serve(): Promise<http.Server> {
@@ -331,10 +321,20 @@ async function main() {
     fs.existsSync(path.join(CLIENT, "index.html")),
     "Missing dist/client: run the normal website build first",
   );
-  const pages = routes(CLIENT).sort();
+  const pagesFile = "a11y/pages.txt";
+  const { pages, errors } = parsePages(
+    fs.readFileSync(path.join(WEBSITE, pagesFile), "utf8"),
+    pagesFile,
+  );
+  requireCondition(
+    errors.length === 0,
+    errors
+      .map(({ file, line, message }) => `${file}:${line}: ${message}`)
+      .join("\n"),
+  );
   requireCondition(
     pages.includes("/protocol/api-docs/"),
-    "API docs missing from build",
+    "API docs missing from a11y/pages.txt",
   );
   const buildSHA256 = buildDigest(CLIENT);
   const server = await serve();

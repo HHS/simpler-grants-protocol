@@ -65,7 +65,7 @@ pnpm run check:a11y
 ### Check skip links and Server labels
 
 After building the site and installing Chromium, run `pnpm run check:skip-server`.
-This checks every HTML page in `dist/client`: keyboard access to the skip link,
+This checks the pages listed in `a11y/pages.txt`: keyboard access to the skip link,
 actual focus and visible placement of its target, and focus stability after a
 short wait (15 seconds on API docs). It also checks the next Tab on API docs
 and the Server name/value before and after changing API Version to 0.4.0.
