@@ -4,5 +4,6 @@
     "rootDir": "."
   },
   "include": ["src/**/*"],
-  "exclude": ["node_modules", "dist"]
+  // src/schemas/generated/ is a preview of the generated schemas, not part of the package.
+  "exclude": ["node_modules", "dist", "src/schemas/generated"]
 }

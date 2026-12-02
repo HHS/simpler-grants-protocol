@@ -1,0 +1,178 @@
+{
+  "description": "Tests expected to fail when the suite runs against the generated v0.5.0 schemas (`pnpm run test:generated`). Keyed by `<file> > <full test name>`.",
+  "groups": {
+    "unknown-keys": "Today's SDK rejects unknown keys on some models; the spec doesn't seal them (D7, D39).",
+    "inconsistent-1192": "Today's SDK is inconsistent: these fields use `.optional()` and reject null, while most use `.nullish()` (#1192, D39).",
+    "spec": "The generated schema follows the spec where today's SDK didn't.",
+    "rename": "A name that changes on the generated side (D36, kind B).",
+    "sdk-only": "An SDK-only piece that isn't generated (D36, kind D).",
+    "deferred": "Deferred to the long-term switch (D36: S2, S3, S5, S6).",
+    "harness": "An artifact of running hand-written tests against generated schemas."
+  },
+  "failures": {
+    "__tests__/awards-public-api.spec.ts > award public API exports award schemas, inferred types and constants with recipient extensions": {
+      "group": "inconsistent-1192",
+      "reason": "Accepts `null` on a field that today's SDK declares `.optional()`."
+    },
+    "__tests__/client/awards.spec.ts > Awards auto-paginates with client limits while explicit pages preserve their envelope": {
+      "group": "deferred",
+      "reason": "Date-times stay strings, not `Date` (S2)."
+    },
+    "__tests__/client/awards.spec.ts > Awards gets parsed awards through plain and plugin-built clients and rejects invalid responses": {
+      "group": "deferred",
+      "reason": "Date-times stay strings, not `Date` (S2)."
+    },
+    "__tests__/extensions/extensible-schema-coverage.spec.ts > extensible schema coverage every schema with customFields should be in EXTENSIBLE_SCHEMA_MAP": {
+      "group": "sdk-only",
+      "reason": "The coverage test reads the hand-written EXTENSIBLE_SCHEMA_MAP, not the generated EXTENSIBLE_SCHEMAS."
+    },
+    "__tests__/schemas/zod/awards.spec.ts > award model schemas enforces award field presence and preserves protocol date wire formats": {
+      "group": "inconsistent-1192",
+      "reason": "Accepts `null` on a field that today's SDK declares `.optional()`."
+    },
+    "__tests__/schemas/zod/awards.spec.ts > award model schemas matches emitted contracts and validates nested award data": {
+      "group": "inconsistent-1192",
+      "reason": "Accepts `null` on a field that today's SDK declares `.optional()`. The status object also isn't sealed (D7)."
+    },
+    "__tests__/schemas/zod/awards.spec.ts > award model schemas retains named filter constraints and applies only emitted sorting rules": {
+      "group": "unknown-keys",
+      "reason": "Accepts an unknown key nested in a money range (and `null` status)."
+    },
+    "__tests__/schemas/zod/awards.spec.ts > award model schemas validates open default filters and sealed custom filters": {
+      "group": "unknown-keys",
+      "reason": "`AwdFilters` accepts keys it doesn't declare."
+    },
+    "__tests__/schemas/zod/fields.spec.ts > Name Schema should match Name.yaml": {
+      "group": "inconsistent-1192",
+      "reason": "Accepts `null` on a field that today's SDK declares `.optional()`."
+    },
+    "__tests__/schemas/zod/fields.spec.ts > SystemMetadata Schema should validate a valid SystemMetadata": {
+      "group": "deferred",
+      "reason": "Date-times stay strings, not `Date` (S2)."
+    },
+    "__tests__/schemas/zod/identifiers.spec.ts > Identifier Schema should match Identifier.yaml, including nested closure": {
+      "group": "unknown-keys",
+      "reason": "`Identifier` and its registry accept unknown keys."
+    },
+    "__tests__/schemas/zod/identifiers.spec.ts > IdentifierCollection Schema should match IdentifierCollection.yaml, accepting the open record": {
+      "group": "unknown-keys",
+      "reason": "A nested identifier accepts unknown keys."
+    },
+    "__tests__/schemas/zod/identifiers.spec.ts > SystemId Schema should match SystemId.yaml, enforcing UUID on primary and historical ids": {
+      "group": "inconsistent-1192",
+      "reason": "Accepts `null` on a field that today's SDK declares `.optional()`. It also accepts unknown keys (D7)."
+    },
+    "__tests__/schemas/zod/models.spec.ts > OppTimeline Schema should validate a valid OppTimeline": {
+      "group": "deferred",
+      "reason": "Dates stay strings, not `Date` (S2)."
+    },
+    "__tests__/schemas/zod/models.spec.ts > OpportunityBase Schema should match opportunityBase.yaml": {
+      "group": "deferred",
+      "reason": "`createdAt` given as a `Date` is rejected; date-times stay strings (S2)."
+    },
+    "__tests__/schemas/zod/models.spec.ts > OpportunityBase Schema should reject invalid funders and identifiers shapes": {
+      "group": "inconsistent-1192",
+      "reason": "Accepts `null` on a field that today's SDK declares `.optional()`."
+    },
+    "__tests__/schemas/zod/models.spec.ts > OpportunityDetails Schema should preserve an arbitrary competitions shape without validating it": {
+      "group": "deferred",
+      "reason": "`competitions` isn't generated (S5, D13)."
+    },
+    "__tests__/schemas/zod/models.spec.ts > OpportunityDetails Schema should raise an error when awards is explicitly null": {
+      "group": "inconsistent-1192",
+      "reason": "Accepts `null` on a field that today's SDK declares `.optional()`."
+    },
+    "__tests__/schemas/zod/models.spec.ts > OpportunityDetails Schema should reject a non-array competitions value": {
+      "group": "deferred",
+      "reason": "`competitions` isn't generated (S5, D13)."
+    },
+    "__tests__/schemas/zod/pagination.spec.ts > PaginatedResultsInfo Schema should match PaginatedResultsInfo.yaml": {
+      "group": "spec",
+      "reason": "`pageSize` has the protocol's minimum of 1 and pages are int32; the test still lists today's SDK's divergences (D7)."
+    },
+    "__tests__/schemas/zod/references.spec.ts > AppRef Schema should match AppRef.yaml": {
+      "group": "unknown-keys",
+      "reason": "Accepts an unknown top-level key."
+    },
+    "__tests__/schemas/zod/references.spec.ts > OppIdAln Schema should match OppIdAln.yaml": {
+      "group": "unknown-keys",
+      "reason": "The registry accepts unknown keys."
+    },
+    "__tests__/schemas/zod/references.spec.ts > OppIdFon Schema should match OppIdFon.yaml": {
+      "group": "unknown-keys",
+      "reason": "The registry accepts unknown keys."
+    },
+    "__tests__/schemas/zod/references.spec.ts > OppIds Schema should match OppIds.yaml": {
+      "group": "unknown-keys",
+      "reason": "Accepts unknown keys (and `null` on a specialized identifier)."
+    },
+    "__tests__/schemas/zod/references.spec.ts > OppRef Schema should match OppRef.yaml": {
+      "group": "unknown-keys",
+      "reason": "Accepts an unknown top-level key."
+    },
+    "__tests__/schemas/zod/references.spec.ts > OrgIdDuns Schema should match OrgIdDuns.yaml": {
+      "group": "unknown-keys",
+      "reason": "The identifier accepts unknown keys."
+    },
+    "__tests__/schemas/zod/references.spec.ts > OrgIdEin Schema should match OrgIdEin.yaml": {
+      "group": "unknown-keys",
+      "reason": "The registry accepts unknown keys."
+    },
+    "__tests__/schemas/zod/references.spec.ts > OrgIdUei Schema should match OrgIdUei.yaml": {
+      "group": "unknown-keys",
+      "reason": "A historical identifier accepts unknown keys."
+    },
+    "__tests__/schemas/zod/references.spec.ts > OrgIds Schema should match OrgIds.yaml": {
+      "group": "unknown-keys",
+      "reason": "Accepts unknown keys (and `null` on a specialized identifier)."
+    },
+    "__tests__/schemas/zod/references.spec.ts > OrgRef Schema should match OrgRef.yaml": {
+      "group": "unknown-keys",
+      "reason": "Accepts an unknown top-level key."
+    },
+    "__tests__/schemas/zod/references.spec.ts > OrgRefCollection Schema should match OrgRefCollection.yaml": {
+      "group": "unknown-keys",
+      "reason": "A nested organization reference accepts unknown keys."
+    },
+    "__tests__/schemas/zod/shared-defects.spec.ts > shared pagination and sorting schemas forked by the award routes (owned by #1192) PaginatedBodyParamsSchema vs ZodObject{ _zod: { def: { type: 'object', shape: …": {
+      "group": "spec",
+      "reason": "Agrees with the protocol on a divergence the test tracks for today's SDK (#1192); the test's list needs updating."
+    },
+    "__tests__/schemas/zod/shared-defects.spec.ts > shared pagination and sorting schemas forked by the award routes (owned by #1192) PaginatedResultsInfoSchema vs PaginatedResultsInfo.yaml accepts a zero page si…": {
+      "group": "spec",
+      "reason": "Agrees with the protocol on a divergence the test tracks for today's SDK (#1192); the test's list needs updating."
+    },
+    "__tests__/schemas/zod/types.spec.ts > ISODate Schema accepts a Date object (normalized to YYYY-MM-DD, then parsed back to a Date)": {
+      "group": "deferred",
+      "reason": "Dates stay strings, not `Date` (S2)."
+    },
+    "__tests__/schemas/zod/types.spec.ts > ISODate Schema should handle edge dates": {
+      "group": "deferred",
+      "reason": "Dates stay strings, not `Date` (S2)."
+    },
+    "__tests__/schemas/zod/types.spec.ts > ISODate Schema should round-trip through JSON as a plain date": {
+      "group": "deferred",
+      "reason": "Dates stay strings, not `Date` (S2)."
+    },
+    "__tests__/schemas/zod/types.spec.ts > ISODate Schema should validate a valid ISODate": {
+      "group": "deferred",
+      "reason": "Dates stay strings, not `Date` (S2)."
+    },
+    "__tests__/schemas/zod/types.spec.ts > ISOTime Schema should handle fractional seconds": {
+      "group": "spec",
+      "reason": "The time keeps its offset as written; today's SDK strips it (D33)."
+    },
+    "__tests__/schemas/zod/types.spec.ts > ISOTime Schema should handle various timezone offset formats": {
+      "group": "spec",
+      "reason": "The time keeps its offset as written; today's SDK strips it (D33)."
+    },
+    "__tests__/schemas/zod/types.spec.ts > ISOTime Schema should validate a valid ISOTime": {
+      "group": "spec",
+      "reason": "The time keeps its offset as written; today's SDK strips it (D33)."
+    },
+    "__tests__/schemas/zod/types.spec.ts > UUID Schema should report a rejected value as an invalid UUID": {
+      "group": "rename",
+      "reason": "The generated loose UUID is `z.guid()`, so the issue's format is \"guid\", not \"uuid\"."
+    }
+  }
+}

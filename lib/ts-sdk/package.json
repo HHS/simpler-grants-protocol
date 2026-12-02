@@ -71,6 +71,9 @@
     "ci": "pnpm run build && pnpm run checks && pnpm run test:coverage && pnpm run example:transforms && pnpm run test:package",
     "audit": "pnpm audit",
     "typespec": "tsp compile lib/main.tsp",
+    "sdkgen": "node --input-type=module -e \"import{rmSync}from'node:fs';rmSync('src/schemas/generated',{recursive:true,force:true})\" && tsp compile sdkgen.tsp --config tspconfig.sdkgen.yaml",
+    "check:sdkgen": "pnpm run sdkgen && node scripts/check-sdkgen.mjs",
+    "test:generated": "node scripts/test-generated.mjs",
     "example:list": "tsx examples/list-opportunities.ts",
     "example:get": "tsx examples/get-opportunity.ts",
     "example:search": "tsx examples/search-opportunities.ts",
@@ -111,6 +114,8 @@
     "tsx": "^4.23.15",
     "typescript": "catalog:",
     "typescript-eslint": "catalog:",
+    "typespec-sdkgen": "0.1.0-alpha.0",
+    "typespec-sdkgen-zod": "0.1.0-alpha.0",
     "vitest": "catalog:"
   }
 }
