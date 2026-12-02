@@ -10,8 +10,8 @@ import "typespec-sdkgen";
 // Unknown properties, null and UUID handling
 // #########################################################
 
-// These settings match today's hand-written SDKs. A follow-up PR proposes treating `null`
-// on an optional property as unset.
+// Unknown properties and UUIDs are handled as today's hand-written SDKs mostly do. `null`
+// follows the spec.
 
 // Ignore properties a model doesn't declare. This matches Python's base model, and Core
 // doesn't seal its models. It's the built-in default, written out so the choice is
@@ -19,9 +19,10 @@ import "typespec-sdkgen";
 // Python's `extra="forbid"` classes reject them.
 @@SdkGen.unknownProps(CommonGrants, "drop");
 
-// Accept `null` on an optional property and keep it, as TS's `.nullish()` fields and
-// Python's optional fields do today.
-@@SdkGen.nullOnOptionalProps(CommonGrants, "keep");
+// `null` on an optional property means the property is unset. JSON Merge Patch bodies
+// don't need an exception: TypeSpec's merge-patch transform already types the
+// properties a patch can clear as `T | null`.
+@@SdkGen.nullOnOptionalProps(CommonGrants, "drop");
 
 // Accept any 8-4-4-4-12 hex string, as both SDKs do today (TS `z.regexes.guid`, Python
 // `uuid.UUID`) and as JSON Schema's `format: uuid` does. Some source systems issue IDs

@@ -21,11 +21,12 @@ from . import (
     Uuid,
 )
 from .._base import GeneratedBaseModel
+from .._helpers import is_none
 from .._scalars import ParameterInt32
 from .._types import RouteSpec, RouteTable
 
 class OpportunitiesListQuery(GeneratedBaseModel):
-    __cg_nullable__ = frozenset({"page", "page_size"})
+    __cg_null_as_omitted__ = frozenset({"page", "page_size"})
 
     page: ParameterInt32 = Field(default=1, ge=1)
     """The page to return"""
@@ -39,19 +40,19 @@ class OpportunitiesReadPathParams(GeneratedBaseModel):
 
 
 class OpportunitiesSearchBody(GeneratedBaseModel):
-    __cg_nullable__ = frozenset({"filters", "pagination", "search", "sorting"})
+    __cg_null_as_omitted__ = frozenset({"filters", "pagination", "search", "sorting"})
 
-    search: StrictStr | None = Field(default=None, examples=["Pre-school education"])
+    search: StrictStr | None = Field(default=None, exclude_if=is_none, examples=["Pre-school education"])
     """Opportunity search query"""
-    filters: OppFilters | None = None
+    filters: OppFilters | None = Field(default=None, exclude_if=is_none)
     """Filters to apply to the opportunity search
 
     Multiple filter conditions will be combined with AND logic, so that
     results only include opportunities that match all of the provided filters.
     """
-    sorting: OppSorting | None = None
+    sorting: OppSorting | None = Field(default=None, exclude_if=is_none)
     """The sort order to apply to the results"""
-    pagination: PaginatedBodyParams | None = None
+    pagination: PaginatedBodyParams | None = Field(default=None, exclude_if=is_none)
     """Pagination instructions for the results"""
 
 
