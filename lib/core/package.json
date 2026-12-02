@@ -16,6 +16,9 @@
       "typespec": "./lib/main.tsp",
       "default": "./dist/src/index.js",
       "types": "./dist/src/index.d.ts"
+    },
+    "./sdkgen": {
+      "typespec": "./lib/sdkgen.tsp"
     }
   },
   "files": [
@@ -64,7 +67,13 @@
     "@typespec/openapi": ">=1.17.0 <2",
     "@typespec/openapi3": ">=1.17.0 <2",
     "@typespec/rest": ">=0.87.0 <1",
-    "@typespec/versioning": ">=0.87.0 <1"
+    "@typespec/versioning": ">=0.87.0 <1",
+    "typespec-sdkgen": "*"
+  },
+  "peerDependenciesMeta": {
+    "typespec-sdkgen": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@eslint/js": "catalog:",
@@ -81,6 +90,7 @@
     "prettier": "catalog:",
     "source-map-support": "^0.5.21",
     "typescript": "catalog:",
-    "typescript-eslint": "catalog:"
+    "typescript-eslint": "catalog:",
+    "typespec-sdkgen": "0.1.0-alpha.0"
   }
 }

@@ -4,4 +4,4 @@ type: string
 format: time
 examples:
   - 17:00:00
-description: A time on a clock, without a timezone, in ISO 8601 format HH:mm:ss
+description: A time on a clock in ISO 8601 format HH:mm:ss, optionally with a UTC offset

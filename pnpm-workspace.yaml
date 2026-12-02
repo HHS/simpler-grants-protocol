@@ -17,13 +17,13 @@ allowBuilds:
 catalog:
   '@eslint/js': ^10.0.1
   '@types/node': ^22.20.4
-  '@typespec/compiler': ^1.17.0
-  '@typespec/http': ^1.17.0
-  '@typespec/json-schema': ^1.17.0
-  '@typespec/openapi': ^1.17.0
-  '@typespec/openapi3': ^1.17.0
-  '@typespec/rest': ^0.87.0
-  '@typespec/versioning': ^0.87.0
+  '@typespec/compiler': ^1.18.0
+  '@typespec/http': ^1.18.0
+  '@typespec/json-schema': ^1.18.0
+  '@typespec/openapi': ^1.18.0
+  '@typespec/openapi3': ^1.18.0
+  '@typespec/rest': ^0.88.0
+  '@typespec/versioning': ^0.88.0
   '@vitest/coverage-v8': ^4.1.12
   '@vitest/eslint-plugin': ^1.6.27
   eslint: ^10.11.0
@@ -40,6 +40,13 @@ catalog:
 catalogs:
   website:
     vitest: ^4.1.12
+
+# TODO: remove once these alphas are past minimumReleaseAge (published 2026-12-01 03:26 UTC),
+# before this stack leaves draft.
+minimumReleaseAgeExclude:
+  - typespec-sdkgen@0.1.0-alpha.0
+  - typespec-sdkgen-zod@0.1.0-alpha.0
+  - typespec-sdkgen-pydantic@0.1.0-alpha.0
 
 overrides:
   # No patched postcss-selector-parser 6.x exists, so this crosses postcss-nested's
