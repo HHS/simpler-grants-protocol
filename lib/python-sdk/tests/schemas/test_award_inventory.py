@@ -145,6 +145,15 @@ DEFAULTED_BUT_EMITTED = {"eventType"}
 # carries the subclasses' sealing and is never used on its own.
 SEALED_BASES = {"EventBase.yaml"}
 
+# Properties the emitted Core contract declares that the Python model does not
+# carry yet, each owned by a tracked issue. Core v0.6 added
+# `AwardBase.customFields`; the SDK catches up in
+# https://github.com/HHS/simpler-grants-protocol/issues/1471. The test below fails
+# once the model gains the property, so this entry cannot outlive the fix.
+TRACKED_OMISSIONS: dict[str, set[str]] = {
+    "AwardBase.yaml": {"customFields"},
+}
+
 
 @cache
 def emitted(schema_id: str) -> dict[str, Any]:
@@ -213,7 +222,17 @@ MODELS = {
 
 @pytest.mark.parametrize(("schema_id", "model"), MODELS.items(), ids=MODELS.keys())
 def test_model_properties_and_required_match_the_emitted_schema(schema_id, model):
-    assert wire_shape(model) == emitted_shape(emitted(schema_id))
+    model_props, model_required = wire_shape(model)
+    emitted_props, emitted_required = emitted_shape(emitted(schema_id))
+    omitted = TRACKED_OMISSIONS.get(schema_id, set())
+
+    # Each tracked omission is still real: Core declares it, the model lacks it.
+    assert omitted <= emitted_props
+    assert not omitted & model_props
+    assert not omitted & emitted_required
+
+    assert model_props == emitted_props - omitted
+    assert model_required == emitted_required
 
 
 @pytest.mark.parametrize(("schema_id", "model"), MODELS.items(), ids=MODELS.keys())

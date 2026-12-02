@@ -195,7 +195,7 @@ Guidance for implementers and consumers moving between protocol versions. Each e
 
 #### v0.6.0
 
-v0.6.0 adds version negotiation, adds an optional `searchInfo` to search responses, and widens the pagination integers. Every change is additive or a non-breaking widening: nothing changes for existing clients or servers. The published v0.1.0 through v0.5.0 contracts are unchanged, and a server that doesn't adopt version negotiation stays compliant with the versions it already implements.
+v0.6.0 adds version negotiation, adds an optional `searchInfo` to search responses, adds an optional `customFields` to `AwardBase`, and widens the pagination integers. Every change is additive or a non-breaking widening: nothing changes for existing clients or servers. The published v0.1.0 through v0.5.0 contracts are unchanged, and a server that doesn't adopt version negotiation stays compliant with the versions it already implements.
 
 ##### Version negotiation
 
@@ -214,6 +214,11 @@ A client can start sending `CG-Version` to fix the contract it's served in, read
 
 - `POST /opportunities/search` and `POST /awards/search` return the new [`SearchResults`](/protocol/responses/search-results) response model (`SearchResultsT` in TypeSpec), which adds an optional `searchInfo` object of type [`SearchResultsInfo`](/protocol/responses/search-results#searchresultsinfo). Its `query` confirms the search term the server used, and `searchInfo` is omitted when the request sent no search term. See [#1421](https://github.com/HHS/simpler-grants-protocol/pull/1421).
 - The field is optional, so existing servers stay compliant without sending it, and clients that don't read it are unaffected.
+
+##### Award custom fields
+
+- [`AwardBase`](/protocol/models/award) adds an optional `customFields` property, a map of [`CustomField`](/protocol/fields/custom-field) values, so an award can carry implementation-specific data the same way the other `*Base` models do.
+- The field is optional, so existing servers stay compliant without sending it, and clients that don't read it are unaffected. The published v0.4.0 and v0.5.0 `AwardBase` contracts are unchanged, and `AwdRecipientIndividual.customFields` remains supported.
 
 ##### Pagination integers
 

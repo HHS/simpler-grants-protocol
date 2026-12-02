@@ -3,9 +3,10 @@
  * built from the other fixture modules, so none can dangle. The canonical
  * record mirrors the documented `AwardBase` example, except its references,
  * which derive from live fixture records on purpose: the example's own ids
- * exist only inside the example. Awards start at v0.4, and the only field that
- * varies by version is `opportunity.identifiers`, which `OppRef` gained in
- * v0.5 — see `shapeAwardForVersion`.
+ * exist only inside the example. Awards start at v0.4, and two fields vary by
+ * version: `opportunity.identifiers`, which `OppRef` gained in v0.5, and the
+ * top-level `customFields`, which `AwardBase` gained in v0.6 — see
+ * `shapeAwardForVersion`.
  */
 
 import { OPPORTUNITY_FIXTURES, toOppRef, usd } from "./fixtures";
@@ -546,24 +547,34 @@ export function allAwards(): Award[] {
 }
 
 /**
- * Projects an award down to what a given protocol version declares. Only
- * `opportunity.identifiers` varies: `OppRef` gained it in v0.5, so earlier
- * versions must not carry it. The v0.4 schemas would not catch a leak, because
- * the conformance validator strips `unevaluatedProperties`, so this shaping is
- * the guarantee.
+ * Projects an award down to what a given protocol version declares. Two fields
+ * vary: `AwardBase` gained the top-level `customFields` in v0.6, and `OppRef`
+ * gained `opportunity.identifiers` in v0.5, so earlier versions must not carry
+ * them. The earlier schemas would not catch a leak, because the conformance
+ * validator strips `unevaluatedProperties`, so this shaping is the guarantee.
  *
- * Both the award and its `opportunity` are copied before the delete, leaving
- * the frozen fixtures untouched.
+ * The award, and its `opportunity` when that changes, are copied before each
+ * delete, leaving the frozen fixtures untouched.
  */
 export function shapeAwardForVersion(award: Award, version: Version): Award {
-  if (isAtLeastVersion(version, "0.5.0")) {
-    return award;
-  }
-  if (award.opportunity?.identifiers === undefined) {
-    return award;
+  let shaped = award;
+
+  if (
+    !isAtLeastVersion(version, "0.6.0") &&
+    shaped.customFields !== undefined
+  ) {
+    shaped = { ...shaped };
+    delete shaped.customFields;
   }
 
-  const opportunity: OppRef = { ...award.opportunity };
-  delete opportunity.identifiers;
-  return { ...award, opportunity };
+  if (
+    !isAtLeastVersion(version, "0.5.0") &&
+    shaped.opportunity?.identifiers !== undefined
+  ) {
+    const opportunity: OppRef = { ...shaped.opportunity };
+    delete opportunity.identifiers;
+    shaped = { ...shaped, opportunity };
+  }
+
+  return shaped;
 }

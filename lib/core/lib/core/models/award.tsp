@@ -190,6 +190,10 @@ model AwardBase {
   /** URL for the canonical source record of the award */
   source?: url;
 
+  /** Additional custom fields specific to this award */
+  @Versioning.added(CommonGrants.Versions.v0_6)
+  customFields?: Record<CustomField>;
+
   // Spreads the fields from the SystemMetadata model into the Award model
   ...SystemMetadata;
 }
@@ -345,6 +349,11 @@ namespace Examples.Award {
     funders: Examples.OrgRef.funders,
     recipientOrganizations: Examples.OrgRef.recipients,
     source: "https://www.usaspending.gov/award/ASST_NON_H80CS00001",
+
+    // `customFields` is a v0.6 field. The OpenAPI emitter and the website's
+    // versioned JSON Schema generator both drop it from v0.4-v0.5 examples.
+    customFields: #{ programArea: Fields.Examples.CustomField.programArea },
+
     createdAt: utcDateTime.fromISO("2026-03-01T00:00:00Z"),
     lastModifiedAt: utcDateTime.fromISO("2026-06-01T00:00:00Z"),
   };
