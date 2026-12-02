@@ -244,7 +244,7 @@ describe("shapeAwardForVersion: top-level customFields", () => {
   }
 
   it.each(["0.4.0", "0.5.0"] as const)(
-    "omits `customFields`, which AwardBase gained in v0.6, at %s",
+    "omits `customFields` at %s",
     (version) => {
       const shaped = shapeAwardForVersion(healthOutreachAward(), version);
 

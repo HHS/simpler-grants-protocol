@@ -3,10 +3,8 @@
  * built from the other fixture modules, so none can dangle. The canonical
  * record mirrors the documented `AwardBase` example, except its references,
  * which derive from live fixture records on purpose: the example's own ids
- * exist only inside the example. Awards start at v0.4, and two fields vary by
- * version: `opportunity.identifiers`, which `OppRef` gained in v0.5, and the
- * top-level `customFields`, which `AwardBase` gained in v0.6 — see
- * `shapeAwardForVersion`.
+ * exist only inside the example. Awards start at v0.4; see
+ * `shapeAwardForVersion` for fields that vary by version.
  */
 
 import { OPPORTUNITY_FIXTURES, toOppRef, usd } from "./fixtures";
@@ -547,14 +545,12 @@ export function allAwards(): Award[] {
 }
 
 /**
- * Projects an award down to what a given protocol version declares. Two fields
- * vary: `AwardBase` gained the top-level `customFields` in v0.6, and `OppRef`
- * gained `opportunity.identifiers` in v0.5, so earlier versions must not carry
- * them. The earlier schemas would not catch a leak, because the conformance
- * validator strips `unevaluatedProperties`, so this shaping is the guarantee.
+ * Projects an award down to what a given protocol version declares
+ * (`customFields` from v0.6, `opportunity.identifiers` from v0.5). Earlier
+ * schemas would not catch a leak because the conformance validator strips
+ * `unevaluatedProperties`.
  *
- * The award, and its `opportunity` when that changes, are copied before each
- * delete, leaving the frozen fixtures untouched.
+ * Copies any mutated object so the frozen fixtures remain untouched.
  */
 export function shapeAwardForVersion(award: Award, version: Version): Award {
   let shaped = award;

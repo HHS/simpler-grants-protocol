@@ -217,7 +217,7 @@ A client can start sending `CG-Version` to fix the contract it's served in, read
 
 ##### Award custom fields
 
-- [`AwardBase`](/protocol/models/award) adds an optional `customFields` property, a map of [`CustomField`](/protocol/fields/custom-field) values, so an award can carry implementation-specific data the same way the other `*Base` models do.
+- [`AwardBase`](/protocol/models/award) adds an optional `customFields` property, a map of [`CustomField`](/protocol/fields/custom-field) values, so an award can carry implementation-specific data the same way the other `*Base` models do. See [#1472](https://github.com/HHS/simpler-grants-protocol/pull/1472).
 - The field is optional, so existing servers stay compliant without sending it, and clients that don't read it are unaffected. The published v0.4.0 and v0.5.0 `AwardBase` contracts are unchanged, and `AwdRecipientIndividual.customFields` remains supported.
 
 ##### Pagination integers
