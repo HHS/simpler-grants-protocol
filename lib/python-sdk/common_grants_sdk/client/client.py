@@ -17,12 +17,13 @@ from typing import Any, Generic, Optional, cast
 from uuid import UUID
 
 import typing_extensions as te
+from pydantic import TypeAdapter, ValidationError
 
 from .auth import Auth
 from .awards import Awards
 from .config import Config
 from .response import SuccessResponse
-from .exceptions import raise_api_error
+from .exceptions import VersionError, VersionMismatchError, raise_api_error
 from .opportunities import Opportunities
 from .pagination import pagination
 from .types import ItemsT
@@ -33,8 +34,14 @@ from ..schemas.pydantic.models import (
     AwardBase,
     AwdRecipientIndividual,
     OpportunityBase,
+    VersionDiscovery,
 )
-from ..schemas.pydantic.responses import Filtered, Paginated
+from ..schemas.pydantic.responses import (
+    Error,
+    Filtered,
+    Paginated,
+    VersionErrorDetail,
+)
 from ..schemas.pydantic.responses.award import AwardT
 
 # Bound is OpportunityBase[Any] (the custom-fields parameter is invariant, so a
@@ -42,6 +49,49 @@ from ..schemas.pydantic.responses.award import AwardT
 ItemT = te.TypeVar(
     "ItemT", bound="OpportunityBase[Any]", default="OpportunityBase[Any]"
 )
+
+VERSION_HEADER = "CG-Version"
+VERSION_SERVED_HEADER = "CG-Version-Served"
+PROTOCOL_PREFIX = "/common-grants/"
+DISCOVERY_PATH = "/common-grants/versions"
+
+_VERSION_ERROR_DETAIL: TypeAdapter[VersionErrorDetail] = TypeAdapter(VersionErrorDetail)
+
+
+def _is_versioned_path(path: str) -> bool:
+    """Whether ``CG-Version`` applies: protocol routes except discovery."""
+    pathname = "/" + path.split("?")[0].strip("/")
+    return pathname.startswith(PROTOCOL_PREFIX) and pathname != DISCOVERY_PATH
+
+
+def _major_minor(version: str) -> str:
+    return ".".join(version.strip().split(".")[:2])
+
+
+def _raise_for_version_error(response: httpx.Response) -> None:
+    """Raise ``VersionError`` when a 400 or 406 body is a version error.
+
+    Any other body is left for the caller.
+    """
+    if response.status_code not in (400, 406):
+        return
+    try:
+        error = Error.model_validate_json(response.content)
+        # Only the first entry must be a version error; others are left as is
+        detail = _VERSION_ERROR_DETAIL.validate_python(error.errors[0])
+    except (ValidationError, IndexError):
+        return
+    raise VersionError(error, detail, response.status_code)
+
+
+def _check_served_version(response: httpx.Response, requested: str) -> None:
+    """Raise when the served version's major or minor differs from the one sent."""
+    served = response.headers.get(VERSION_SERVED_HEADER)
+    # No header means an API older than v0.6.0 or an unconfirmed response
+    if served is None:
+        return
+    if _major_minor(served) != _major_minor(requested):
+        raise VersionMismatchError(requested, served)
 
 
 def _resolve_opportunity_schema(
@@ -95,20 +145,53 @@ class BaseClient:
         self.http = httpx.Client(timeout=self.config.timeout)
 
     def post(self, path: str, **kwargs) -> httpx.Response:
-        """Wrapper around ``self.http.post`` that adds auth headers."""
-        return self.http.post(
-            self.url(path),
-            headers=self.auth.get_headers(),
-            **kwargs,
-        )
+        """Wrapper around ``self.http.post`` that adds auth and version headers.
+
+        Raises:
+            VersionError: If the API rejects the requested protocol version
+            VersionMismatchError: If the API serves a different major or minor
+                version than the one sent
+        """
+        headers = self._headers(path, kwargs.pop("headers", None))
+        response = self.http.post(self.url(path), headers=headers, **kwargs)
+        return self._check_version(response, headers)
 
     def get(self, path: str, **kwargs) -> httpx.Response:
-        """Wrapper around ``self.http.get`` that adds auth headers."""
-        return self.http.get(
-            self.url(path),
-            headers=self.auth.get_headers(),
-            **kwargs,
-        )
+        """Wrapper around ``self.http.get`` that adds auth and version headers.
+
+        Raises:
+            VersionError: If the API rejects the requested protocol version
+            VersionMismatchError: If the API serves a different major or minor
+                version than the one sent
+        """
+        headers = self._headers(path, kwargs.pop("headers", None))
+        response = self.http.get(self.url(path), headers=headers, **kwargs)
+        return self._check_version(response, headers)
+
+    def _headers(self, path: str, extra: Any = None) -> httpx.Headers:
+        """Auth headers, plus ``CG-Version`` on protocol routes when a version is set.
+
+        Headers passed by the caller replace these, in any letter case.
+        """
+        headers = httpx.Headers(self.auth.get_headers())
+        if self.config.version and _is_versioned_path(path):
+            headers[VERSION_HEADER] = self.config.version
+        headers.update(extra or {})
+        return headers
+
+    def _check_version(
+        self, response: httpx.Response, headers: httpx.Headers
+    ) -> httpx.Response:
+        """Apply version checks when the request carried ``CG-Version``.
+
+        Every other error response is returned unchanged.
+        """
+        sent_version = headers.get(VERSION_HEADER)
+        # Only a request that named a version can be rejected for it
+        if sent_version is not None:
+            _raise_for_version_error(response)
+            _check_served_version(response, sent_version)
+        return response
 
     def get_item(
         self,
@@ -129,6 +212,31 @@ class BaseClient:
             raise_api_error(e)
 
         return result
+
+    def get_versions(self) -> Optional[VersionDiscovery]:
+        """Get the protocol versions the API serves (GET ``/common-grants/versions``).
+
+        The discovery route ignores ``CG-Version``, so none is sent.
+
+        Returns:
+            The parsed discovery document, or None if the API doesn't publish one
+            (a 404 means it serves a single version it doesn't advertise).
+
+        Raises:
+            APIError: If the API request fails
+            ValidationError: If the response doesn't match the discovery model
+        """
+        try:
+            api_response = self.get(DISCOVERY_PATH)
+            if api_response.status_code == 404:
+                return None
+            api_response.raise_for_status()
+            result = SuccessResponse.model_validate(api_response.json())
+
+        except httpx.HTTPError as e:
+            raise_api_error(e)
+
+        return VersionDiscovery.model_validate(result.data)
 
     @pagination
     def list(

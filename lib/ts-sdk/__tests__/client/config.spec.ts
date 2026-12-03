@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { resolveConfig } from "../../src/client/config.js";
+import { resolveConfig, type ClientConfig } from "../../src/client/config.js";
 
 const BASE_URL = "https://api.example.org";
 
@@ -13,6 +13,7 @@ describe("resolveConfig", () => {
     delete process.env.CG_API_TIMEOUT;
     delete process.env.CG_API_PAGE_SIZE;
     delete process.env.CG_API_LIST_ITEMS_LIMIT;
+    delete process.env.CG_API_VERSION;
   });
 
   afterEach(() => {
@@ -140,5 +141,47 @@ describe("resolveConfig", () => {
     const config = resolveConfig({ baseUrl: "https://api.example.org" });
 
     expect(config.baseUrl).toBe("https://api.example.org");
+  });
+
+  // ===========================================================================
+  // Protocol version
+  // ===========================================================================
+
+  describe("version", () => {
+    const resolveVersion = (config: ClientConfig) =>
+      resolveConfig({ baseUrl: BASE_URL, ...config }).version;
+
+    it("uses the version passed in config", () => {
+      expect(resolveVersion({ version: "0.6.0" })).toBe("0.6.0");
+    });
+
+    it("falls back to CG_API_VERSION env var", () => {
+      process.env.CG_API_VERSION = "0.5.0";
+
+      expect(resolveVersion({})).toBe("0.5.0");
+    });
+
+    it("prefers config version over CG_API_VERSION env var", () => {
+      process.env.CG_API_VERSION = "0.5.0";
+
+      expect(resolveVersion({ version: "0.6.0" })).toBe("0.6.0");
+    });
+
+    it("leaves version undefined when neither config nor env var is set", () => {
+      expect(resolveVersion({})).toBeUndefined();
+    });
+
+    it.each(["v0.6.0", "0.6", "01.2.3", "latest"])(
+      "throws if version %s is not MAJOR.MINOR.PATCH",
+      bad => {
+        expect(() => resolveVersion({ version: bad })).toThrow(bad);
+      }
+    );
+
+    it("throws if CG_API_VERSION is not MAJOR.MINOR.PATCH", () => {
+      process.env.CG_API_VERSION = "v0.5.0";
+
+      expect(() => resolveVersion({})).toThrow("v0.5.0");
+    });
   });
 });

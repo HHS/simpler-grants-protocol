@@ -3,6 +3,12 @@
 import os
 from typing import Optional, cast
 
+from pydantic import TypeAdapter, ValidationError
+
+from ..schemas.pydantic.types import ProtocolVersion
+
+_PROTOCOL_VERSION = TypeAdapter(ProtocolVersion)
+
 
 class Config:
     """Configuration for CommonGrants client."""
@@ -18,6 +24,7 @@ class Config:
         timeout: Optional[float] = None,
         page_size: Optional[int] = None,
         list_items_limit: Optional[int] = LIST_ITEMS_LIMIT,
+        version: Optional[str] = None,
     ):
         """Initialize configuration.
 
@@ -26,6 +33,14 @@ class Config:
             api_key: API key for authentication
             timeout: Request timeout in seconds
             page_size: Response max page size
+            list_items_limit: Maximum items to fetch when auto-paginating
+            version: Protocol version to request (e.g. ``"0.6.0"``), sent as the
+                ``CG-Version`` header on protocol routes. When unset, no header is
+                sent and the API serves its default version.
+
+        Raises:
+            ValueError: If base_url or api_key is missing, base_url isn't http(s),
+                or version isn't a ``MAJOR.MINOR.PATCH`` protocol version.
         """
 
         # set base_url value from param or env var
@@ -66,3 +81,15 @@ class Config:
         )
         # use type narrowing to avoid type validation errors in client
         self.list_items_limit: int = cast(int, list_items_limit)
+
+        # set version value from param or env var; None means no CG-Version header
+        version_value = version if version is not None else os.getenv("CG_API_VERSION")
+        if version_value is not None:
+            try:
+                _PROTOCOL_VERSION.validate_python(version_value)
+            except ValidationError:
+                raise ValueError(
+                    f'Invalid version: "{version_value}". '
+                    'Must be a protocol version such as "0.6.0".'
+                ) from None
+        self.version: Optional[str] = version_value

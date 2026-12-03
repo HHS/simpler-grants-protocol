@@ -2,6 +2,8 @@
  * Client configuration types and helpers.
  */
 
+import { ProtocolVersionSchema } from "../schemas/zod/types.js";
+
 // =============================================================================
 // Constants
 // =============================================================================
@@ -15,6 +17,7 @@ const ENV_BASE_URL = "CG_API_BASE_URL";
 const ENV_TIMEOUT = "CG_API_TIMEOUT";
 const ENV_PAGE_SIZE = "CG_API_PAGE_SIZE";
 const ENV_MAX_ITEMS = "CG_API_LIST_ITEMS_LIMIT";
+const ENV_VERSION = "CG_API_VERSION";
 
 // =============================================================================
 // Types
@@ -28,6 +31,7 @@ const ENV_MAX_ITEMS = "CG_API_LIST_ITEMS_LIMIT";
  * - `CG_API_TIMEOUT` - Request timeout in milliseconds
  * - `CG_API_PAGE_SIZE` - Default page size for list operations
  * - `CG_API_LIST_ITEMS_LIMIT` - Maximum items to fetch when auto-paginating
+ * - `CG_API_VERSION` - Protocol version to request
  */
 export interface ClientConfig {
   /** Base URL of the API (e.g., "https://api.example.org"). Falls back to CG_API_BASE_URL env var. */
@@ -38,6 +42,11 @@ export interface ClientConfig {
   pageSize?: number;
   /** Maximum items to fetch when auto-paginating (default: 1000). Falls back to CG_API_LIST_ITEMS_LIMIT env var. */
   maxItems?: number;
+  /**
+   * Protocol version to request (e.g., "0.6.0"), sent as the `CG-Version` header on protocol routes.
+   * When unset, no header is sent and the API serves its default version. Falls back to CG_API_VERSION env var.
+   */
+  version?: string;
 }
 
 /**
@@ -48,6 +57,7 @@ export interface ResolvedConfig {
   timeout: number;
   pageSize: number;
   maxItems: number;
+  version?: string;
 }
 
 // =============================================================================
@@ -79,6 +89,7 @@ function getEnvInt(name: string): number | undefined {
  *
  * @throws {Error} If baseUrl is not provided and CG_API_BASE_URL is not set
  * @throws {Error} If baseUrl is not a valid URL using http:// or https://
+ * @throws {Error} If version is not a MAJOR.MINOR.PATCH protocol version
  */
 export function resolveConfig(config: ClientConfig): ResolvedConfig {
   // Resolve baseUrl from config or env var
@@ -99,10 +110,16 @@ export function resolveConfig(config: ClientConfig): ResolvedConfig {
     throw new Error("baseUrl must use http:// or https://");
   }
 
+  const version = config.version ?? getEnv(ENV_VERSION);
+  if (version !== undefined && !ProtocolVersionSchema.safeParse(version).success) {
+    throw new Error(`Invalid version: "${version}". Must be a protocol version such as "0.6.0".`);
+  }
+
   return {
     baseUrl: baseUrl.replace(/\/+$/, ""), // Strip trailing slashes
     timeout: config.timeout ?? getEnvInt(ENV_TIMEOUT) ?? DEFAULT_TIMEOUT,
     pageSize: config.pageSize ?? getEnvInt(ENV_PAGE_SIZE) ?? DEFAULT_PAGE_SIZE,
     maxItems: config.maxItems ?? getEnvInt(ENV_MAX_ITEMS) ?? DEFAULT_MAX_ITEMS,
+    version,
   };
 }

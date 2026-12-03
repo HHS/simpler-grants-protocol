@@ -424,7 +424,7 @@ These shared models now follow Core more closely. Opportunities and plugins that
 
 ## Version discovery
 
-Protocol v0.6.0 adds `GET /common-grants/versions`, which lists the protocol versions an API serves. A client usually calls it first, before it knows which version to request. Parse the response with `VersionDiscovery`:
+Protocol v0.6.0 adds `GET /common-grants/versions`, which lists the protocol versions an API serves. A client usually calls it first, before it knows which version to request. The client's [`get_versions()`](../client/README.md#protocol-versions) fetches and parses it for you; to parse a response yourself, use `VersionDiscovery`:
 
 ```python
 from common_grants_sdk.schemas import VersionDiscovery
