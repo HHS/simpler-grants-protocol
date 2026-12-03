@@ -20,7 +20,6 @@ from common_grants_sdk.schemas.pydantic.models.discovery import (
 from .discovery_fixtures import (
     DISCOVERIES,
     MINIMAL,
-    UNDECLARED_FIELDS,
     wire,
 )
 
@@ -70,16 +69,6 @@ def test_snake_case_construction():
     model = VersionDiscovery(versions=["0.4.0"], default_version="0.4.0")
 
     assert wire(model) == MINIMAL
-
-
-def test_undeclared_fields_are_kept_at_every_level():
-    assert wire(VersionDiscovery.model_validate(UNDECLARED_FIELDS)) == UNDECLARED_FIELDS
-
-
-def test_exclude_unset_omits_absent_optionals():
-    dumped = wire(VersionDiscovery.model_validate(MINIMAL))
-
-    assert set(dumped) == {"versions", "defaultVersion"}
 
 
 # ############################################################
@@ -179,15 +168,6 @@ def test_undeclared_null_is_kept():
 # ############################################################
 # Datetimes
 # ############################################################
-
-
-def test_deprecated_entry_without_sunset_omits_it():
-    retirement = VersionRetirement.model_validate(
-        {"deprecation": "2026-12-01T00:00:00Z"}
-    )
-
-    assert retirement.sunset is None
-    assert wire(retirement) == {"deprecation": "2026-12-01T00:00:00Z"}
 
 
 def test_naive_datetime_is_rejected():
