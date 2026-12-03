@@ -30,7 +30,9 @@ const GETTING_STARTED = path.join(
   "src/content/docs/getting-started.mdx",
 );
 const CORE_README = path.join(Paths.REPO_ROOT, "lib/core/README.md");
-// Built by the CLI's `prepare` script on `pnpm install`
+// Built by the CLI's `prepare` script on `pnpm install`. After local edits to
+// `lib/cli/src`, run `pnpm --filter @common-grants/cli run prepare` first so
+// this check does not run against a stale `dist` build.
 const CLI_ENTRY = path.join(Paths.REPO_ROOT, "lib/cli/dist/index.js");
 const COMPILE_TIMEOUT_MS = 5 * 60 * 1000;
 

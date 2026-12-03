@@ -62,16 +62,7 @@ model OperationVersions {
    * the major and minor. A client requesting `0.3.0` is served `0.3.1`, so
    * its entry is under `0.3.1`.
    */
-  // Same pattern as Types.protocolVersion, the source of truth. The emitter
-  // copies this extension as-is, so a $ref to protocolVersion.yaml would
-  // dangle in JSON output, where that file is protocolVersion.json
-  @TypeSpec.JsonSchema.extension(
-    "propertyNames",
-    #{
-      type: "string",
-      pattern: "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
-    }
-  )
+  @TypeSpec.JsonSchema.extension("propertyNames", Types.protocolVersion)
   deprecated?: Record<VersionRetirement>;
 
   ...Record<unknown>;
@@ -118,16 +109,7 @@ model VersionDiscovery {
    * the major and minor. A client requesting `0.3.0` is served `0.3.1`, so
    * its entry is under `0.3.1`.
    */
-  // Same pattern as Types.protocolVersion, the source of truth. The emitter
-  // copies this extension as-is, so a $ref to protocolVersion.yaml would
-  // dangle in JSON output, where that file is protocolVersion.json
-  @TypeSpec.JsonSchema.extension(
-    "propertyNames",
-    #{
-      type: "string",
-      pattern: "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
-    }
-  )
+  @TypeSpec.JsonSchema.extension("propertyNames", Types.protocolVersion)
   deprecated?: Record<VersionRetirement>;
 
   /** Routes whose versions differ from the API-wide values

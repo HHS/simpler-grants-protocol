@@ -9,11 +9,12 @@ import { Paths } from "./paths";
 
 /**
  * The `deprecated` map on the version discovery models only accepts protocol
- * versions as keys. The key rule is written as a raw `propertyNames`
- * extension, which the JSON Schema emitter copies as-is, so it must not point
- * at another schema file by name: a `$ref` to `protocolVersion.yaml` isn't
- * rewritten for JSON output, where that file is `protocolVersion.json`. The
- * bundled checks guard the SDK's settings against the same mistake.
+ * versions as keys. Passing `Types.protocolVersion` (the scalar type, not a
+ * raw `$ref` string) to `@TypeSpec.JsonSchema.extension("propertyNames", ...)`
+ * lets the JSON Schema emitter generate a real `$ref` with the active file
+ * extension (`protocolVersion.yaml` in YAML output and `protocolVersion.json`
+ * in JSON output). These tests guard published YAML, bundled YAML (the SDK's
+ * settings), and JSON output against regressing to a hardcoded `.yaml` ref.
  */
 
 const MODELS = ["VersionDiscovery", "OperationVersions"] as const;
@@ -115,18 +116,20 @@ describe("version discovery deprecated keys in other emitter modes", () => {
     if (outDir) fs.rmSync(outDir, { recursive: true, force: true });
   });
 
-  it("emits no .yaml $ref under propertyNames when bundled", () => {
-    const refs = findPropertyNames(bundle).filter((schema) =>
-      JSON.stringify(schema).includes(".yaml"),
-    );
-    expect(refs).toEqual([]);
+  it("references protocolVersion.yaml under propertyNames when bundled as YAML", () => {
+    const propertyNames = findPropertyNames(bundle);
+    expect(propertyNames).toHaveLength(MODELS.length);
+    for (const schema of propertyNames) {
+      expect(schema).toEqual({ $ref: "protocolVersion.yaml" });
+    }
   });
 
-  it("emits no .yaml $ref under propertyNames in JSON mode", () => {
-    const refs = findPropertyNames(jsonFiles).filter((schema) =>
-      JSON.stringify(schema).includes(".yaml"),
-    );
-    expect(refs).toEqual([]);
+  it("references protocolVersion.json under propertyNames in JSON mode", () => {
+    const propertyNames = findPropertyNames(jsonFiles);
+    expect(propertyNames).toHaveLength(MODELS.length);
+    for (const schema of propertyNames) {
+      expect(schema).toEqual({ $ref: "protocolVersion.json" });
+    }
   });
 
   for (const model of MODELS) {
