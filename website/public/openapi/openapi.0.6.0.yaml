@@ -5182,6 +5182,11 @@ components:
           type: string
           format: uri
           description: URL for the canonical source record of the award
+        customFields:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/CommonGrants.Fields.CustomField'
+          description: Additional custom fields specific to this award
         createdAt:
           type: string
           format: date-time
@@ -5261,6 +5266,13 @@ components:
                   code: org:us:ein
                 id: '582345679'
         source: https://www.usaspending.gov/award/ASST_NON_H80CS00001
+        customFields:
+          programArea:
+            name: programArea
+            fieldType: string
+            value: Healthcare Innovation
+            description: Primary focus area of the grant program
+            schema: https://example.com/program-areas.json
         createdAt: '2026-03-01T00:00:00Z'
         lastModifiedAt: '2026-06-01T00:00:00Z'
     CommonGrants.Models.AwdDefaultFilters:
