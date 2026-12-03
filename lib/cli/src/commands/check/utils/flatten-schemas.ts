@@ -7,8 +7,31 @@ import mergeAllOf from "json-schema-merge-allof";
 const mergeAllOfOptions = {
   resolvers: {
     example: (values: unknown[]) => values[0],
+    type: resolveType,
   },
 } as mergeAllOf.Options;
+
+/**
+ * Intersect the `type` values of allOf members, treating `integer` as a subtype of `number`.
+ *
+ * The default resolver only intersects exact names, so a model that narrows an inherited
+ * `integer` property to a `number` literal (core v0.6's `status: 400` on `Error`) fails to
+ * merge. Returning `undefined` when nothing is shared keeps other mismatches incompatible.
+ */
+function resolveType(values: unknown[]): string | string[] | undefined {
+  const typeSets = values.map(value => (Array.isArray(value) ? value : [value]) as string[]);
+  const accepts = (typeSet: string[], type: string) =>
+    typeSet.includes(type) || (type === "integer" && typeSet.includes("number"));
+
+  const shared = [...new Set(typeSets.flat())].filter(type =>
+    typeSets.every(typeSet => accepts(typeSet, type))
+  );
+  // `number` already allows integers, so listing `integer` beside it adds nothing
+  const merged = shared.includes("number") ? shared.filter(type => type !== "integer") : shared;
+
+  if (merged.length === 0) return undefined;
+  return merged.length === 1 ? merged[0] : merged;
+}
 
 // Simple cache to avoid redundant flattening of the same schemas
 const flattenCache = new WeakMap<OpenAPIV3.SchemaObject, OpenAPIV3.SchemaObject>();

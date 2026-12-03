@@ -119,9 +119,11 @@ model VersionRetiredDetail extends VersionErrorDetail {
 @doc("A `CG-Version` header that isn't a full `MAJOR.MINOR.PATCH` version")
 @Versioning.added(CommonGrants.Versions.v0_6)
 model VersionMalformedError extends Error {
+  /** HTTP status code, always `400` for this error */
   @example(400)
   status: 400;
 
+  /** Details of the malformed `CG-Version` value, with the versions this route serves */
   @minItems(1)
   errors: VersionMalformedDetail[];
 }
@@ -144,9 +146,11 @@ model VersionMalformedError extends Error {
 @doc("A request that sent more than one `CG-Version` value, even the same value twice")
 @Versioning.added(CommonGrants.Versions.v0_6)
 model VersionConflictError extends Error {
+  /** HTTP status code, always `400` for this error */
   @example(400)
   status: 400;
 
+  /** Details of the conflicting `CG-Version` values, with the versions this route serves */
   @minItems(1)
   errors: VersionConflictDetail[];
 }
@@ -171,9 +175,11 @@ model VersionConflictError extends Error {
 @doc("A requested version that this server or route doesn't serve")
 @Versioning.added(CommonGrants.Versions.v0_6)
 model VersionUnsupportedError extends Error {
+  /** HTTP status code, always `406` for this error */
   @example(406)
   status: 406;
 
+  /** Details of the unsupported version, with the versions this route serves */
   @minItems(1)
   errors: VersionUnsupportedDetail[];
 }
@@ -199,9 +205,11 @@ model VersionUnsupportedError extends Error {
 @doc("A requested version that was retired from this server or route")
 @Versioning.added(CommonGrants.Versions.v0_6)
 model VersionRetiredError extends Error {
+  /** HTTP status code, always `406` for this error */
   @example(406)
   status: 406;
 
+  /** Details of the retired version, with the versions this route serves */
   @minItems(1)
   errors: VersionRetiredDetail[];
 }

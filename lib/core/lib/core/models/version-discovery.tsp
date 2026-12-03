@@ -62,10 +62,7 @@ model OperationVersions {
    * the major and minor. A client requesting `0.3.0` is served `0.3.1`, so
    * its entry is under `0.3.1`.
    */
-  @TypeSpec.JsonSchema.extension(
-    "propertyNames",
-    #{ $ref: "protocolVersion.yaml" }
-  )
+  @TypeSpec.JsonSchema.extension("propertyNames", Types.protocolVersion)
   deprecated?: Record<VersionRetirement>;
 
   ...Record<unknown>;
@@ -112,10 +109,7 @@ model VersionDiscovery {
    * the major and minor. A client requesting `0.3.0` is served `0.3.1`, so
    * its entry is under `0.3.1`.
    */
-  @TypeSpec.JsonSchema.extension(
-    "propertyNames",
-    #{ $ref: "protocolVersion.yaml" }
-  )
+  @TypeSpec.JsonSchema.extension("propertyNames", Types.protocolVersion)
   deprecated?: Record<VersionRetirement>;
 
   /** Routes whose versions differ from the API-wide values

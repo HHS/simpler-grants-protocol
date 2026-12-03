@@ -226,4 +226,90 @@ describe("Schema Flattening", () => {
     expect(mockConsoleWarn).not.toHaveBeenCalled();
     mockConsoleWarn.mockRestore();
   });
+
+  // ############################################################
+  // Integer and number types
+  // ############################################################
+
+  it("should merge an inherited integer property narrowed to a number literal", () => {
+    // Arrange - Mirror core v0.6, where a version error narrows Error's int32 status to 400
+    const mockConsoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const schema = {
+      allOf: [
+        {
+          type: "object",
+          properties: {
+            status: { type: "integer", format: "int32", example: 400 },
+            message: { type: "string" },
+          },
+        },
+        {
+          type: "object",
+          properties: {
+            status: { type: "number", enum: [400], example: 400 },
+            errors: { type: "array", items: {}, minItems: 1 },
+          },
+        },
+      ],
+    } as OpenAPIV3.SchemaObject;
+
+    // Act
+    const flattened = deepFlattenAllOf(schema);
+
+    // Assert - The narrower integer type wins and Error's message is kept
+    const status = flattened.properties?.status as OpenAPIV3.SchemaObject;
+    expect(status.type).toBe("integer");
+    expect(status.format).toBe("int32");
+    expect(status.enum).toEqual([400]);
+    expect(flattened.properties?.message).toEqual({ type: "string" });
+    expect(flattened.properties?.errors).toBeDefined();
+    expect(mockConsoleWarn).not.toHaveBeenCalled();
+    mockConsoleWarn.mockRestore();
+  });
+
+  it("should merge type lists that share a number or integer type", () => {
+    // Arrange - A nullable integer intersected with a number
+    const mockConsoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const schema = {
+      allOf: [{ type: ["integer", "null"] }, { type: "number" }],
+    } as unknown as OpenAPIV3.SchemaObject;
+
+    // Act
+    const flattened = deepFlattenAllOf(schema);
+
+    // Assert
+    expect(flattened.type).toBe("integer");
+    expect(mockConsoleWarn).not.toHaveBeenCalled();
+    mockConsoleWarn.mockRestore();
+  });
+
+  it.each([
+    ["string", "integer"],
+    ["object", "array"],
+    ["integer", "boolean"],
+  ])("should still refuse to merge %s with %s", (first, second) => {
+    // Arrange
+    const mockConsoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const schema = {
+      allOf: [
+        { properties: { value: { type: first } } },
+        { properties: { value: { type: second } } },
+      ],
+    } as OpenAPIV3.SchemaObject;
+
+    // Act
+    const flattened = deepFlattenAllOf(schema);
+
+    // Assert - The merge fails as before instead of silently picking one type
+    expect(mockConsoleWarn).toHaveBeenCalledWith(
+      "Failed to merge allOf, keeping original schema:",
+      expect.objectContaining({
+        message: expect.stringContaining(
+          'Could not resolve values for path:"properties.value.type"'
+        ),
+      })
+    );
+    expect(flattened.properties).toBeUndefined();
+    mockConsoleWarn.mockRestore();
+  });
 });
