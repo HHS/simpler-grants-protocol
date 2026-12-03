@@ -2,15 +2,18 @@ import {
   DecoratorApplication,
   EmitContext,
   EnumMember,
+  getTypeName,
   Model,
   ModelProperty,
   Program,
+  Type,
 } from "@typespec/compiler";
 import { SyntaxKind } from "@typespec/compiler/ast";
 import {
   getAddedOnVersions,
   getRemovedOnVersions,
   getRenamedFrom,
+  getTypeChangedFrom,
   Version,
 } from "@typespec/versioning";
 import { Changelog, ChangeRecord } from "../types.js";
@@ -95,6 +98,7 @@ export function logModelChanges(
     logModelPropertyAdditions(context, property, modelLogs);
     logModelPropertyRemovals(context, property, modelLogs);
     logModelPropertyRenames(context, property, modelLogs);
+    logModelPropertyTypeChanges(context, property, modelLogs);
     logModelPropertyMadeRequired(context, property, modelLogs);
     logModelPropertyMadeOptional(context, property, modelLogs);
   }
@@ -458,4 +462,55 @@ function logModelPropertyRenames(
       );
     }
   }
+}
+
+/**
+ * Record a changelog entry each time a property's type was changed.
+ *
+ * `@typeChangedFrom(v, OldType)` says the property had `OldType` before `v`.
+ * Sorted by version, each change goes from its own old type to the next
+ * change's old type, and the last one goes to the property's current type.
+ * The property is named as it was at that version, in case it was renamed.
+ */
+function logModelPropertyTypeChanges(
+  context: EmitContext,
+  property: ModelProperty,
+  modelLogs: { [version: string]: ChangeRecord[] },
+): void {
+  const typeChangedFrom = getTypeChangedFrom(context.program, property);
+  if (!typeChangedFrom || typeChangedFrom.size === 0) return;
+
+  const renamedFromData = getRenamedFrom(context.program, property);
+  const sortedChanges = [...typeChangedFrom.entries()]
+    .map(([version, oldType]) => ({ version, oldType }))
+    .sort((a, b) => a.version.index - b.version.index);
+
+  for (let i = 0; i < sortedChanges.length; i++) {
+    const { version, oldType } = sortedChanges[i];
+    const newType =
+      i === sortedChanges.length - 1
+        ? property.type
+        : sortedChanges[i + 1].oldType;
+    const changes = getOrCreateChanges(modelLogs, getVersionString(version));
+    const propertyNameAtVersion = getNameAtVersion(
+      property.name,
+      version,
+      renamedFromData,
+    );
+    changes.push(
+      Log.typeChangedFrom(
+        propertyNameAtVersion,
+        formatTypeName(oldType),
+        formatTypeName(newType),
+      ),
+    );
+  }
+}
+
+/**
+ * A type's name as the changelog shows it: without namespace prefixes, and
+ * with an anonymous union spelled out as its variants (`A | B`).
+ */
+function formatTypeName(type: Type): string {
+  return getTypeName(type, { nameOnly: true });
 }

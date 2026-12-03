@@ -145,6 +145,12 @@ DEFAULTED_BUT_EMITTED = {"eventType"}
 # carries the subclasses' sealing and is never used on its own.
 SEALED_BASES = {"EventBase.yaml"}
 
+# Core v0.6 added AwardBase.customFields; Python SDK support is tracked in
+# https://github.com/HHS/simpler-grants-protocol/issues/1471.
+TRACKED_OMISSIONS: dict[str, set[str]] = {
+    "AwardBase.yaml": {"customFields"},
+}
+
 
 @cache
 def emitted(schema_id: str) -> dict[str, Any]:
@@ -195,9 +201,9 @@ def wire_shape(model: type[BaseModel]) -> tuple[set[str], set[str]]:
     return keys, required
 
 
-def test_core_baseline_is_v0_5():
-    assert (SCHEMA_DIR.parents[1] / "openapi" / "openapi.0.5.0.yaml").exists()
-    assert not list((SCHEMA_DIR.parents[1] / "openapi").glob("openapi.0.[6-9]*.yaml"))
+def test_core_baseline_is_v0_6():
+    assert (SCHEMA_DIR.parents[1] / "openapi" / "openapi.0.6.0.yaml").exists()
+    assert not list((SCHEMA_DIR.parents[1] / "openapi").glob("openapi.0.[7-9]*.yaml"))
 
 
 def test_inventory_classifies_the_whole_award_closure():
@@ -213,7 +219,16 @@ MODELS = {
 
 @pytest.mark.parametrize(("schema_id", "model"), MODELS.items(), ids=MODELS.keys())
 def test_model_properties_and_required_match_the_emitted_schema(schema_id, model):
-    assert wire_shape(model) == emitted_shape(emitted(schema_id))
+    model_props, model_required = wire_shape(model)
+    emitted_props, emitted_required = emitted_shape(emitted(schema_id))
+    omitted = TRACKED_OMISSIONS.get(schema_id, set())
+
+    assert omitted <= emitted_props
+    assert not omitted & model_props
+    assert not omitted & emitted_required
+
+    assert model_props == emitted_props - omitted
+    assert model_required == emitted_required
 
 
 @pytest.mark.parametrize(("schema_id", "model"), MODELS.items(), ids=MODELS.keys())
