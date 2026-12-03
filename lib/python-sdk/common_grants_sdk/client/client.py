@@ -34,6 +34,7 @@ from ..schemas.pydantic.models import (
     AwardBase,
     AwdRecipientIndividual,
     OpportunityBase,
+    VersionDiscovery,
 )
 from ..schemas.pydantic.responses import (
     Error,
@@ -211,6 +212,31 @@ class BaseClient:
             raise_api_error(e)
 
         return result
+
+    def get_versions(self) -> Optional[VersionDiscovery]:
+        """Get the protocol versions the API serves (GET ``/common-grants/versions``).
+
+        The discovery route ignores ``CG-Version``, so none is sent.
+
+        Returns:
+            The parsed discovery document, or None if the API doesn't publish one
+            (a 404 means it serves a single version it doesn't advertise).
+
+        Raises:
+            APIError: If the API request fails
+            ValidationError: If the response doesn't match the discovery model
+        """
+        try:
+            api_response = self.get(DISCOVERY_PATH)
+            if api_response.status_code == 404:
+                return None
+            api_response.raise_for_status()
+            result = SuccessResponse.model_validate(api_response.json())
+
+        except httpx.HTTPError as e:
+            raise_api_error(e)
+
+        return VersionDiscovery.model_validate(result.data)
 
     @pagination
     def list(

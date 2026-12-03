@@ -4,6 +4,7 @@ from typing import Any, Callable
 
 import httpx
 import pytest
+from pydantic import ValidationError
 
 from common_grants_sdk.client import (
     APIError,
@@ -12,6 +13,10 @@ from common_grants_sdk.client import (
     VersionError,
     VersionMismatchError,
 )
+
+from common_grants_sdk.schemas import VersionDiscovery
+
+from tests.schemas.discovery_fixtures import FULL_EXAMPLE, OPERATIONS_EXAMPLE
 
 BASE_URL = "https://api.example.com"
 
@@ -338,3 +343,88 @@ class TestVersionErrors:
         )
         with pytest.raises(APIError):
             client.get("/common-grants/opportunities")
+
+
+def _discovery_response(data: dict):
+    body = {"status": 200, "message": "Success", "data": data}
+    return lambda request: httpx.Response(200, json=body)
+
+
+class TestGetVersions:
+    """Tests for BaseClient.get_versions discovery."""
+
+    def test_full_payload_parses(self, make_client):
+        """The full discovery payload parses into a VersionDiscovery."""
+        client, _ = make_client(_discovery_response(FULL_EXAMPLE))
+        result = client.get_versions()
+        assert isinstance(result, VersionDiscovery)
+        assert result.versions == ["0.3.0", "0.4.0", "0.5.0"]
+        assert result.default_version == "0.4.0"
+
+    def test_operations_payload_parses(self, make_client):
+        """Per-operation discovery entries are kept."""
+        client, _ = make_client(_discovery_response(OPERATIONS_EXAMPLE))
+        result = client.get_versions()
+        assert isinstance(result, VersionDiscovery)
+        assert result.operations is not None
+        assert set(result.operations) == set(OPERATIONS_EXAMPLE["operations"])
+
+    def test_minimal_payload_parses(self, make_client):
+        """A payload with only versions and defaultVersion parses."""
+        data = {"versions": ["0.6.0"], "defaultVersion": "0.6.0"}
+        client, _ = make_client(_discovery_response(data))
+        result = client.get_versions()
+        assert isinstance(result, VersionDiscovery)
+        assert result.versions == ["0.6.0"]
+        assert result.default_version == "0.6.0"
+
+    def test_newer_version_than_sdk_knows_is_accepted(self, make_client):
+        """A version newer than the SDK knows is accepted."""
+        data = {"versions": ["9.1.0"], "defaultVersion": "9.1.0"}
+        client, _ = make_client(_discovery_response(data))
+        result = client.get_versions()
+        assert result is not None
+        assert result.versions == ["9.1.0"]
+
+    def test_unknown_top_level_field_survives(self, make_client):
+        """Unknown top-level fields are kept."""
+        data = {
+            "versions": ["0.6.0"],
+            "defaultVersion": "0.6.0",
+            "someNewField": {"a_b": 1},
+        }
+        client, _ = make_client(_discovery_response(data))
+        result = client.get_versions()
+        assert result is not None
+        assert result.model_extra == {"someNewField": {"a_b": 1}}
+
+    def test_sends_get_without_version_header(self, make_client):
+        """Discovery is a GET to /common-grants/versions with no CG-Version."""
+        data = {"versions": ["0.6.0"], "defaultVersion": "0.6.0"}
+        client, seen = make_client(_discovery_response(data), version="0.6.0")
+        client.get_versions()
+        assert len(seen) == 1
+        assert seen[0].method == "GET"
+        assert seen[0].url.path == "/common-grants/versions"
+        assert "CG-Version" not in seen[0].headers
+
+    def test_404_returns_none(self, make_client):
+        """A server without discovery (404) yields None."""
+        body = {"status": 404, "message": "Not found", "errors": []}
+        client, _ = make_client(lambda r: httpx.Response(404, json=body))
+        assert client.get_versions() is None
+
+    def test_500_raises_api_error(self, make_client):
+        """A server error raises APIError."""
+        body = {"status": 500, "message": "Boom", "errors": []}
+        client, _ = make_client(lambda r: httpx.Response(500, json=body))
+        with pytest.raises(APIError) as exc_info:
+            client.get_versions()
+        assert exc_info.value.error.status == 500
+
+    def test_invalid_payload_raises_validation_error(self, make_client):
+        """A payload that fails validation raises ValidationError."""
+        data = {"versions": [], "defaultVersion": "0.6.0"}
+        client, _ = make_client(_discovery_response(data))
+        with pytest.raises(ValidationError):
+            client.get_versions()
