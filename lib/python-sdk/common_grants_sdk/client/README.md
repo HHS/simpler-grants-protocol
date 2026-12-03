@@ -320,6 +320,14 @@ When the API rejects the requested version, the client raises a `VersionError`. 
 
 Every `VersionError` also has `status`, `supported`, `default_version`, `discovery` (`None` when the API doesn't publish one), and the parsed `detail`. Attributes a code doesn't carry are `None`. Treat `version.retired` and `version.unsupported` the same way: retry with a version from `supported`.
 
+To see which versions the API serves before pinning one, call `get_versions()`. It reads `GET /common-grants/versions` and returns a parsed [`VersionDiscovery`](../schemas/README.md#version-discovery), or `None` when the API doesn't publish one (a 404 means it serves a single version it doesn't advertise). Any other HTTP error raises `APIError`; a payload that doesn't match the model raises pydantic's `ValidationError`.
+
+```python
+discovery = client.get_versions()
+if discovery is not None:
+    print(discovery.versions, discovery.default_version)
+```
+
 ### Low-level HTTP methods
 
 For custom endpoints or advanced use cases, the client exposes `get()` and `post()` methods that attach authentication headers automatically. They also apply the [protocol version](#protocol-versions) handling, so they can raise `VersionError` or `VersionMismatchError` when the request carries `CG-Version`. A `CG-Version` passed in `headers=` replaces the configured one, in any letter case:
@@ -365,6 +373,7 @@ except ValidationError as e:
 | `Client(config?, auth?)` | Creates a new client instance. Resolves config from constructor options and environment variables. |
 | `client.get(path, **kwargs)` | Authenticated GET request with protocol version handling. Returns `httpx.Response`. |
 | `client.post(path, **kwargs)` | Authenticated POST request with protocol version handling. Returns `httpx.Response`. |
+| `client.get_versions()` | GET `/common-grants/versions`. Returns a `VersionDiscovery`, or `None` on 404. |
 | `client.get_item(path, item_id)` | GET `{path}/{item_id}`. Returns an internal `SuccessResponse`. Used by resource methods. |
 | `client.list(path, page?, page_size?, params?)` | Paginated GET. Returns `Paginated[T]`. Fetches all pages when `page=None`. |
 | `client.search(path, request_data, page?, page_size?)` | Paginated POST. Sends each page in the body's `pagination`, replacing any `page`/`pageSize` there (`request_data` itself is not modified). Returns `Paginated[T]`. Fetches all pages when `page=None`. |
