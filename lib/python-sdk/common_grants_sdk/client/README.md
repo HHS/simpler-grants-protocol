@@ -317,6 +317,8 @@ except ValidationError as e:
     print(f"Response validation failure: {e}")
 ```
 
+`e.error.status` is always the HTTP status of the response. When an error response isn't the standard `{status, message, errors}` body, such as a gateway's HTML page or an empty body, `APIError` still raises: its `message` is the body text (cut to 1,000 characters), or the HTTP reason phrase when the body is empty, and `errors` is empty. The full response stays reachable through `e.__cause__.response`. A successful response that doesn't match the expected model raises `ValidationError`, or `json.JSONDecodeError` if its body isn't JSON.
+
 ## API reference
 
 ### Client class
