@@ -14,6 +14,7 @@ The `@common-grants/sdk/types` and `@common-grants/sdk/constants` modules comple
   - [Award contracts](#award-contracts)
   - [Opportunity base vs detail](#opportunity-base-vs-detail)
   - [Generic response schemas](#generic-response-schemas)
+  - [Experimental versioned opportunity schemas](#experimental-versioned-opportunity-schemas)
 - [API reference](#api-reference)
   - [Base schemas](#base-schemas)
   - [Types](#types)
@@ -408,6 +409,45 @@ Found 2 opportunities
 ```
 
 Other generic response schemas include `OkSchema(T)`, `SortedSchema(T)`, `FilteredSchema(T, F)`, `CreatedSchema(T)`, and error schemas like `ErrorSchema`, `UnauthorizedSchema`, and `NotFoundSchema`. See the [responses source](./zod/responses.ts) for the full list.
+
+### Experimental versioned opportunity schemas
+
+> [!WARNING]
+> Anything under `@common-grants/sdk/experimental/*` is experimental and may change in any minor release.
+
+The unversioned `@common-grants/sdk/schemas` track the latest protocol version. To validate an opportunity against the exact protocol version that served it, import that version's schemas:
+
+| Import path                                    | Protocol version |
+| ---------------------------------------------- | ---------------- |
+| `@common-grants/sdk/experimental/schemas/v0.4` | `0.4.0`          |
+| `@common-grants/sdk/experimental/schemas/v0.5` | `0.5.0`          |
+| `@common-grants/sdk/experimental/schemas/v0.6` | `0.6.0`          |
+
+Each path exports `OpportunityBaseSchema`, `OpportunityDetailsSchema`, `OppRefSchema`, the field and reference schemas they use, and an inferred type for each. Version boundaries follow the protocol: `v0.4` has no opportunity `identifiers`, `funders`, or `awards`, and its `OppRef` rejects `identifiers`; `v0.5` adds them; `v0.6` made no opportunity model changes and re-exports `v0.5`.
+
+Unlike the unversioned schemas, the versioned schemas keep dates and times as validated ISO 8601 strings instead of `Date` objects, so parsed values stay plain JSON:
+
+- dates (`YYYY-MM-DD`) use `z.iso.date()`
+- times are plain clock times (`HH:MM:SS`, no UTC offset) and use `z.iso.time()`
+- timestamps must carry an offset (`Z` or `+05:00`) and use `z.iso.datetime({ offset: true })`
+
+```ts
+import {
+  OpportunityBaseSchema,
+  type OpportunityBase,
+} from "@common-grants/sdk/experimental/schemas/v0.5";
+
+const opportunity: OpportunityBase = OpportunityBaseSchema.parse({
+  id: "ac201443-5480-4e36-9799-a39765225153",
+  title: "Test Opportunity",
+  description: "This is a test opportunity",
+  status: { value: "open" },
+  createdAt: "2025-01-01T00:00:00Z",
+  lastModifiedAt: "2025-01-01T00:00:00Z",
+});
+
+console.log(typeof opportunity.createdAt); // "string"
+```
 
 ## API reference
 
