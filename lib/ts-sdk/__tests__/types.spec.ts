@@ -485,3 +485,48 @@ describe("Reference types", () => {
     expect(oppRef.identifiers?.["opp:us:fon"]?.id).toBe("FON-0001");
   });
 });
+
+// ############################################################################
+// Discovery types
+// ############################################################################
+
+describe("Discovery types", () => {
+  it("should instantiate ProtocolVersion correctly", () => {
+    const version: Types.ProtocolVersion = "0.4.0";
+    expect(version).toBe("0.4.0");
+  });
+
+  it("should instantiate UpcomingDefault correctly", () => {
+    const upcoming: Types.UpcomingDefault = {
+      version: "0.5.0",
+      date: new Date("2027-03-01T00:00:00Z"),
+    };
+    expect(upcoming.date).toBeInstanceOf(Date);
+  });
+
+  it("should instantiate VersionRetirement correctly", () => {
+    const retirement: Types.VersionRetirement = {
+      deprecation: new Date("2026-12-01T00:00:00Z"),
+    };
+    expect(retirement.sunset).toBeUndefined();
+  });
+
+  it("should instantiate OperationVersions correctly", () => {
+    const operation: Types.OperationVersions = {
+      versions: ["0.4.0", "0.5.0"],
+      defaultVersion: "0.4.0",
+    };
+    expect(operation.versions).toHaveLength(2);
+  });
+
+  it("should instantiate VersionDiscovery correctly", () => {
+    const discovery: Types.VersionDiscovery = {
+      versions: ["0.3.0", "0.4.0", "0.5.0"],
+      defaultVersion: "0.4.0",
+      upcomingDefault: { version: "0.5.0", date: new Date("2027-03-01T00:00:00Z") },
+      deprecated: { "0.3.0": { deprecation: new Date("2026-12-01T00:00:00Z") } },
+      operations: { "GET /common-grants/forms": { versions: ["0.5.0"], defaultVersion: "0.5.0" } },
+    };
+    expect(discovery.operations?.["GET /common-grants/forms"].defaultVersion).toBe("0.5.0");
+  });
+});
