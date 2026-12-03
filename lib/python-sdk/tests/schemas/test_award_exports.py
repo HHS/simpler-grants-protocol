@@ -66,11 +66,21 @@ DISCOVERY_EXPORTS: dict[str, list[str]] = {
     ],
     "types": ["ProtocolVersion"],
 }
+VERSION_ERROR_EXPORTS = [
+    "VersionConflictDetail",
+    "VersionErrorDetail",
+    "VersionErrorDetailBase",
+    "VersionErrorScope",
+    "VersionMalformedDetail",
+    "VersionRetiredDetail",
+    "VersionUnsupportedDetail",
+]
 ADDED = sorted(
     [name for names in AWARD_EXPORTS.values() for name in names]
     + SORTING_EXPORTS
     + DETAIL_EXPORTS
     + [name for names in DISCOVERY_EXPORTS.values() for name in names]
+    + VERSION_ERROR_EXPORTS
 )
 
 # ``schemas.pydantic.__all__`` before the award models (parent 4b5c1baf). Kept

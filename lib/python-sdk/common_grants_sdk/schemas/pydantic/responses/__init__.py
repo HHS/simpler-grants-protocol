@@ -13,6 +13,15 @@ from .opportunity import (
     OpportunitiesSearchResponse,
     OpportunityResponse,
 )
+from .version_errors import (
+    VersionConflictDetail,
+    VersionErrorDetail,
+    VersionErrorDetailBase,
+    VersionErrorScope,
+    VersionMalformedDetail,
+    VersionRetiredDetail,
+    VersionUnsupportedDetail,
+)
 from .success import (
     Filtered,
     FilterInfo,
@@ -36,4 +45,11 @@ __all__ = [
     "Paginated",
     "Sorted",
     "Success",
+    "VersionConflictDetail",
+    "VersionErrorDetail",
+    "VersionErrorDetailBase",
+    "VersionErrorScope",
+    "VersionMalformedDetail",
+    "VersionRetiredDetail",
+    "VersionUnsupportedDetail",
 ]

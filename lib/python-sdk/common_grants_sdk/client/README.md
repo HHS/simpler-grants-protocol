@@ -11,6 +11,7 @@ The CommonGrants HTTP Client provides a type-safe, Pythonic interface for intera
   - [Opportunity methods](#opportunity-methods)
   - [Award methods](#award-methods)
   - [Pagination](#pagination)
+  - [Protocol versions](#protocol-versions)
   - [Low-level HTTP methods](#low-level-http-methods)
   - [Handling errors](#handling-errors)
 - [API reference](#api-reference)
@@ -64,6 +65,7 @@ config = Config(
     timeout=10.0,                        # Optional: request timeout in seconds (default: 10.0)
     page_size=100,                       # Optional: default page size (default: 100)
     list_items_limit=1000,               # Optional: max items for auto-pagination (default: 1000)
+    version="0.6.0",                     # Optional: protocol version to request (default: the API's default)
 )
 client = Client(config=config, auth=Auth.api_key("my-api-key"))
 ```
@@ -87,6 +89,7 @@ Every config value can be set via an environment variable. Explicit constructor 
 | `timeout` | `CG_API_TIMEOUT` | `10.0` |
 | `page_size` | `CG_API_PAGE_SIZE` | `100` |
 | `list_items_limit` | `CG_API_LIST_ITEMS_LIMIT` | `1000` |
+| `version` | `CG_API_VERSION` | _unset_ |
 
 > **Note:** "required" means the value must be provided either as a constructor argument or via the env var. If neither is set, `Config()` raises `ValueError`.
 
@@ -281,9 +284,45 @@ print(f"Page {page2.pagination_info.page} of {page2.pagination_info.total_pages}
 
 `list` sends the page as `page`/`pageSize` query parameters; `search` sends it in the request body's `pagination`, which is where the protocol reads it.
 
+### Protocol versions
+
+Set `version` to pin the protocol version the API serves. The client then sends a `CG-Version` header on every route under `/common-grants/`, except the `/common-grants/versions` discovery route. Custom routes never get the header. Without `version`, no header is sent and the API serves its default version, which can change over time.
+
+```python
+from common_grants_sdk.client import Client, Config, VersionError, VersionMismatchError
+
+client = Client(config=Config(base_url="https://api.example.org", api_key="my-api-key", version="0.6.0"))
+
+try:
+    result = client.opportunities.list(page=1)
+except VersionError as e:
+    # The API rejected the version. Branch on e.code and retry with one of e.supported.
+    print(e.code, e.supported, e.default_version)
+except VersionMismatchError as e:
+    # The API answered with a different major or minor version.
+    print(e.requested, e.served)
+```
+
+The client checks the `CG-Version-Served` response header on every response to a request that sent `CG-Version`:
+
+- A patch difference (`0.6.0` requested, `0.6.2` served) is accepted.
+- A different major or minor version raises a `VersionMismatchError`.
+- A missing header is accepted, so APIs older than v0.6.0 keep working. Such a response is unconfirmed: don't assume it was served in the version you asked for.
+
+When the API rejects the requested version, the client raises a `VersionError`. It subclasses `APIError`, so existing `except APIError` blocks still catch it. Its `code` is one of:
+
+| `code` | Status | Meaning | Extra attributes |
+|---|---|---|---|
+| `version.malformed` | 400 | The version isn't `MAJOR.MINOR.PATCH` | `requested` |
+| `version.conflict` | 400 | The request carried more than one version | none |
+| `version.unsupported` | 406 | The API, or this route, doesn't serve the version | `requested`, `scope` |
+| `version.retired` | 406 | The version has been retired | `requested`, `scope`, `sunset` |
+
+Every `VersionError` also has `status`, `supported`, `default_version`, `discovery` (`None` when the API doesn't publish one), and the parsed `detail`. Attributes a code doesn't carry are `None`. Treat `version.retired` and `version.unsupported` the same way: retry with a version from `supported`.
+
 ### Low-level HTTP methods
 
-For custom endpoints or advanced use cases, the client exposes `get()` and `post()` methods that attach authentication headers automatically:
+For custom endpoints or advanced use cases, the client exposes `get()` and `post()` methods that attach authentication headers automatically. They also apply the [protocol version](#protocol-versions) handling, so they can raise `VersionError` or `VersionMismatchError` when the request carries `CG-Version`. A `CG-Version` passed in `headers=` replaces the configured one, in any letter case:
 
 ```python
 # GET request with query params
@@ -295,15 +334,15 @@ response = client.post("/custom/endpoint", json={"field": "value"})
 data = response.json()
 ```
 
-These return raw `httpx.Response` objects, giving you full control over response handling.
+These return raw `httpx.Response` objects, giving you full control over response handling. Error responses other than version errors are returned unchanged.
 
 ### Handling errors
 
-The client raises `APIError` for all API request failures:
+The client raises `APIError` for all API request failures, and its `VersionError` subclass when the API rejects the requested [protocol version](#protocol-versions). A served-version mismatch raises `VersionMismatchError`, which is not an `APIError`:
 
 ```python
 from pydantic import ValidationError
-from common_grants_sdk.client.exceptions import APIError
+from common_grants_sdk.client import APIError
 
 try:
     opp = client.opportunities.get("invalid-id")
@@ -324,8 +363,8 @@ except ValidationError as e:
 | Method | Description |
 |---|---|
 | `Client(config?, auth?)` | Creates a new client instance. Resolves config from constructor options and environment variables. |
-| `client.get(path, **kwargs)` | Authenticated GET request. Returns `httpx.Response`. |
-| `client.post(path, **kwargs)` | Authenticated POST request. Returns `httpx.Response`. |
+| `client.get(path, **kwargs)` | Authenticated GET request with protocol version handling. Returns `httpx.Response`. |
+| `client.post(path, **kwargs)` | Authenticated POST request with protocol version handling. Returns `httpx.Response`. |
 | `client.get_item(path, item_id)` | GET `{path}/{item_id}`. Returns an internal `SuccessResponse`. Used by resource methods. |
 | `client.list(path, page?, page_size?, params?)` | Paginated GET. Returns `Paginated[T]`. Fetches all pages when `page=None`. |
 | `client.search(path, request_data, page?, page_size?)` | Paginated POST. Sends each page in the body's `pagination`, replacing any `page`/`pageSize` there (`request_data` itself is not modified). Returns `Paginated[T]`. Fetches all pages when `page=None`. |
