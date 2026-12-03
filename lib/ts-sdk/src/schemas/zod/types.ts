@@ -25,6 +25,11 @@ export const SamUeiSchema = z.string().regex(/^[A-HJ-NP-Z0-9]{12}$/);
 /** Data Universal Numbering System (DUNS) number, normalized to nine digits. */
 export const DunsSchema = z.string().regex(/^[0-9]{9}$/);
 
+/** A published CommonGrants protocol version, such as `0.6.0`: `MAJOR.MINOR.PATCH` with no `v` prefix and no leading zeros. */
+export const ProtocolVersionSchema = z
+  .string()
+  .regex(/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/);
+
 // ############################################################################
 // Numeric types
 // ############################################################################

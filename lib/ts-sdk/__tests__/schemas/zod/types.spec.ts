@@ -10,7 +10,9 @@ import {
   EmployerTaxIdSchema,
   SamUeiSchema,
   DunsSchema,
+  ProtocolVersionSchema,
 } from "@/schemas";
+import type { BoundaryCase } from "../../utils/fuzz-test.js";
 
 // ############################################################################
 // UUID schema
@@ -108,6 +110,36 @@ describe("Duns Schema", () => {
 
   it("should match duns.yaml", async () => {
     await expectZodMatchesJsonSchema(DunsSchema, "duns.yaml");
+  });
+});
+
+// ############################################################################
+// ProtocolVersion schema
+// ############################################################################
+
+describe("ProtocolVersion Schema", () => {
+  it("should accept MAJOR.MINOR.PATCH versions", () => {
+    for (const version of ["0.0.0", "0.4.0", "1.10.20", "10.0.0"]) {
+      expect(ProtocolVersionSchema.parse(version)).toBe(version);
+    }
+  });
+
+  it("should reject malformed versions", () => {
+    for (const version of ["v0.3.0", "0.03.0", "0.3", "0.3.0.1", "01.0.0", "0.3.0-rc1", ""]) {
+      expect(() => ProtocolVersionSchema.parse(version)).toThrow();
+    }
+  });
+
+  it("should match protocolVersion.yaml", async () => {
+    const cases: BoundaryCase[] = [
+      { label: "valid version", value: "0.4.0" },
+      { label: "v prefix is rejected", value: "v0.3.0" },
+      { label: "leading zero is rejected", value: "0.03.0" },
+      { label: "two segments are rejected", value: "0.3" },
+      { label: "four segments are rejected", value: "0.3.0.1" },
+      { label: "non-string is rejected", value: 3 },
+    ];
+    await expectZodMatchesJsonSchema(ProtocolVersionSchema, "protocolVersion.yaml", cases);
   });
 });
 
