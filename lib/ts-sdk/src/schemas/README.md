@@ -430,7 +430,7 @@ console.log(discovery.defaultVersion); // "0.4.0"
 console.log(discovery.deprecated?.["0.3.0"].sunset?.getUTCFullYear()); // 2027
 ```
 
-Unlike other core models, the discovery models accept fields they don't declare, so a server can add discovery fields without breaking older clients. `VersionDiscoverySchema`, `OperationVersionsSchema`, `UpcomingDefaultSchema` and `VersionRetirementSchema` keep those fields on the parsed output instead of rejecting them. The protocol requires each key of `deprecated` to be one of `versions`, written exactly as it appears there; the schema checks only that each key is a well-formed protocol version (`ProtocolVersionSchema`, such as `0.3.0`). Likewise, `defaultVersion` and `upcomingDefault.version` should be one of `versions`, but the schemas don't enforce it. Datetime fields accept any RFC 3339 form, including offsets such as `+00:00`, and parse to a `Date`. To check whether the version you request is deprecated, compare only the major and minor: a client requesting `0.3.0` from a server hosting `0.3.1` finds its entry under `0.3.1`. Routes that serve different versions from the API-wide values are listed in `operations`, keyed by method and path, such as `GET /common-grants/forms/{formId}`.
+Unlike other core models, the discovery models accept fields they don't declare, so a server can add discovery fields without breaking older clients. `VersionDiscoverySchema`, `OperationVersionsSchema`, `UpcomingDefaultSchema` and `VersionRetirementSchema` keep those fields on the parsed output instead of rejecting them. The protocol requires each key of `deprecated` to be one of `versions`, written exactly as it appears there; the schema checks only that each key is a well-formed protocol version (`ProtocolVersionSchema`, such as `0.3.0`). Likewise, `defaultVersion` and `upcomingDefault.version` should be one of `versions`, but the schemas don't enforce it. Datetime fields accept any RFC 3339 form, including offsets such as `+00:00`, and parse to a `Date`. To check whether the version you request is deprecated, compare only the major and minor: a client requesting `0.3.0` from a server hosting `0.3.1` finds its entry under `0.3.1`. Routes that serve different versions from the API-wide values are listed in `operations`, keyed by method and path, such as `GET /common-grants/forms/{formId}`. To fetch and parse the document from an API, use [`client.getVersions()`](../client/README.md#protocol-versions).
 
 ## API reference
 
@@ -449,6 +449,7 @@ All Zod schemas are exported from `@common-grants/sdk/schemas`. See the [schemas
 - [**Pagination**](./zod/pagination.ts): `PaginatedBodyParamsSchema`, `PaginatedResultsInfoSchema`
 - [**Sorting**](./zod/sorting.ts): `SortedResultsInfoSchema`
 - [**Discovery**](./zod/discovery.ts): `VersionDiscoverySchema`, `OperationVersionsSchema`, `UpcomingDefaultSchema`, `VersionRetirementSchema`
+- [**Version errors**](./zod/version-errors.ts): `VersionErrorDetailSchema`, `VersionErrorResponseSchema`, the four per-code detail schemas, `VersionErrorScopeEnum`
 - [**Types**](./zod/types.ts): scalar schemas, including `ProtocolVersionSchema`, `UuidSchema` and the date and time schemas
 
 ### Types
@@ -463,6 +464,7 @@ All TypeScript types are inferred from schemas using `z.infer<>` and exported fr
 - Award route types: `AwardsListRequest`, `AwardGetRequest`, `AwdSearchRequest`, `AwardResponse`, `AwardsListResponse`, `AwardsSortedResponse`, `AwardsFilteredResponse`
 - Opportunity request types: `OppFilters`, `OppSearchRequest`
 - Version discovery types: `VersionDiscovery`, `OperationVersions`, `UpcomingDefault`, `VersionRetirement`, `ProtocolVersion`
+- Version error types: `VersionErrorDetail`, `VersionErrorResponse`, `VersionErrorScope`
 
 ### Constants
 

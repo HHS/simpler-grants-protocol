@@ -341,7 +341,7 @@ try {
 }
 ```
 
-The client checks the `CG-Version-Served` response header on every response:
+The client checks the `CG-Version-Served` response header on every response to a request that sent `CG-Version`:
 
 - A patch difference (`0.6.0` requested, `0.6.2` served) is accepted.
 - A different major or minor version throws a `VersionMismatchError`.
@@ -358,9 +358,18 @@ When the API rejects the requested version, the client throws a `VersionError`. 
 
 Every `VersionError` also has `status`, `supported`, `defaultVersion`, and `discovery` when the API publishes one. Treat `version.retired` and `version.unsupported` the same way: retry with a version from `supported`.
 
+To see which versions the API serves before pinning one, call `getVersions()`. It reads `GET /common-grants/versions` and returns the parsed [discovery document](../schemas/README.md#version-discovery), or `null` when the API doesn't publish one (a 404 means it serves a single version it doesn't advertise).
+
+```ts
+const discovery = await client.getVersions();
+if (discovery) {
+  console.log(discovery.versions, discovery.defaultVersion);
+}
+```
+
 ### Low-level HTTP methods
 
-For custom endpoints or advanced use cases, the client exposes low-level `get()`, `post()`, and `fetch()` methods. All three attach authentication headers automatically. They also apply the [protocol version](#protocol-versions) handling, so they can throw `VersionError` or `VersionMismatchError`. Other error responses are returned unchanged.
+For custom endpoints or advanced use cases, the client exposes low-level `get()`, `post()`, and `fetch()` methods. All three attach authentication headers automatically. They also apply the [protocol version](#protocol-versions) handling, so they can throw `VersionError` or `VersionMismatchError` when the request carries `CG-Version`. Other error responses, and any response to a request without `CG-Version`, are returned unchanged.
 
 ```ts
 // GET request with query params
@@ -391,6 +400,7 @@ const response = await client.fetch("/custom/endpoint", {
 | [`client.get(path, options?)`](./client.ts)        | Authenticated GET request. Accepts optional query `params` and `signal`.                           |
 | [`client.post(path, body, options?)`](./client.ts) | Authenticated POST request. JSON-stringifies the body automatically.                               |
 | [`client.fetch(path, init?)`](./client.ts)         | Lowest-level method. Delegates to native `fetch` with auth and version headers and timeout.        |
+| [`client.getVersions(options?)`](./client.ts)      | Reads `GET /common-grants/versions`. Returns the parsed discovery document, or `null` on 404.      |
 | [`client.fetchMany(path, options?)`](./client.ts)  | Auto-paginating fetch. Aggregates items across pages up to `maxItems`. Supports both GET and POST. |
 
 ### Opportunities resource
