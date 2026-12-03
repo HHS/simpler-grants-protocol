@@ -56,10 +56,21 @@ AWARD_EXPORTS: dict[str, list[str]] = {
 SORTING_EXPORTS = ["AwdSortBy", "AwdSorting"]
 # The opportunity detail model that carries award references (#1249).
 DETAIL_EXPORTS = ["OpportunityDetails"]
+# The version discovery models and their scalar (#1426), by owning barrel.
+DISCOVERY_EXPORTS: dict[str, list[str]] = {
+    "models": [
+        "OperationVersions",
+        "UpcomingDefault",
+        "VersionDiscovery",
+        "VersionRetirement",
+    ],
+    "types": ["ProtocolVersion"],
+}
 ADDED = sorted(
     [name for names in AWARD_EXPORTS.values() for name in names]
     + SORTING_EXPORTS
     + DETAIL_EXPORTS
+    + [name for names in DISCOVERY_EXPORTS.values() for name in names]
 )
 
 # ``schemas.pydantic.__all__`` before the award models (parent 4b5c1baf). Kept
@@ -91,7 +102,7 @@ BASELINE_ALL = [
 ]  # fmt: skip
 
 
-def test_public_surface_only_gains_the_award_and_detail_names():
+def test_public_surface_only_gains_the_listed_names():
     assert sorted(set(pydantic_schemas.__all__) - set(BASELINE_ALL)) == ADDED
     assert set(BASELINE_ALL) <= set(pydantic_schemas.__all__)
 
@@ -100,7 +111,8 @@ def test_public_surface_only_gains_the_award_and_detail_names():
     ("barrel", "name"),
     [(barrel, name) for barrel, names in AWARD_EXPORTS.items() for name in names]
     + [("sorting", name) for name in SORTING_EXPORTS]
-    + [("models", name) for name in DETAIL_EXPORTS],
+    + [("models", name) for name in DETAIL_EXPORTS]
+    + [(barrel, name) for barrel, names in DISCOVERY_EXPORTS.items() for name in names],
 )
 def test_award_names_resolve_to_one_object_on_every_public_path(barrel, name):
     module = importlib.import_module(f"common_grants_sdk.schemas.pydantic.{barrel}")

@@ -11,6 +11,12 @@ from .award import (
     AwdStatusOptions,
     AwdTimeline,
 )
+from .discovery import (
+    OperationVersions,
+    UpcomingDefault,
+    VersionDiscovery,
+    VersionRetirement,
+)
 from .opp_applicant_type import ApplicantType, ApplicantTypeOptions
 from .opp_base import OpportunityBase
 from .opp_details import OpportunityDetails
@@ -32,6 +38,7 @@ __all__ = [
     "AwdStatus",
     "AwdStatusOptions",
     "AwdTimeline",
+    "OperationVersions",
     "OpportunityBase",
     "OpportunityDetails",
     "OppFunding",
@@ -41,4 +48,7 @@ __all__ = [
     "OppTimeline",
     "OrgRef",
     "OrgRefCollection",
+    "UpcomingDefault",
+    "VersionDiscovery",
+    "VersionRetirement",
 ]
