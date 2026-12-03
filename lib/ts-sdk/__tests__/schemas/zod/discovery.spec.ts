@@ -33,6 +33,18 @@ describe("UpcomingDefault Schema", () => {
     expect(() => UpcomingDefaultSchema.parse({ version: "0.5.0", date: "not-a-date" })).toThrow();
   });
 
+  it("should accept every RFC 3339 form and keep the instant", () => {
+    const instant = new Date("2027-03-01T00:00:00Z");
+    for (const date of [
+      "2027-03-01T00:00:00+00:00",
+      "2027-03-01T05:00:00+05:00",
+      "2027-03-01t00:00:00z",
+      "2027-03-01 00:00:00Z",
+    ]) {
+      expect(UpcomingDefaultSchema.parse({ version: "0.5.0", date }).date).toEqual(instant);
+    }
+  });
+
   it("should match UpcomingDefault.yaml", async () => {
     const cases: BoundaryCase[] = [
       { label: "valid", value: { version: "0.5.0", date: "2027-03-01T00:00:00Z" } },
@@ -47,6 +59,26 @@ describe("UpcomingDefault Schema", () => {
         value: { version: "0.05.0", date: "2027-03-01T00:00:00Z" },
       },
       { label: "bad datetime is rejected", value: { version: "0.5.0", date: "2027-03-01" } },
+      {
+        label: "zero offset is accepted",
+        value: { version: "0.5.0", date: "2027-03-01T00:00:00+00:00" },
+      },
+      {
+        label: "non-zero offset is accepted",
+        value: { version: "0.5.0", date: "2027-03-01T00:00:00.123-04:30" },
+      },
+      {
+        label: "lowercase designators are accepted",
+        value: { version: "0.5.0", date: "2027-03-01t00:00:00z" },
+      },
+      {
+        label: "space separator is accepted",
+        value: { version: "0.5.0", date: "2027-03-01 00:00:00Z" },
+      },
+      {
+        label: "datetime without an offset is rejected",
+        value: { version: "0.5.0", date: "2027-03-01T00:00:00" },
+      },
     ];
     await expectZodMatchesJsonSchema(UpcomingDefaultSchema, jsonSchemaId, cases, 0, true);
   });
@@ -85,6 +117,10 @@ describe("VersionRetirement Schema", () => {
       {
         label: "bad sunset is rejected",
         value: { deprecation: "2026-12-01T00:00:00Z", sunset: "soon" },
+      },
+      {
+        label: "offset datetimes are accepted",
+        value: { deprecation: "2026-12-01T00:00:00+00:00", sunset: "2027-06-01T02:00:00+02:00" },
       },
     ];
     await expectZodMatchesJsonSchema(VersionRetirementSchema, jsonSchemaId, cases, 0, true);
@@ -127,6 +163,14 @@ describe("OperationVersions Schema", () => {
       {
         label: "malformed defaultVersion is rejected",
         value: { versions: ["0.4.0"], defaultVersion: "0.4" },
+      },
+      {
+        label: "non-version deprecated key is rejected",
+        value: {
+          versions: ["0.4.0"],
+          defaultVersion: "0.4.0",
+          deprecated: { "v0.3.0": { deprecation: "2026-12-01T00:00:00Z" } },
+        },
       },
     ];
     await expectZodMatchesJsonSchema(OperationVersionsSchema, jsonSchemaId, cases, 0, true);
@@ -269,6 +313,20 @@ describe("VersionDiscovery Schema", () => {
       {
         label: "operation with empty versions is rejected",
         value: { ...base, operations: { "GET /x": { versions: [], defaultVersion: "0.4.0" } } },
+      },
+      {
+        label: "non-version deprecated key in an operation is rejected",
+        value: {
+          ...base,
+          operations: { "GET /x": { ...base, deprecated: { "0.3": retirement } } },
+        },
+      },
+      {
+        label: "version deprecated key in an operation is accepted",
+        value: {
+          ...base,
+          operations: { "GET /x": { ...base, deprecated: { "0.3.0": retirement } } },
+        },
       },
     ];
     await expectZodMatchesJsonSchema(VersionDiscoverySchema, jsonSchemaId, cases, 0, true);

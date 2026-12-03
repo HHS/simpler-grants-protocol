@@ -10,7 +10,19 @@
  */
 
 import { z } from "zod";
-import { ProtocolVersionSchema, UTCDateTimeSchema } from "./types.js";
+import { OffsetDateTimeSchema, ProtocolVersionSchema } from "./types.js";
+
+/**
+ * A discovery datetime (accepts an RFC 3339 string or a `Date`; outputs a `Date`).
+ *
+ * Discovery is the first call a client makes, so it accepts every form the
+ * protocol's `format: date-time` does: any offset, lowercase `t`/`z`, and a
+ * space separator. Zod's ISO validator only takes the uppercase `T` form.
+ */
+const DiscoveryDateTimeSchema = z.preprocess(
+  val => (typeof val === "string" ? val.toUpperCase().replace(" ", "T") : val),
+  OffsetDateTimeSchema
+);
 
 // ############################################################################
 // UpcomingDefault schema
@@ -23,7 +35,7 @@ export const UpcomingDefaultSchema = z
     version: ProtocolVersionSchema,
 
     /** When the new default takes effect */
-    date: UTCDateTimeSchema,
+    date: DiscoveryDateTimeSchema,
   })
   .loose();
 
@@ -35,10 +47,10 @@ export const UpcomingDefaultSchema = z
 export const VersionRetirementSchema = z
   .object({
     /** When the version was or will be deprecated */
-    deprecation: UTCDateTimeSchema,
+    deprecation: DiscoveryDateTimeSchema,
 
     /** When the server will stop serving the version, if scheduled */
-    sunset: UTCDateTimeSchema.optional(),
+    sunset: DiscoveryDateTimeSchema.optional(),
   })
   .loose();
 
