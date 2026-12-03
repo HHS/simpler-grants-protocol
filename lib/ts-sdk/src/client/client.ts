@@ -7,10 +7,15 @@ import { Auth, buildAuthHeaders, type AuthMethod } from "./auth.js";
 import { Opportunities } from "./resources/opportunities.js";
 import { Awards } from "./resources/awards.js";
 import { EXTENSIBLE_SCHEMA_MAP } from "../extensions/types.js";
-import { AwardBaseSchema, VersionErrorResponseSchema } from "../schemas/index.js";
+import {
+  AwardBaseSchema,
+  OkSchema,
+  VersionDiscoverySchema,
+  VersionErrorResponseSchema,
+} from "../schemas/index.js";
 import { parseBatch, type OnParseError, type ParseFailure } from "./results.js";
 import { VersionError, VersionMismatchError } from "./errors.js";
-import type { Paginated } from "../types.js";
+import type { Paginated, VersionDiscovery } from "../types.js";
 import type { z } from "zod";
 
 const VERSION_HEADER = "CG-Version";
@@ -22,6 +27,8 @@ function isVersionedPath(path: string): boolean {
   const pathname = `/${path.split("?")[0].replace(/^\/+|\/+$/g, "")}`;
   return pathname.startsWith(PROTOCOL_PREFIX) && pathname !== DISCOVERY_PATH;
 }
+
+const VersionDiscoveryResponseSchema = OkSchema(VersionDiscoverySchema);
 
 function majorMinor(version: string): string {
   return version.split(".").slice(0, 2).join(".");
@@ -122,8 +129,9 @@ export class Client {
    * This is the lowest-level method - use `get()` or `post()` for convenience.
    *
    * Sends `CG-Version` on protocol routes when a version is configured. A
-   * `CG-Version` in `init.headers` replaces it, in any letter case. Error
-   * responses other than version errors are returned unchanged.
+   * `CG-Version` in `init.headers` replaces it, in any letter case. Version
+   * checks run only when the request carries `CG-Version`; every other error
+   * response is returned unchanged.
    *
    * @param path - API path (will be appended to baseUrl)
    * @param init - Fetch init options
@@ -154,8 +162,12 @@ export class Client {
       signal: init?.signal ?? AbortSignal.timeout(this.config.timeout),
     });
 
-    await this.throwIfVersionError(response);
-    this.checkServedVersion(response, headers.get(VERSION_HEADER));
+    const sentVersion = headers.get(VERSION_HEADER);
+    // Only a request that named a version can be rejected for it
+    if (sentVersion !== null) {
+      await this.throwIfVersionError(response);
+      this.checkServedVersion(response, sentVersion);
+    }
     return response;
   }
 
@@ -183,10 +195,10 @@ export class Client {
   }
 
   /** Throws when the served version's major or minor differs from the one sent. */
-  private checkServedVersion(response: Response, requested: string | null): void {
+  private checkServedVersion(response: Response, requested: string): void {
     const served = response.headers.get(VERSION_SERVED_HEADER);
     // No header means an API older than v0.6.0 or an unconfirmed response, not a mismatch
-    if (!requested || !served) return;
+    if (!served) return;
     if (majorMinor(served) !== majorMinor(requested)) {
       throw new VersionMismatchError(requested, served);
     }
@@ -293,6 +305,34 @@ export class Client {
       body: JSON.stringify(body),
       signal: options?.signal,
     });
+  }
+
+  // =============================================================================
+  // Client.getVersions - version discovery
+  // =============================================================================
+
+  /**
+   * Fetches the protocol versions the API serves from `GET /common-grants/versions`.
+   * The discovery route ignores `CG-Version`, so none is sent.
+   *
+   * @param options - Request options
+   * @returns The parsed discovery document, or `null` if the API doesn't publish
+   *   one (a 404 means it serves a single version it doesn't advertise)
+   * @throws {Error} If the request fails or the response doesn't match the schema
+   *
+   * @example
+   * ```ts
+   * const discovery = await client.getVersions();
+   * console.log(discovery?.versions, discovery?.defaultVersion);
+   * ```
+   */
+  async getVersions(options?: { signal?: AbortSignal }): Promise<VersionDiscovery | null> {
+    const response = await this.get(DISCOVERY_PATH, options);
+    if (response.status === 404) return null;
+    if (!response.ok) {
+      throw new Error(`Failed to get versions: ${response.status} ${response.statusText}`);
+    }
+    return VersionDiscoveryResponseSchema.parse(await response.json()).data;
   }
 
   // =============================================================================

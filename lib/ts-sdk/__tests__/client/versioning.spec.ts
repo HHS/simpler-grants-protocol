@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
+import { ZodError } from "zod";
 import { http, HttpResponse, setupServer } from "../utils/mock-fetch.js";
 import { Client, VersionError, VersionMismatchError } from "../../src/client/index.js";
 
@@ -405,7 +406,7 @@ describe("Client version negotiation", () => {
       expect(error.code).toBe("version.unsupported");
     });
 
-    it("rejects even when no version is configured", async () => {
+    it("rejects when only a caller-supplied CG-Version was sent", async () => {
       server.use(
         http.get("/common-grants/opportunities", () =>
           HttpResponse.json(envelope(400, { code: "version.malformed", requested: "v1" }), {
@@ -419,6 +420,185 @@ describe("Client version negotiation", () => {
       await expect(
         client.fetch("/common-grants/opportunities", { headers: { "CG-Version": "v1" } })
       ).rejects.toThrow(VersionError);
+    });
+
+    it("rejects when a caller sends an empty CG-Version", async () => {
+      server.use(
+        http.get("/common-grants/opportunities", () =>
+          HttpResponse.json(envelope(400, { code: "version.malformed", requested: "" }), {
+            status: 400,
+          })
+        )
+      );
+
+      const client = new Client({ baseUrl: BASE_URL });
+
+      await expect(
+        client.fetch("/common-grants/opportunities", { headers: { "CG-Version": "" } })
+      ).rejects.toThrow(VersionError);
+    });
+
+    it("returns a version-error body unchanged when no CG-Version was sent", async () => {
+      server.use(
+        http.get("/common-grants/opportunities", () =>
+          HttpResponse.json(envelope(400, { code: "version.conflict" }), { status: 400 })
+        )
+      );
+
+      const client = new Client({ baseUrl: BASE_URL });
+      const response = await client.get("/common-grants/opportunities");
+
+      expect(response.status).toBe(400);
+    });
+  });
+
+  describe("getVersions", () => {
+    const success = (data: unknown) => ({ status: 200, message: "Success", data });
+
+    it("parses a full discovery payload and keeps unknown fields", async () => {
+      server.use(
+        http.get("/common-grants/versions", () =>
+          HttpResponse.json(
+            success({
+              versions: ["0.5.0", "0.6.0"],
+              defaultVersion: "0.6.0",
+              upcomingDefault: { version: "0.6.0", date: "2027-03-01T00:00:00Z" },
+              deprecated: { "0.5.0": { deprecation: "2026-01-01T00:00:00Z" } },
+              operations: {
+                "GET /common-grants/forms/{formId}": {
+                  versions: ["0.6.0"],
+                  defaultVersion: "0.6.0",
+                },
+              },
+              extraField: "kept",
+            })
+          )
+        )
+      );
+
+      const client = new Client({ baseUrl: BASE_URL });
+      const result = await client.getVersions();
+
+      expect(result?.versions).toEqual(["0.5.0", "0.6.0"]);
+      expect(result?.defaultVersion).toBe("0.6.0");
+      expect(result?.upcomingDefault?.version).toBe("0.6.0");
+      expect(result?.upcomingDefault?.date).toBeInstanceOf(Date);
+      expect(result?.upcomingDefault?.date.toISOString()).toBe("2027-03-01T00:00:00.000Z");
+      expect(result?.deprecated?.["0.5.0"].deprecation).toBeInstanceOf(Date);
+      expect(result?.deprecated?.["0.5.0"].sunset).toBeUndefined();
+      expect(result?.operations?.["GET /common-grants/forms/{formId}"]).toEqual({
+        versions: ["0.6.0"],
+        defaultVersion: "0.6.0",
+      });
+      expect((result as Record<string, unknown>).extraField).toBe("kept");
+    });
+
+    it("parses a minimal discovery payload", async () => {
+      server.use(
+        http.get("/common-grants/versions", () =>
+          HttpResponse.json(success({ versions: ["0.6.0"], defaultVersion: "0.6.0" }))
+        )
+      );
+
+      const client = new Client({ baseUrl: BASE_URL });
+      const result = await client.getVersions();
+
+      expect(result?.versions).toEqual(["0.6.0"]);
+      expect(result?.defaultVersion).toBe("0.6.0");
+    });
+
+    it("accepts a version newer than the SDK knows", async () => {
+      server.use(
+        http.get("/common-grants/versions", () =>
+          HttpResponse.json(success({ versions: ["0.6.0", "9.1.0"], defaultVersion: "9.1.0" }))
+        )
+      );
+
+      const client = new Client({ baseUrl: BASE_URL });
+      const result = await client.getVersions();
+
+      expect(result?.versions).toContain("9.1.0");
+      expect(result?.defaultVersion).toBe("9.1.0");
+    });
+
+    it("does not send CG-Version even when the client has a version", async () => {
+      let received: string | null = "unset";
+      server.use(
+        http.get("/common-grants/versions", ({ request }) => {
+          received = request.headers.get("CG-Version");
+          return HttpResponse.json(success({ versions: ["0.6.0"], defaultVersion: "0.6.0" }));
+        })
+      );
+
+      const client = new Client({ baseUrl: BASE_URL, version: "0.6.0" });
+      await client.getVersions();
+
+      expect(received).toBeNull();
+    });
+
+    it("resolves to null on 404", async () => {
+      server.use(
+        http.get("/common-grants/versions", () =>
+          HttpResponse.json({ status: 404, message: "Not found" }, { status: 404 })
+        )
+      );
+
+      const client = new Client({ baseUrl: BASE_URL });
+
+      await expect(client.getVersions()).resolves.toBeNull();
+    });
+
+    it("rejects on a 500 response", async () => {
+      server.use(
+        http.get("/common-grants/versions", () =>
+          HttpResponse.json({ status: 500, message: "Boom" }, { status: 500 })
+        )
+      );
+
+      const client = new Client({ baseUrl: BASE_URL });
+
+      await expect(client.getVersions()).rejects.toThrow("Failed to get versions: 500");
+    });
+
+    it("rejects with a plain Error, not a VersionError, on a version-error body", async () => {
+      server.use(
+        http.get("/common-grants/versions", () =>
+          HttpResponse.json(
+            {
+              status: 400,
+              message: "Version error",
+              errors: [
+                {
+                  field: "CG-Version",
+                  code: "version.conflict",
+                  message: "Conflicting versions",
+                  supported: ["0.6.0"],
+                  defaultVersion: "0.6.0",
+                },
+              ],
+            },
+            { status: 400 }
+          )
+        )
+      );
+
+      const client = new Client({ baseUrl: BASE_URL, version: "0.6.0" });
+      const error = await client.getVersions().catch(e => e);
+
+      expect(error).not.toBeInstanceOf(VersionError);
+      expect(error.message).toContain("Failed to get versions: 400");
+    });
+
+    it("rejects when the payload fails validation", async () => {
+      server.use(
+        http.get("/common-grants/versions", () =>
+          HttpResponse.json(success({ versions: [], defaultVersion: "0.6.0" }))
+        )
+      );
+
+      const client = new Client({ baseUrl: BASE_URL });
+
+      await expect(client.getVersions()).rejects.toThrow(ZodError);
     });
   });
 });
