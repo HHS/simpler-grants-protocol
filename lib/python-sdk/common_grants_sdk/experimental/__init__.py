@@ -7,9 +7,9 @@ default. Silence it deliberately once you accept the risk::
 
     import warnings
 
-    from common_grants_sdk.experimental import ExperimentalWarning
+    warnings.filterwarnings("ignore", message="common_grants_sdk.experimental")
 
-    warnings.filterwarnings("ignore", category=ExperimentalWarning)
+    from common_grants_sdk.experimental.schemas import v0_5  # no warning
 
 Stable SDK modules never import from this package.
 """
