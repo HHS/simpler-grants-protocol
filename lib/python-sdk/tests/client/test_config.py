@@ -100,3 +100,52 @@ class TestConfig:
         """Test that https:// URLs are valid."""
         config = Config(base_url="https://api.example.com", api_key="test-key")
         assert config.base_url == "https://api.example.com"
+
+
+class TestConfigVersion:
+    """Tests for the Config version setting."""
+
+    def test_version_from_argument(self, monkeypatch):
+        """Test that version can be set from the constructor argument."""
+        monkeypatch.delenv("CG_API_VERSION", raising=False)
+        config = Config(
+            base_url="https://api.example.com", api_key="test-key", version="0.6.0"
+        )
+        assert config.version == "0.6.0"
+
+    def test_version_from_environment_variable(self, monkeypatch):
+        """Test loading version from the CG_API_VERSION environment variable."""
+        monkeypatch.setenv("CG_API_VERSION", "0.5.0")
+        config = Config(base_url="https://api.example.com", api_key="test-key")
+        assert config.version == "0.5.0"
+
+    def test_version_argument_overrides_env_var(self, monkeypatch):
+        """Test that the version argument beats CG_API_VERSION."""
+        monkeypatch.setenv("CG_API_VERSION", "0.5.0")
+        config = Config(
+            base_url="https://api.example.com", api_key="test-key", version="0.6.0"
+        )
+        assert config.version == "0.6.0"
+
+    def test_version_defaults_to_none(self, monkeypatch):
+        """Test that version is None when neither argument nor env var is set."""
+        monkeypatch.delenv("CG_API_VERSION", raising=False)
+        config = Config(base_url="https://api.example.com", api_key="test-key")
+        assert config.version is None
+
+    @pytest.mark.parametrize("bad_version", ["v0.6.0", "0.6", "01.2.3", "latest"])
+    def test_invalid_version_argument_raises(self, monkeypatch, bad_version):
+        """Test that an invalid version argument raises ValueError."""
+        monkeypatch.delenv("CG_API_VERSION", raising=False)
+        with pytest.raises(ValueError, match=bad_version):
+            Config(
+                base_url="https://api.example.com",
+                api_key="test-key",
+                version=bad_version,
+            )
+
+    def test_invalid_version_env_var_raises(self, monkeypatch):
+        """Test that an invalid CG_API_VERSION raises ValueError."""
+        monkeypatch.setenv("CG_API_VERSION", "v0.5.0")
+        with pytest.raises(ValueError, match="v0.5.0"):
+            Config(base_url="https://api.example.com", api_key="test-key")
