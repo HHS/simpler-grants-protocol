@@ -52,6 +52,10 @@ import {
   VersionRetirementSchema,
   OperationVersionsSchema,
   VersionDiscoverySchema,
+  // Version errors
+  VersionErrorScopeEnum,
+  VersionErrorDetailSchema,
+  VersionErrorResponseSchema,
   // Identifiers
   IdentifierSchema,
   SystemIdSchema,
@@ -140,6 +144,14 @@ export type UpcomingDefault = z.infer<typeof UpcomingDefaultSchema>;
 export type VersionRetirement = z.infer<typeof VersionRetirementSchema>;
 export type OperationVersions = z.infer<typeof OperationVersionsSchema>;
 export type VersionDiscovery = z.infer<typeof VersionDiscoverySchema>;
+
+// ############################################################################
+// Version error types
+// ############################################################################
+
+export type VersionErrorScope = z.infer<typeof VersionErrorScopeEnum>;
+export type VersionErrorDetail = z.infer<typeof VersionErrorDetailSchema>;
+export type VersionErrorResponse = z.infer<typeof VersionErrorResponseSchema>;
 
 // ############################################################################
 // Identifier types

@@ -10,6 +10,7 @@ export * from "./references.js";
 export * from "./responses.js";
 export * from "./sorting.js";
 export * from "./types.js";
+export * from "./version-errors.js";
 
 // Identifier schemas are re-exported by name so the internal
 // `createIdentifierSchema` factory stays out of the public barrel.

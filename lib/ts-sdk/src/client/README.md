@@ -11,6 +11,7 @@ The `@common-grants/sdk/client` module provides an HTTP client for interacting w
   - [Opportunity methods](#opportunity-methods)
   - [Award methods](#award-methods)
   - [Pagination](#pagination)
+  - [Protocol versions](#protocol-versions)
   - [Low-level HTTP methods](#low-level-http-methods)
 - [API reference](#api-reference)
   - [Client class](#client-class)
@@ -69,6 +70,7 @@ const client = new Client({
   timeout: 30000, // Optional: request timeout in ms (default: 30000)
   pageSize: 100, // Optional: default page size (default: 100)
   maxItems: 1000, // Optional: max items for auto-pagination (default: 1000)
+  version: "0.6.0", // Optional: protocol version to request (default: the API's default)
 });
 ```
 
@@ -82,6 +84,7 @@ Every config value except `auth` can be set via an environment variable. Explici
 | `timeout`  | `CG_API_TIMEOUT`          | 30000      |
 | `pageSize` | `CG_API_PAGE_SIZE`        | 100        |
 | `maxItems` | `CG_API_LIST_ITEMS_LIMIT` | 1000       |
+| `version`  | `CG_API_VERSION`          | _unset_    |
 
 ### Opportunity methods
 
@@ -316,9 +319,48 @@ const results = await client.opportunities.search({
 });
 ```
 
+### Protocol versions
+
+Set `version` to pin the protocol version the API serves. The client then sends a `CG-Version` header on every route under `/common-grants/`, except the `/common-grants/versions` discovery route. Custom routes never get the header. Without `version`, no header is sent and the API serves its default version, which can change over time.
+
+```ts
+import { Client, VersionError, VersionMismatchError } from "@common-grants/sdk/client";
+
+const client = new Client({ baseUrl: "https://api.example.org", version: "0.6.0" });
+
+try {
+  const list = await client.opportunities.list({ page: 1 });
+} catch (err) {
+  if (err instanceof VersionError) {
+    // The API rejected the version. Branch on err.code and retry with one of err.supported.
+    console.log(err.code, err.supported, err.defaultVersion);
+  } else if (err instanceof VersionMismatchError) {
+    // The API answered with a different major or minor version.
+    console.log(err.requested, err.served);
+  }
+}
+```
+
+The client checks the `CG-Version-Served` response header on every response:
+
+- A patch difference (`0.6.0` requested, `0.6.2` served) is accepted.
+- A different major or minor version throws a `VersionMismatchError`.
+- A missing header is accepted, so APIs older than v0.6.0 keep working. Such a response is unconfirmed: don't assume it was served in the version you asked for.
+
+When the API rejects the requested version, the client throws a `VersionError`. Its `code` is one of:
+
+| `code`                | Status | Meaning                                           | Extra fields                   |
+| --------------------- | ------ | ------------------------------------------------- | ------------------------------ |
+| `version.malformed`   | 400    | The version isn't `MAJOR.MINOR.PATCH`             | `requested`                    |
+| `version.conflict`    | 400    | The request carried more than one version         | none                           |
+| `version.unsupported` | 406    | The API, or this route, doesn't serve the version | `requested`, `scope`           |
+| `version.retired`     | 406    | The version has been retired                      | `requested`, `scope`, `sunset` |
+
+Every `VersionError` also has `status`, `supported`, `defaultVersion`, and `discovery` when the API publishes one. Treat `version.retired` and `version.unsupported` the same way: retry with a version from `supported`.
+
 ### Low-level HTTP methods
 
-For custom endpoints or advanced use cases, the client exposes low-level `get()`, `post()`, and `fetch()` methods. All three attach authentication headers automatically.
+For custom endpoints or advanced use cases, the client exposes low-level `get()`, `post()`, and `fetch()` methods. All three attach authentication headers automatically. They also apply the [protocol version](#protocol-versions) handling, so they can throw `VersionError` or `VersionMismatchError`. Other error responses are returned unchanged.
 
 ```ts
 // GET request with query params
@@ -348,7 +390,7 @@ const response = await client.fetch("/custom/endpoint", {
 | [`new Client(config)`](./client.ts)                | Creates a new client instance. Resolves config from constructor options and environment variables. |
 | [`client.get(path, options?)`](./client.ts)        | Authenticated GET request. Accepts optional query `params` and `signal`.                           |
 | [`client.post(path, body, options?)`](./client.ts) | Authenticated POST request. JSON-stringifies the body automatically.                               |
-| [`client.fetch(path, init?)`](./client.ts)         | Lowest-level method. Delegates to native `fetch` with auth headers and timeout.                    |
+| [`client.fetch(path, init?)`](./client.ts)         | Lowest-level method. Delegates to native `fetch` with auth and version headers and timeout.        |
 | [`client.fetchMany(path, options?)`](./client.ts)  | Auto-paginating fetch. Aggregates items across pages up to `maxItems`. Supports both GET and POST. |
 
 ### Opportunities resource
