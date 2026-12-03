@@ -65,7 +65,7 @@ def _is_versioned_path(path: str) -> bool:
 
 
 def _major_minor(version: str) -> str:
-    return ".".join(version.split(".")[:2])
+    return ".".join(version.strip().split(".")[:2])
 
 
 def _raise_for_version_error(response: httpx.Response) -> None:
