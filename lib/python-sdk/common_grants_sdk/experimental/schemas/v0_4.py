@@ -138,9 +138,10 @@ class OpportunityDetails(OpportunityBase[CF], Generic[CF]):
     ignores like other unknown properties. There is no ``awards`` field.
     """
 
-    # A valid base record is a valid detail record. Read another opportunity model
-    # through the wire recipe: reading its attributes (or its __dict__, which is
-    # what a before validator sees) would turn unset properties into nulls.
+    # A valid v0_4 base record is a valid v0_4 detail record. Read another v0_4
+    # opportunity model through the wire recipe: reading its attributes (or its
+    # __dict__, which is what a before validator sees) would turn unset properties
+    # into nulls. Models from other versions are not translated (see the README).
     @model_validator(mode="wrap")
     @classmethod
     def _from_opportunity_model(
