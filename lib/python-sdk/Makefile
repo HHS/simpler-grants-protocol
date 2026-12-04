@@ -1,5 +1,5 @@
 RUNTIME_PREFIX := poetry run
-.PHONY: install format lint test build check-format check-lint check-types check-fixtures check-award-fixtures check-award-schema check-opportunity-schema checks
+.PHONY: install format lint test build check-format check-lint check-types check-fixtures check-award-fixtures check-award-schema check-opportunity-schema check-versioned-opportunity-schema checks
 
 install:
 	poetry install
@@ -67,5 +67,14 @@ check-opportunity-schema:
 	@dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; cases="$$dir/opportunity-cases.json"; \
 	$(RUNTIME_PREFIX) python -m tests.schemas.opportunity_v05_fixtures "$$cases" && \
 	node scripts/check-award-fixtures.mjs --schemas $(SCHEMA_DIR) --fixtures "$$cases"
+
+# Validates JSON the experimental versioned opportunity models
+# (common_grants_sdk.experimental.schemas.v0_4 .. v0_6) serialize against each
+# protocol version's published OpenAPI document, with the TS SDK's locked AJV.
+OPENAPI_DIR ?= ../../website/public/openapi
+check-versioned-opportunity-schema:
+	@dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; cases="$$dir/versioned-opportunity-cases.json"; \
+	$(RUNTIME_PREFIX) python -m tests.schemas.versioned_opportunity_fixtures "$$cases" && \
+	node scripts/check-versioned-opportunity-fixtures.mjs --openapi-dir $(OPENAPI_DIR) --fixtures "$$cases"
 
 checks: check-format check-lint check-types check-fixtures check-award-fixtures

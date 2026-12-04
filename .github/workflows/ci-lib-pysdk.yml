@@ -7,9 +7,11 @@ on:
       - ".github/workflows/ci-lib-pysdk.yml"
       # The award and opportunity schema checks validate against the emitted Core
       # contract using the TS SDK's locked AJV tooling; the award check also uses
-      # the TS SDK's TypeSpec route bundle.
+      # the TS SDK's TypeSpec route bundle. The versioned opportunity check reads
+      # each protocol version's published OpenAPI document.
       - "lib/core/**"
       - "website/public/schemas/**"
+      - "website/public/openapi/**"
       - "lib/ts-sdk/lib/**"
       - "lib/ts-sdk/package.json"
       - "lib/ts-sdk/tspconfig.yaml"
@@ -79,6 +81,10 @@ jobs:
       - name: Check opportunity fixtures against emitted schemas
         if: ${{ !cancelled() && steps.schema-tooling.outcome == 'success' }}
         run: make check-opportunity-schema
+
+      - name: Check versioned opportunity fixtures against published OpenAPI
+        if: ${{ !cancelled() && steps.schema-tooling.outcome == 'success' }}
+        run: make check-versioned-opportunity-schema
 
       - name: Build package
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
