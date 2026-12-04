@@ -291,10 +291,9 @@ async function checkServer(browser: Browser, origin: string) {
         (await servers.count()) === 1,
         "Expected one top-level Server selector",
       );
-      const server = page.getByRole("combobox", {
-        name: "Server",
-        exact: true,
-      });
+      const server = servers.and(
+        page.getByRole("combobox", { name: "Server", exact: true }),
+      );
       requireCondition(
         (await server.count()) === 1,
         "Server accessible name is missing or ambiguous",
