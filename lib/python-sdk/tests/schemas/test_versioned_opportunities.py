@@ -440,6 +440,17 @@ class TestOpportunityDetails:
         detail = v0_4.OpportunityDetails.model_validate(wire(newer))
         assert wire(detail) == MINIMAL_OPPORTUNITY
 
+    @pytest.mark.parametrize("module", V05_LINE)
+    def test_v0_4_details_from_a_v0_5_line_instance(self, module: ModuleType):
+        # A newer model instance is read through the wire, so its unset optional
+        # fields stay unset instead of becoming nulls 0.4.0 rejects.
+        newer = module.OpportunityBase.model_validate(
+            {**MINIMAL_OPPORTUNITY, **V05_ADDITIONS}
+        )
+        detail = v0_4.OpportunityDetails.model_validate(newer)
+        assert isinstance(detail, v0_4.OpportunityDetails)
+        assert wire(detail) == MINIMAL_OPPORTUNITY
+
 
 class OpportunityFields(CustomFieldSet):
     priority_score: Optional[CustomField[int]] = None
