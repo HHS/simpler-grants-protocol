@@ -7,7 +7,7 @@
  *
  * Unlike the unversioned `@common-grants/sdk/schemas`, which parse dates and
  * times into `Date` objects, these schemas validate ISO 8601 strings and output
- * them unchanged (ADR 0033 Decision 8), so parsed values stay plain JSON.
+ * them unchanged (ADR 0033, "TypeScript date output"), so parsed values stay plain JSON.
  *
  * @experimental Anything under `@common-grants/sdk/experimental/*` may change in
  * any minor release.

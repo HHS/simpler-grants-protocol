@@ -229,10 +229,9 @@ describe("experimental ISO string scalars", () => {
     expect(Shared.UTCDateTimeSchema.safeParse(new Date()).success).toBe(false);
   });
 
-  // Documented behavior (see the #1475 plan's risks): RFC 3339 also allows a
-  // lowercase `t`/`z` and a space separator, but `z.iso.datetime()` requires the
-  // uppercase ISO 8601 form. Kept visible here in case the team later wants
-  // that tolerance from `typespec-sdkgen-zod`.
+  // RFC 3339 also allows a lowercase `t`/`z` and a space separator, but
+  // `z.iso.datetime()` requires the uppercase ISO 8601 form. Kept visible here
+  // in case the team later wants that tolerance from `typespec-sdkgen-zod`.
   it("UTCDateTimeSchema rejects lowercase and space-separated RFC 3339 forms", () => {
     expect(Shared.UTCDateTimeSchema.safeParse("2025-01-01t17:01:01z").success).toBe(false);
     expect(Shared.UTCDateTimeSchema.safeParse("2025-01-01 17:01:01Z").success).toBe(false);
