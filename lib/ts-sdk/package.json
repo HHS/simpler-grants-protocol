@@ -27,6 +27,18 @@
     "./extensions": {
       "types": "./dist/src/extensions/index.d.ts",
       "default": "./dist/src/extensions/index.js"
+    },
+    "./experimental/schemas/v0.4": {
+      "types": "./dist/src/experimental/schemas/v0_4/index.d.ts",
+      "default": "./dist/src/experimental/schemas/v0_4/index.js"
+    },
+    "./experimental/schemas/v0.5": {
+      "types": "./dist/src/experimental/schemas/v0_5/index.d.ts",
+      "default": "./dist/src/experimental/schemas/v0_5/index.js"
+    },
+    "./experimental/schemas/v0.6": {
+      "types": "./dist/src/experimental/schemas/v0_6/index.d.ts",
+      "default": "./dist/src/experimental/schemas/v0_6/index.js"
     }
   },
   "files": [
