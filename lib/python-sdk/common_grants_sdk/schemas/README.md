@@ -303,6 +303,7 @@ Behavior shared with the unversioned models:
 - `OpportunityBase[MyFields]`, `with_custom_fields()` and `get_custom_field_value()` work the same way in every version.
 - Dates stay native Python types: `date`, an offset-free `time`, and a UTC-aware `datetime`.
 - `competitions` on `OpportunityDetails` is not modeled and is ignored.
+- The modules don't translate between versions. To read a record from one version's model into another's, go through the wire: `v0_4.OpportunityBase.model_validate(opp.model_dump(mode="json", by_alias=True, exclude_unset=True))`. Passing a model instance from another version directly turns its unset optional fields into nulls.
 
 Importing `common_grants_sdk.experimental`, or any module beneath it, emits an `ExperimentalWarning` (a `UserWarning` subclass, so it shows by default). Silence it once you accept the risk:
 

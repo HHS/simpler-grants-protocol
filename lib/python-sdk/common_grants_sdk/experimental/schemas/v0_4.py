@@ -50,7 +50,6 @@ from common_grants_sdk.schemas.pydantic import (
     OppStatus,
     OppStatusOptions,
     OppTimeline,
-    OpportunityBase as _StableOpportunityBase,
     OtherEvent,
     SingleDateEvent,
     SystemMetadata,
@@ -140,17 +139,14 @@ class OpportunityDetails(OpportunityBase[CF], Generic[CF]):
     """
 
     # A valid base record is a valid detail record. Read another opportunity model
-    # (this version's, or the stable / v0_5 one) through the wire recipe: reading
-    # its attributes (or its __dict__, which is what a before validator sees)
-    # would turn unset properties into nulls.
+    # through the wire recipe: reading its attributes (or its __dict__, which is
+    # what a before validator sees) would turn unset properties into nulls.
     @model_validator(mode="wrap")
     @classmethod
     def _from_opportunity_model(
         cls, data: Any, handler: ModelWrapValidatorHandler[Any]
     ) -> Any:
-        if isinstance(
-            data, (OpportunityBase, _StableOpportunityBase)
-        ) and not isinstance(data, cls):
+        if isinstance(data, OpportunityBase) and not isinstance(data, cls):
             data = data.model_dump(mode="json", by_alias=True, exclude_unset=True)
         return handler(data)
 
