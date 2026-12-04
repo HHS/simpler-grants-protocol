@@ -8,6 +8,11 @@
  * details, and `identifiers` on `OppRef`, along with the identifier and
  * reference models they use.
  *
+ * These four fields are optional but not nullable, as in the published
+ * `v0.5.0` spec, so an explicit `null` is rejected. The Python SDK reads
+ * `null` on them as omitted instead; reconciling the two is tracked in
+ * https://github.com/HHS/simpler-grants-protocol/issues/1192.
+ *
  * @experimental Anything under `@common-grants/sdk/experimental/*` may change in
  * any minor release.
  * @packageDocumentation

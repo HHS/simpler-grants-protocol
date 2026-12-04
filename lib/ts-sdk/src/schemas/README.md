@@ -425,6 +425,8 @@ The unversioned `@common-grants/sdk/schemas` track the latest protocol version. 
 
 Each path exports `OpportunityBaseSchema`, `OpportunityDetailsSchema`, `OppRefSchema`, the field and reference schemas they use, and an inferred type for each. Version boundaries follow the protocol: `v0.4` has no opportunity `identifiers`, `funders`, or `awards`, and its `OppRef` rejects `identifiers`; `v0.5` adds them; `v0.6` made no opportunity model changes and re-exports `v0.5`.
 
+The `v0.5` additions (`identifiers`, `funders`, `awards`, and `OppRef.identifiers`) are optional but not nullable, matching the published spec, so an explicit `null` fails validation. The Python SDK's versioned models read `null` on these fields as omitted; aligning the two SDKs is tracked in [#1192](https://github.com/HHS/simpler-grants-protocol/issues/1192).
+
 Unlike the unversioned schemas, the versioned schemas keep dates and times as validated ISO 8601 strings instead of `Date` objects, so parsed values stay plain JSON:
 
 - dates (`YYYY-MM-DD`) use `z.iso.date()`
