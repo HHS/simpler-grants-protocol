@@ -7,11 +7,13 @@ properties:
     const: 400
     examples:
       - 400
+    description: HTTP status code, always `400` for this error
   errors:
     type: array
     items:
       $ref: VersionConflictDetail.yaml
     minItems: 1
+    description: Details of the conflicting `CG-Version` values, with the versions this route serves
 required:
   - status
   - errors

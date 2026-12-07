@@ -83,6 +83,10 @@ interface Awards {
    * @template T Type of the response model.
    * Must be an extension of Models.AwardBase. Default is Models.AwardBase.
    */
+  @returnTypeChangedFrom(
+    Versions.v0_6,
+    Responses.WithVersionErrors<Responses.FilteredT<T, Models.AwdFilters>>
+  )
   @summary("Search awards")
   @doc("Search for awards based on the provided search term and filters.")
   @post

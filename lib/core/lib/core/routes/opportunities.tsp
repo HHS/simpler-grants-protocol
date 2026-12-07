@@ -88,6 +88,10 @@ interface Opportunities {
    * @template T Type of the response model.
    * Must be an extension of Schemas.OpportunityBase. Default is Schemas.OpportunityBase.
    */
+  @returnTypeChangedFrom(
+    Versions.v0_6,
+    Responses.WithVersionErrors<Responses.FilteredT<T, Models.OppFilters>>
+  )
   @summary("Search opportunities")
   @doc("Search for opportunities based on the provided search term and filters.")
   @post

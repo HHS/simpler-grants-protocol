@@ -105,9 +105,34 @@ describe("DefaultCheckService - Bundled Base Specs", () => {
     // Act & Assert - Should resolve without a "Base spec file not found" error
     await service.checkSpec(implPath, { protocolVersion: "0.6.0" });
 
-    // Verify success
+    // Verify success, with every allOf merged (a failed merge warns and drops inherited fields)
     expect(mockConsoleLog).toHaveBeenCalledWith("Spec is valid and compliant with base spec");
+    expect(mockConsoleWarn).not.toHaveBeenCalled();
   });
+
+  it.each(["VersionMalformedError", "VersionUnsupportedError"])(
+    "should report a %s that drops the message it inherits from Error",
+    async errorModel => {
+      // Arrange - Inherit from a copy of Error without message, keeping everything else
+      const impl = loadBundledSpec("0.6.0");
+      const schemas = impl.components!.schemas!;
+      const error = structuredClone(
+        schemas["CommonGrants.Responses.Error"]
+      ) as OpenAPIV3.SchemaObject;
+      delete error.properties!.message;
+      error.required = error.required!.filter(field => field !== "message");
+      (schemas[`CommonGrants.Responses.${errorModel}`] as OpenAPIV3.SchemaObject).allOf = [error];
+
+      // Act
+      const result = service.checkSpec(writeTempSpec(impl), { protocolVersion: "0.6.0" });
+
+      // Assert - The base merges Error into the version error, so message is required,
+      // and the narrowed integer status still matches
+      await expect(result).rejects.toThrow("Missing required property 'message'");
+      await expect(result).rejects.not.toThrow("Mismatched types");
+      expect(mockConsoleWarn).not.toHaveBeenCalled();
+    }
+  );
 
   it.each(["0.1.0", "0.2.0", "0.3.0", "0.4.0", "0.5.0"])(
     "should leave the output unchanged when checking the bundled %s spec against itself",

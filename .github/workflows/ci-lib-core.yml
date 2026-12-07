@@ -5,6 +5,9 @@ on:
   pull_request:
     paths:
       - lib/core/**
+      # The quickstart check validates version-pinned specs with the CLI
+      - lib/cli/src/**
+      - lib/cli/lib/openapi/**
       - website/src/content/docs/getting-started.mdx
       - website/src/lib/quickstart/**
       - website/src/scripts/check-quickstarts.ts

@@ -9,7 +9,9 @@ import {
   CANONICAL_AWARD_ID,
   getAwardById,
   allAwards,
+  shapeAwardForVersion,
 } from "@/lib/mock/data/awards";
+import { HEALTH_OUTREACH_AWARD_REF } from "@/lib/mock/data/award-refs";
 import { listAwards, getAward, searchAwards } from "@/lib/mock/handlers/awards";
 import { CANONICAL_RECORD_ID, RESERVED_MISSING_ID } from "@/lib/mock/data/ids";
 import { OPPORTUNITY_FIXTURES } from "@/lib/mock/data/fixtures";
@@ -231,6 +233,45 @@ describe("GET /common-grants/awards/{awdId} (detail)", () => {
 
     expect(body.data.opportunity).toBeDefined();
     expect(Object.hasOwn(body.data.opportunity!, "identifiers")).toBe(false);
+  });
+});
+
+describe("shapeAwardForVersion: top-level customFields", () => {
+  function healthOutreachAward() {
+    const award = getAwardById(HEALTH_OUTREACH_AWARD_REF.id);
+    expect(award?.customFields?.complianceHold).toBeDefined();
+    return award!;
+  }
+
+  it.each(["0.4.0", "0.5.0"] as const)(
+    "omits `customFields` at %s",
+    (version) => {
+      const shaped = shapeAwardForVersion(healthOutreachAward(), version);
+
+      expect(Object.hasOwn(shaped, "customFields")).toBe(false);
+    },
+  );
+
+  it("keeps `customFields.complianceHold` at 0.6.0", () => {
+    const award = healthOutreachAward();
+    const shaped = shapeAwardForVersion(award, "0.6.0");
+
+    expect(shaped.customFields?.complianceHold).toEqual(
+      award.customFields?.complianceHold,
+    );
+  });
+
+  it("leaves the frozen AWARD_FIXTURES untouched", () => {
+    const before = structuredClone(AWARD_FIXTURES);
+
+    for (const version of ["0.4.0", "0.5.0", "0.6.0"] as const) {
+      for (const award of AWARD_FIXTURES) {
+        shapeAwardForVersion(award, version);
+      }
+    }
+
+    expect(AWARD_FIXTURES).toEqual(before);
+    expect(healthOutreachAward().customFields?.complianceHold).toBeDefined();
   });
 });
 

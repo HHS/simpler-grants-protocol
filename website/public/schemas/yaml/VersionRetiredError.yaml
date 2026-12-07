@@ -7,11 +7,13 @@ properties:
     const: 406
     examples:
       - 406
+    description: HTTP status code, always `406` for this error
   errors:
     type: array
     items:
       $ref: VersionRetiredDetail.yaml
     minItems: 1
+    description: Details of the retired version, with the versions this route serves
 required:
   - status
   - errors

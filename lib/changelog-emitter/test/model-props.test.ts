@@ -12,6 +12,7 @@ import { Log } from "../src/index.js";
 import {
   MODEL_TYPE,
   MODEL_PROPERTY_TYPE,
+  ENUM_TYPE,
   USER_MODEL,
   ID_PROPERTY,
   NAME_PROPERTY,
@@ -215,7 +216,7 @@ describe("Props - Log @madeOptional()", () => {
 // #########################################################
 
 describe("Props - Log @typeChangedFrom()", () => {
-  it.skip("should log when a property type is changed", async () => {
+  it("should log when a property type is changed", async () => {
     const code = `
       @versioned(Versions)
       namespace Service {
@@ -242,7 +243,7 @@ describe("Props - Log @typeChangedFrom()", () => {
     });
   });
 
-  it.skip("should log multiple type changes to the same property", async () => {
+  it("should log multiple type changes to the same property", async () => {
     const code = `
       @versioned(Versions)
       namespace Service {
@@ -269,6 +270,107 @@ describe("Props - Log @typeChangedFrom()", () => {
         ],
         [V3_VERSION]: [
           Log.typeChangedFrom(NAME_PROPERTY, NUMBER_TYPE, BOOLEAN_TYPE),
+        ],
+      },
+    });
+  });
+
+  it("should log scalar widening with the scalars' own names", async () => {
+    const code = `
+      @versioned(Versions)
+      namespace Service {
+        enum Versions {
+          v1,
+          v2,
+        }
+
+        model ${USER_MODEL} {
+          @typeChangedFrom(Versions.v2, int32)
+          pageSize: integer;
+        }
+      }
+    `;
+
+    await emitAndValidate(code, {
+      [USER_MODEL]: {
+        [V1_VERSION]: [Log.added(MODEL_TYPE, USER_MODEL)],
+        [V2_VERSION]: [Log.typeChangedFrom("pageSize", "int32", "integer")],
+      },
+    });
+  });
+
+  it("should spell out an anonymous union target type", async () => {
+    const code = `
+      @versioned(Versions)
+      namespace Service {
+        enum Versions {
+          v1,
+          v2,
+        }
+
+        enum ComparisonOperators {
+          gt,
+          lt,
+        }
+
+        enum EquivalenceOperators {
+          eq,
+          neq,
+        }
+
+        model ${USER_MODEL} {
+          @typeChangedFrom(Versions.v2, ComparisonOperators)
+          operator: ComparisonOperators | EquivalenceOperators;
+        }
+      }
+    `;
+
+    await emitAndValidate(code, {
+      ComparisonOperators: {
+        [V1_VERSION]: [Log.added(ENUM_TYPE, "ComparisonOperators")],
+      },
+      EquivalenceOperators: {
+        [V1_VERSION]: [Log.added(ENUM_TYPE, "EquivalenceOperators")],
+      },
+      [USER_MODEL]: {
+        [V1_VERSION]: [Log.added(MODEL_TYPE, USER_MODEL)],
+        [V2_VERSION]: [
+          Log.typeChangedFrom(
+            "operator",
+            "ComparisonOperators",
+            "ComparisonOperators | EquivalenceOperators",
+          ),
+        ],
+      },
+    });
+  });
+
+  it("should name a renamed property as it was at the type change", async () => {
+    const code = `
+      @versioned(Versions)
+      namespace Service {
+        enum Versions {
+          v1,
+          v2,
+          v3,
+        }
+
+        model ${USER_MODEL} {
+          @typeChangedFrom(Versions.v2, ${STRING_TYPE})
+          @renamedFrom(Versions.v3, "fullName")
+          ${NAME_PROPERTY}: ${NUMBER_TYPE};
+        }
+      }
+    `;
+
+    await emitAndValidate(code, {
+      [USER_MODEL]: {
+        [V1_VERSION]: [Log.added(MODEL_TYPE, USER_MODEL)],
+        [V2_VERSION]: [
+          Log.typeChangedFrom("fullName", STRING_TYPE, NUMBER_TYPE),
+        ],
+        [V3_VERSION]: [
+          Log.renamedFrom(MODEL_PROPERTY_TYPE, "fullName", NAME_PROPERTY),
         ],
       },
     });

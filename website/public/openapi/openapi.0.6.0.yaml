@@ -5182,6 +5182,11 @@ components:
           type: string
           format: uri
           description: URL for the canonical source record of the award
+        customFields:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/CommonGrants.Fields.CustomField'
+          description: Additional custom fields specific to this award
         createdAt:
           type: string
           format: date-time
@@ -5261,6 +5266,13 @@ components:
                   code: org:us:ein
                 id: '582345679'
         source: https://www.usaspending.gov/award/ASST_NON_H80CS00001
+        customFields:
+          programArea:
+            name: programArea
+            fieldType: string
+            value: Healthcare Innovation
+            description: Primary focus area of the grant program
+            schema: https://example.com/program-areas.json
         createdAt: '2026-03-01T00:00:00Z'
         lastModifiedAt: '2026-06-01T00:00:00Z'
     CommonGrants.Models.AwdDefaultFilters:
@@ -9100,12 +9112,14 @@ components:
           type: number
           enum:
             - 400
+          description: HTTP status code, always `400` for this error
           example: 400
         errors:
           type: array
           items:
             $ref: '#/components/schemas/CommonGrants.Responses.VersionConflictDetail'
           minItems: 1
+          description: Details of the conflicting `CG-Version` values, with the versions this route serves
       allOf:
         - $ref: '#/components/schemas/CommonGrants.Responses.Error'
       description: A request that sent more than one `CG-Version` value, even the same value twice
@@ -9201,12 +9215,14 @@ components:
           type: number
           enum:
             - 400
+          description: HTTP status code, always `400` for this error
           example: 400
         errors:
           type: array
           items:
             $ref: '#/components/schemas/CommonGrants.Responses.VersionMalformedDetail'
           minItems: 1
+          description: Details of the malformed `CG-Version` value, with the versions this route serves
       allOf:
         - $ref: '#/components/schemas/CommonGrants.Responses.Error'
       description: A `CG-Version` header that isn't a full `MAJOR.MINOR.PATCH` version
@@ -9262,12 +9278,14 @@ components:
           type: number
           enum:
             - 406
+          description: HTTP status code, always `406` for this error
           example: 406
         errors:
           type: array
           items:
             $ref: '#/components/schemas/CommonGrants.Responses.VersionRetiredDetail'
           minItems: 1
+          description: Details of the retired version, with the versions this route serves
       allOf:
         - $ref: '#/components/schemas/CommonGrants.Responses.Error'
       description: A requested version that was retired from this server or route
@@ -9321,12 +9339,14 @@ components:
           type: number
           enum:
             - 406
+          description: HTTP status code, always `406` for this error
           example: 406
         errors:
           type: array
           items:
             $ref: '#/components/schemas/CommonGrants.Responses.VersionUnsupportedDetail'
           minItems: 1
+          description: Details of the unsupported version, with the versions this route serves
       allOf:
         - $ref: '#/components/schemas/CommonGrants.Responses.Error'
       description: A requested version that this server or route doesn't serve

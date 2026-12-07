@@ -70,6 +70,6 @@ export const V3_VERSION = "v3";
 // #########################################################
 
 export const STRING_TYPE = "string";
-export const NUMBER_TYPE = "number";
+export const NUMBER_TYPE = "numeric";
 export const BOOLEAN_TYPE = "boolean";
 export const DATE_TYPE = "date";
