@@ -15,6 +15,7 @@ The `@common-grants/sdk/types` and `@common-grants/sdk/constants` modules comple
   - [Opportunity base vs detail](#opportunity-base-vs-detail)
   - [Generic response schemas](#generic-response-schemas)
   - [Version discovery](#version-discovery)
+  - [Experimental versioned opportunity schemas](#experimental-versioned-opportunity-schemas)
 - [API reference](#api-reference)
   - [Base schemas](#base-schemas)
   - [Types](#types)
@@ -431,6 +432,47 @@ console.log(discovery.deprecated?.["0.3.0"].sunset?.getUTCFullYear()); // 2027
 ```
 
 Unlike other core models, the discovery models accept fields they don't declare, so a server can add discovery fields without breaking older clients. `VersionDiscoverySchema`, `OperationVersionsSchema`, `UpcomingDefaultSchema` and `VersionRetirementSchema` keep those fields on the parsed output instead of rejecting them. The protocol requires each key of `deprecated` to be one of `versions`, written exactly as it appears there; the schema checks only that each key is a well-formed protocol version (`ProtocolVersionSchema`, such as `0.3.0`). Likewise, `defaultVersion` and `upcomingDefault.version` should be one of `versions`, but the schemas don't enforce it. Datetime fields accept any RFC 3339 form, including offsets such as `+00:00`, and parse to a `Date`. To check whether the version you request is deprecated, compare only the major and minor: a client requesting `0.3.0` from a server hosting `0.3.1` finds its entry under `0.3.1`. Routes that serve different versions from the API-wide values are listed in `operations`, keyed by method and path, such as `GET /common-grants/forms/{formId}`. To fetch and parse the document from an API, use [`client.getVersions()`](../client/README.md#protocol-versions).
+
+### Experimental versioned opportunity schemas
+
+> [!WARNING]
+> Anything under `@common-grants/sdk/experimental/*` is experimental and may change in any minor release.
+
+The unversioned `@common-grants/sdk/schemas` track the latest protocol version. To validate an opportunity against the exact protocol version that served it, import that version's schemas:
+
+| Import path                                    | Protocol version |
+| ---------------------------------------------- | ---------------- |
+| `@common-grants/sdk/experimental/schemas/v0.4` | `0.4.0`          |
+| `@common-grants/sdk/experimental/schemas/v0.5` | `0.5.0`          |
+| `@common-grants/sdk/experimental/schemas/v0.6` | `0.6.0`          |
+
+Each path exports `OpportunityBaseSchema`, `OpportunityDetailsSchema`, `OppRefSchema`, the field and reference schemas they use, and an inferred type for each. Version boundaries follow the protocol: `v0.4` has no opportunity `identifiers`, `funders`, or `awards`, and its `OppRef` rejects `identifiers`; `v0.5` adds them; `v0.6` made no opportunity model changes and re-exports `v0.5`.
+
+The `v0.5` additions (`identifiers`, `funders`, `awards`, and `OppRef.identifiers`) are optional but not nullable, matching the published spec, so an explicit `null` fails validation. The Python SDK's versioned models read `null` on these fields as omitted; aligning the two SDKs is tracked in [#1192](https://github.com/HHS/simpler-grants-protocol/issues/1192).
+
+Unlike the unversioned schemas, the versioned schemas keep dates and times as validated ISO 8601 strings instead of `Date` objects, so parsed values stay plain JSON:
+
+- dates (`YYYY-MM-DD`) use `z.iso.date()`
+- times are plain clock times (`HH:MM:SS`, no UTC offset) and use `z.iso.time()`
+- timestamps must carry an offset (`Z` or `+05:00`) and use `z.iso.datetime({ offset: true })`
+
+```ts
+import {
+  OpportunityBaseSchema,
+  type OpportunityBase,
+} from "@common-grants/sdk/experimental/schemas/v0.5";
+
+const opportunity: OpportunityBase = OpportunityBaseSchema.parse({
+  id: "ac201443-5480-4e36-9799-a39765225153",
+  title: "Test Opportunity",
+  description: "This is a test opportunity",
+  status: { value: "open" },
+  createdAt: "2025-01-01T00:00:00Z",
+  lastModifiedAt: "2025-01-01T00:00:00Z",
+});
+
+console.log(typeof opportunity.createdAt); // "string"
+```
 
 ## API reference
 

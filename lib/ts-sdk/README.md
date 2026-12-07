@@ -127,6 +127,8 @@ The SDK is organized into modules, each available as a separate import path. The
 | [Constants](./src/schemas/README.md#constants) | `@common-grants/sdk/constants`  | Runtime enum constants                        |
 | [Extensions](./src/extensions/README.md)       | `@common-grants/sdk/extensions` | Custom field and plugin framework             |
 
+The package also ships experimental per-version opportunity schemas at `@common-grants/sdk/experimental/schemas/v0.4`, `v0.5`, and `v0.6`. Anything under `@common-grants/sdk/experimental/*` may change in any minor release; see [Experimental versioned opportunity schemas](./src/schemas/README.md#experimental-versioned-opportunity-schemas).
+
 ### API Client
 
 HTTP client with built-in authentication, auto-pagination, protocol version pinning and discovery, and environment variable configuration. See the [Client guide](./src/client/README.md) for setup, authentication, and usage examples. For runnable scripts, see [list-opportunities.ts](./examples/list-opportunities.ts), [get-opportunity.ts](./examples/get-opportunity.ts), and [search-opportunities.ts](./examples/search-opportunities.ts).
