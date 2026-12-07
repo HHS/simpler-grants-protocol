@@ -17,7 +17,7 @@ allowBuilds:
 catalog:
   '@eslint/js': ^10.0.1
   '@types/node': ^22.20.4
-  '@typespec/compiler': ^1.17.0
+  '@typespec/compiler': ^1.18.1
   '@typespec/http': ^1.17.0
   '@typespec/json-schema': ^1.17.0
   '@typespec/openapi': ^1.17.0
@@ -41,6 +41,12 @@ catalogs:
   website:
     vitest: ^4.1.12
 
+# @typespec/compiler 1.18.1 (tar 8 security fix) was published 2026-12-07T15:54Z,
+# inside pnpm 11's 24-hour default minimumReleaseAge window. Delete after
+# 2026-12-08T16:00Z (or once the next catalog bump moves past 1.18.1).
+minimumReleaseAgeExclude:
+  - '@typespec/compiler@1.18.1'
+
 overrides:
   # No patched postcss-selector-parser 6.x exists, so this crosses postcss-nested's
   # ^6 range on purpose. Delete once the lockfile has no postcss-nested 6.2.0.
@@ -61,32 +67,3 @@ overrides:
   # @cloudflare/vite-plugin and miniflare pin ws 8.21.0, below 8.23.0 for
   # GHSA-37g9-w4hg-h9qr. Delete once neither pins ws <8.23.0.
   'ws@>=8 <8.23.0': '>=8.23.0 <9'
-  # Clears GHSA-ph3c-p786-j4rp within tar 7.x while @typespec/compiler still
-  # depends on tar ^7.5.22. Delete once #1481 lands.
-  'tar@>=7 <7.5.24': '>=7.5.24 <8'
-
-audit:
-  ignore:
-    # tar <8.0.2 advisories via @typespec/compiler, which statically imports
-    # tar/extract (removed in tar 8). Tracked upstream in
-    # https://github.com/microsoft/typespec/issues/12717 and locally in
-    # https://github.com/HHS/simpler-grants-protocol/issues/1481.
-    - GHSA-25mm-r35j-6hgm
-    - GHSA-3wwj-8j6r-q339
-    - GHSA-4pf9-5fpx-xmr6
-    - GHSA-6wwr-g865-f46r
-    - GHSA-72fp-85cc-g945
-    - GHSA-7c32-79xj-j3jp
-    - GHSA-98v3-7xjr-fg83
-    - GHSA-9hmx-4f52-v64x
-    - GHSA-ffhw-4r4q-5cwv
-    - GHSA-gvrf-jx37-rjv5
-    - GHSA-hqgx-p3r3-2cfg
-    - GHSA-jmj2-9c5q-vw73
-    - GHSA-mhqm-9wj8-w7r4
-    - GHSA-mpg7-vg3p-wc3m
-    - GHSA-p96f-8xj2-g85p
-    - GHSA-qv2w-fc3h-pm27
-    - GHSA-rgjp-p5j7-w36x
-    - GHSA-wpwg-r92p-fjjh
-    - GHSA-xm6h-2993-3ch9
