@@ -87,8 +87,13 @@ def graphql_states_for(state: str) -> list[str]:
     return GRAPHQL_STATES[normalized]
 
 
-def extract_project_status(issue_data: dict, project: int) -> str | None:
+def extract_project_status(
+    issue_data: dict,
+    project: int,
+    owner: str | None = None,
+) -> str | None:
     """Extract the Status single-select value for a specific GitHub Project number."""
+    expected_owner = owner.lower() if owner else None
     project_items = (issue_data.get("projectItems") or {}).get("nodes") or []
     for item in project_items:
         if not item:
@@ -96,6 +101,10 @@ def extract_project_status(issue_data: dict, project: int) -> str | None:
         item_project = item.get("project") or {}
         if item_project.get("number") != project:
             continue
+        if expected_owner is not None:
+            project_owner = (item_project.get("owner") or {}).get("login")
+            if not project_owner or project_owner.lower() != expected_owner:
+                continue
         status = item.get("status") or {}
         name = status.get("name")
         if name:
@@ -130,7 +139,7 @@ def parse_graphql_issues(
             state=(node.get("state") or "OPEN").upper(),
             state_reason=raw_reason.upper() if raw_reason else None,
             author_association=(node.get("authorAssociation") or "NONE").upper(),
-            project_status=extract_project_status(node, project),
+            project_status=extract_project_status(node, project, owner=org),
         )
     return issues_dict
 
@@ -163,9 +172,8 @@ def make_paginated_graphql_request(
     query: str,
     variables: dict,
     batch: int,
-    path_to_nodes: tuple[str, ...] = ("repository", "issues"),
 ) -> list[dict]:
-    """Execute a cursor-paginated GitHub GraphQL query and return all nodes."""
+    """Execute a cursor-paginated GitHub GraphQL query and return all issue nodes."""
     request_variables = dict(variables)
     request_variables["batch"] = max(1, min(batch, 100))
     cursor: str | None = None
@@ -176,17 +184,10 @@ def make_paginated_graphql_request(
             request_variables["cursor"] = cursor
 
         response = make_graphql_request(query, request_variables)
-        paginated_data = response["data"]
-        for key in path_to_nodes:
-            if not isinstance(paginated_data, dict):
-                paginated_data = None
-            else:
-                paginated_data = paginated_data.get(key)
-            if paginated_data is None:
-                err_and_exit(
-                    f"Unexpected GraphQL response structure: missing key '{key}' "
-                    f"in path {list(path_to_nodes)}"
-                )
+        repository = response["data"].get("repository")
+        paginated_data = repository.get("issues") if isinstance(repository, dict) else None
+        if not isinstance(paginated_data, dict):
+            err_and_exit("Unexpected GraphQL response structure: missing 'repository.issues'")
 
         nodes = paginated_data.get("nodes") or []
         all_nodes.extend(nodes)

@@ -227,11 +227,79 @@ class FiderFetchAndParseTests(unittest.TestCase):
         self.assertEqual(post.status, "completed")
         self.assertEqual(post.number, 2)
 
+    @patch.dict(
+        os.environ,
+        {"FIDER_API_TOKEN": "fider-secret", "FIDER_BOARD": "commongrants"},
+        clear=False,
+    )
+    def test_fetch_posts_exits_on_empty_dict_or_non_list_response(self) -> None:
+        for bad_payload in ({}, {"error": "unavailable"}, "unexpected"):
+            with (
+                self.subTest(payload=bad_payload),
+                patch("fider.make_request", return_value=bad_payload),
+                self.assertRaises(SystemExit) as ctx,
+            ):
+                fider.fetch_posts()
+            self.assertEqual(ctx.exception.code, 1)
+
+        with patch("fider.make_request", return_value=[]):
+            self.assertEqual(fider.fetch_posts(), {})
+
+    def test_parse_posts_collision_prefers_staff_then_active_then_newest(self) -> None:
+        issue_url = "https://github.com/HHS/simpler-grants-protocol/issues/323"
+        desc = f"Summary\n\nFor more information, see the [GitHub issue]({issue_url})"
+        # Newer visitor post arrives first, older administrator post arrives second;
+        # administrator post must win.
+        posts_visitor_vs_admin = [
+            {
+                "number": 99,
+                "votesCount": 1,
+                "status": "open",
+                "user": {"role": "visitor"},
+                "description": desc,
+            },
+            {
+                "number": 4,
+                "votesCount": 5,
+                "status": "open",
+                "user": {"role": "administrator"},
+                "description": desc,
+            },
+        ]
+        parsed = fider.parse_posts(posts_visitor_vs_admin, "https://commongrants.fider.io")
+        self.assertEqual(parsed[issue_url].number, 4)
+
+        # Newer active post vs older declined post (same role): active post must win.
+        posts_active_vs_terminal = [
+            {
+                "number": 20,
+                "votesCount": 3,
+                "status": "open",
+                "user": {"role": "administrator"},
+                "description": desc,
+            },
+            {
+                "number": 4,
+                "votesCount": 1,
+                "status": "declined",
+                "user": {"role": "administrator"},
+                "description": desc,
+            },
+        ]
+        parsed2 = fider.parse_posts(posts_active_vs_terminal, "https://commongrants.fider.io")
+        self.assertEqual(parsed2[issue_url].number, 20)
+
+        # Older active post vs newer declined post (same role): active post still wins.
+        parsed3 = fider.parse_posts(
+            list(reversed(posts_active_vs_terminal)), "https://commongrants.fider.io"
+        )
+        self.assertEqual(parsed3[issue_url].number, 20)
+
 
 class CollaboratorFilteringTests(unittest.TestCase):
     def test_allowed_associations_create_and_update_open_posts(self) -> None:
         for assoc in ("OWNER", "MEMBER", "COLLABORATOR"):
-            with self.subTest(author_association=assoc):
+            with self.subTest(author_association=assoc, mode="create"):
                 url, issue = _make_issue(number=500, author_association=assoc)
                 with (
                     patch("fider.create_post", return_value=None) as mock_create,
@@ -246,6 +314,25 @@ class CollaboratorFilteringTests(unittest.TestCase):
                     )
                 mock_create.assert_called_once()
                 mock_update.assert_not_called()
+                mock_status.assert_not_called()
+
+            with self.subTest(author_association=assoc, mode="update"):
+                url, issue = _make_issue(number=500, author_association=assoc)
+                _, existing = _make_post(number=12, issue_number=500, status="open")
+                with (
+                    patch("fider.create_post") as mock_create,
+                    patch("fider.update_post") as mock_update,
+                    patch("fider.update_post_status") as mock_status,
+                ):
+                    fider.upsert_posts(
+                        {url: issue},
+                        {url: existing},
+                        update_existing=True,
+                        dry_run=False,
+                    )
+                mock_create.assert_not_called()
+                mock_update.assert_called_once()
+                self.assertEqual(mock_update.call_args.kwargs["post_number"], 12)
                 mock_status.assert_not_called()
 
     def test_non_collaborators_cannot_create_posts_and_are_logged(self) -> None:
@@ -571,15 +658,29 @@ class GitHubFetchAndPaginationTests(unittest.TestCase):
                 "nodes": [
                     None,
                     {"project": None, "status": {"name": "In Progress"}},
-                    {"project": {"number": 99}, "status": {"name": "In Progress"}},
-                    {"project": {"number": 17}, "status": None},
-                    {"project": {"number": 17}, "status": {"name": "In Review"}},
+                    {
+                        "project": {"number": 17, "owner": {"login": "external-org"}},
+                        "status": {"name": "In Progress"},
+                    },
+                    {
+                        "project": {"number": 99, "owner": {"login": "HHS"}},
+                        "status": {"name": "In Progress"},
+                    },
+                    {
+                        "project": {"number": 17, "owner": {"login": "HHS"}},
+                        "status": None,
+                    },
+                    {
+                        "project": {"number": 17, "owner": {"login": "HHS"}},
+                        "status": {"name": "In Review"},
+                    },
                 ]
             }
         }
-        self.assertEqual(github.extract_project_status(issue, 17), "In Review")
-        self.assertIsNone(github.extract_project_status({"projectItems": None}, 17))
-        self.assertIsNone(github.extract_project_status({}, 17))
+        self.assertEqual(github.extract_project_status(issue, 17, owner="HHS"), "In Review")
+        self.assertIsNone(github.extract_project_status(issue, 17, owner="other-org"))
+        self.assertIsNone(github.extract_project_status({"projectItems": None}, 17, owner="HHS"))
+        self.assertIsNone(github.extract_project_status({}, 17, owner="HHS"))
 
     @patch.dict(os.environ, {"GITHUB_API_TOKEN": "gh-secret"}, clear=False)
     def test_graphql_pagination_fetches_all_pages_and_parses_open_and_closed(
@@ -601,7 +702,7 @@ class GitHubFetchAndPaginationTests(unittest.TestCase):
                                 "projectItems": {
                                     "nodes": [
                                         {
-                                            "project": {"number": 17},
+                                            "project": {"number": 17, "owner": {"login": "HHS"}},
                                             "status": {"name": "Done"},
                                         }
                                     ]
@@ -629,7 +730,7 @@ class GitHubFetchAndPaginationTests(unittest.TestCase):
                                 "projectItems": {
                                     "nodes": [
                                         {
-                                            "project": {"number": 17},
+                                            "project": {"number": 17, "owner": {"login": "HHS"}},
                                             "status": {"name": "In Progress"},
                                         }
                                     ]

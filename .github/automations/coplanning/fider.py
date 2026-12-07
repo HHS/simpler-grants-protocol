@@ -6,9 +6,17 @@ import json
 import re
 
 from github import GithubIssueData, PostData
-from utils import format_post_description, format_title, get_env, log, make_request
+from utils import (
+    err_and_exit,
+    format_post_description,
+    format_title,
+    get_env,
+    log,
+    make_request,
+)
 
 ALLOWED_AUTHOR_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+STAFF_FIDER_ROLES = frozenset({"administrator", "collaborator"})
 IN_PROGRESS_PROJECT_STATUSES = frozenset({"In Progress", "In Review"})
 STARTED_ELIGIBLE_FIDER_STATUSES = frozenset({"open", "planned"})
 TERMINAL_FIDER_STATUSES = frozenset({"completed", "declined", "duplicate"})
@@ -45,20 +53,31 @@ def fetch_posts() -> dict[str, PostData]:
 
     url = f"{fider_url}/api/v1/posts?view=all&limit=all"
     posts = make_request(url, _get_fider_headers())
+    if not isinstance(posts, list):
+        err_and_exit(f"Unexpected response format from Fider API: {type(posts)}")
+
     if not posts:
         log("No posts returned from Fider API")
-        return {}
-
-    if not isinstance(posts, list):
-        log(f"Unexpected response format from Fider API: {type(posts)}")
         return {}
 
     return parse_posts(posts, fider_url)
 
 
+def _post_priority(status: str, author_role: str | None) -> tuple[int, int]:
+    """Rank colliding Fider posts for the same GitHub URL (higher wins).
+
+    Prefers administrator/collaborator-authored posts over visitor posts, then
+    active (non-terminal) posts over terminal ones.
+    """
+    is_staff = 1 if (author_role or "").lower() in STAFF_FIDER_ROLES else 0
+    is_active = 0 if status in TERMINAL_FIDER_STATUSES else 1
+    return (is_staff, is_active)
+
+
 def parse_posts(posts: list[dict], fider_url: str) -> dict[str, PostData]:
     """Parse Fider posts and return PostData keyed by GitHub issue URLs."""
     posts_dict: dict[str, PostData] = {}
+    post_ranks: dict[str, tuple[int, int]] = {}
     base_url = fider_url.rstrip("/")
     pattern = re.compile(r"\[GitHub issue\]\((https://github\.com/[^/]+/[^/]+/issues/[0-9]+)\)")
 
@@ -78,13 +97,36 @@ def parse_posts(posts: list[dict], fider_url: str) -> dict[str, PostData]:
         github_url = matches[-1]
         post_url = f"{base_url}/posts/{post_number}"
         status = (post.get("status") or "open").strip().lower()
-        posts_dict[github_url] = PostData(
+        author_role = (post.get("user") or {}).get("role")
+        candidate = PostData(
             url=post_url,
             number=post_number,
             vote_count=post.get("votesCount", 0),
             github_url=github_url,
             status=status,
         )
+        candidate_rank = _post_priority(status, author_role)
+
+        existing = posts_dict.get(github_url)
+        if existing is not None:
+            if candidate_rank > post_ranks[github_url]:
+                log(
+                    f"Multiple Fider posts reference {github_url}; preferring "
+                    f"post #{candidate.number} ('{candidate.status}') over "
+                    f"post #{existing.number} ('{existing.status}')"
+                )
+                posts_dict[github_url] = candidate
+                post_ranks[github_url] = candidate_rank
+            else:
+                log(
+                    f"Multiple Fider posts reference {github_url}; keeping "
+                    f"post #{existing.number} ('{existing.status}') over "
+                    f"post #{candidate.number} ('{candidate.status}')"
+                )
+            continue
+
+        posts_dict[github_url] = candidate
+        post_ranks[github_url] = candidate_rank
 
     log(f"Loaded {len(posts_dict)} Fider posts with GitHub URLs")
     return posts_dict

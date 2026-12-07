@@ -25,6 +25,14 @@ query (
           nodes {
             project {
               number
+              owner {
+                ... on Organization {
+                  login
+                }
+                ... on User {
+                  login
+                }
+              }
             }
             status: fieldValueByName(name: "Status") {
               ... on ProjectV2ItemFieldSingleSelectValue {

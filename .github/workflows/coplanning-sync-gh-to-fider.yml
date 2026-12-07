@@ -7,7 +7,9 @@ on:
       - ".github/workflows/coplanning-sync-gh-to-fider.yml"
   workflow_dispatch: # for manual runs
   schedule:
-    - cron: "0 0 * * *" # run daily at midnight
+    # Run daily 1 hour before coplanning-sync-fider-to-gh.yml (00:00 UTC) so
+    # newly created Fider posts are linked back to GitHub in the same cycle.
+    - cron: "0 23 * * *"
 
 permissions:
   issues: read

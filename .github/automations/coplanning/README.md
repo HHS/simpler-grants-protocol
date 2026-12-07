@@ -13,7 +13,7 @@ This CLI script supports two syncing workflows:
 
 The **Co-planning: Sync GitHub to Fider** workflow (`.github/workflows/coplanning-sync-gh-to-fider.yml`) runs:
 
-- **Daily on a schedule** at 12:00 AM UTC (`0 0 * * *`), matching the Fider-to-GitHub workflow.
+- **Daily on a schedule** at 11:00 PM UTC (`0 23 * * *`), one hour before the Fider-to-GitHub workflow (`0 0 * * *`) so newly created Fider posts are linked back to GitHub issues in the same nightly cycle.
 - **Manually** via `workflow_dispatch`.
 - **On pull requests** touching `.github/automations/coplanning/**` or the workflow file: unit tests always run, and the live `--dry-run` step runs whenever both `FIDER_TOKEN` and `GH_PROJECT_ACCESS_TOKEN` secrets are available (skipping cleanly on fork and Dependabot PRs).
 
@@ -96,7 +96,7 @@ The CLI supports the following options:
 - `--batch`: The number of issues to fetch per page, defaults to `100` (capped at GitHub's max of `100`)
 - `--project`: Optional GitHub Project number (e.g. `17`) to read `Status` from via GraphQL
 - `--issue-section`: The section of the GitHub issue body to use for the Fider post description
-- `--platform`: The platform to sync to (`fider` or `featurebase`)
+- `--platform`: The platform to sync to (currently only `fider` is implemented; `featurebase` is accepted by the CLI parser as a placeholder)
 - `--sync-direction`: The direction of the sync (`github-to-platform` or `platform-to-github`)
 - `--update-existing`: Whether to update the title and description of existing posts for open collaborator issues
 - `--dry-run`: Log planned creates, updates, skips, and status transitions without writing to Fider or GitHub
