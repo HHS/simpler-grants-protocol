@@ -15,7 +15,7 @@ The **Co-planning: Sync GitHub to Fider** workflow (`.github/workflows/coplannin
 
 - **Daily on a schedule** at 11:00 PM UTC (`0 23 * * *`), one hour before the Fider-to-GitHub workflow (`0 0 * * *`) so newly created Fider posts are linked back to GitHub issues in the same nightly cycle.
 - **Manually** via `workflow_dispatch`.
-- **On pull requests** touching `.github/automations/coplanning/**` or the workflow file: unit tests always run, and the live `--dry-run` step runs whenever both `FIDER_TOKEN` and `GH_PROJECT_ACCESS_TOKEN` secrets are available (skipping cleanly on fork and Dependabot PRs).
+- **On pull requests** touching `.github/automations/coplanning/**` or the workflow file: a secretless unit test job always runs, and the live `--dry-run` step runs whenever both `FIDER_TOKEN` and `GH_PROJECT_ACCESS_TOKEN` secrets are available (skipping cleanly on fork and Dependabot PRs).
 
 Behind the scenes, this workflow runs:
 

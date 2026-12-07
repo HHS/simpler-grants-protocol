@@ -142,16 +142,14 @@ def format_status_response_text(target_status: str, issue_url: str) -> str:
     """Format a concise public-facing Fider status response linking to the GitHub issue."""
     if target_status == "started":
         return (
-            f"Work on this feature is now in progress. "
+            "Work on this feature is now in progress. "
             f"Follow progress on the [GitHub issue]({issue_url})."
         )
     if target_status == "completed":
-        return (
-            f"This feature has been completed. " f"See the [GitHub issue]({issue_url}) for details."
-        )
+        return f"This feature has been completed. See the [GitHub issue]({issue_url}) for details."
     if target_status == "declined":
         return (
-            f"This proposal is not currently planned. "
+            "This proposal is not currently planned. "
             f"See the [GitHub issue]({issue_url}) for details."
         )
     return f"Status updated from the [GitHub issue]({issue_url})."
@@ -327,7 +325,7 @@ def upsert_posts(
         # Closed issues never create new posts or overwrite titles/descriptions
         if issue_state == "CLOSED":
             if not existing_post:
-                log(f"Skipping {issue_url} - " f"issue is closed and has no linked Fider post")
+                log(f"Skipping {issue_url} - issue is closed and has no linked Fider post")
                 continue
             _sync_post_status(existing_post, issue_data, issue_url, dry_run=dry_run)
             continue

@@ -19,6 +19,22 @@ defaults:
     working-directory: ./.github/automations/coplanning
 
 jobs:
+  test:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
   sync:
     runs-on: ubuntu-latest
 
@@ -35,10 +51,6 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-
-      - name: Run unit tests
-        if: github.event_name == 'pull_request'
-        run: python -m unittest discover -s tests -v
 
       - name: Run script (dry run)
         # Dependabot and fork PRs run without repository secrets; skip the dry
