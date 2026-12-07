@@ -46,6 +46,12 @@ import {
   EmployerTaxIdSchema,
   SamUeiSchema,
   DunsSchema,
+  ProtocolVersionSchema,
+  // Discovery
+  UpcomingDefaultSchema,
+  VersionRetirementSchema,
+  OperationVersionsSchema,
+  VersionDiscoverySchema,
   // Identifiers
   IdentifierSchema,
   SystemIdSchema,
@@ -124,6 +130,16 @@ export type Name = z.infer<typeof NameSchema>;
 export type EmployerTaxId = z.infer<typeof EmployerTaxIdSchema>;
 export type SamUei = z.infer<typeof SamUeiSchema>;
 export type Duns = z.infer<typeof DunsSchema>;
+export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
+
+// ############################################################################
+// Discovery types
+// ############################################################################
+
+export type UpcomingDefault = z.infer<typeof UpcomingDefaultSchema>;
+export type VersionRetirement = z.infer<typeof VersionRetirementSchema>;
+export type OperationVersions = z.infer<typeof OperationVersionsSchema>;
+export type VersionDiscovery = z.infer<typeof VersionDiscoverySchema>;
 
 // ############################################################################
 // Identifier types
