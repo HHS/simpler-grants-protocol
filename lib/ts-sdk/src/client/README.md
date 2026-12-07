@@ -12,6 +12,7 @@ The `@common-grants/sdk/client` module provides an HTTP client for interacting w
   - [Award methods](#award-methods)
   - [Pagination](#pagination)
   - [Protocol versions](#protocol-versions)
+  - [Experimental versioned client](#experimental-versioned-client)
   - [Low-level HTTP methods](#low-level-http-methods)
 - [API reference](#api-reference)
   - [Client class](#client-class)
@@ -366,6 +367,28 @@ if (discovery) {
   console.log(discovery.versions, discovery.defaultVersion);
 }
 ```
+
+### Experimental versioned client
+
+`VersionedClient` reads opportunities with the schemas of one protocol version, so a v0.4 API returns v0.4-shaped data. Anything under experimental may change in any minor release.
+
+```ts
+import { VersionedClient } from "@common-grants/sdk/experimental/client";
+
+const client = new VersionedClient({
+  baseUrl: "https://api.example.org",
+  protocolVersion: "0.4.0",
+});
+
+const opp = await client.opportunities.get("ac201443-5480-4e36-9799-a39765225153"); // typed as v0.4 OpportunityDetails
+const list = await client.opportunities.list({ page: 1 });
+const found = await client.opportunities.search({ query: "education" });
+```
+
+- `protocolVersion` accepts `"0.4"`, `"0.5"`, or `"0.6"`, with or without a patch (`"0.5"` and `"0.5.0"` match the same version). It defaults to the latest supported version, `0.6`, and does not read `CG_API_VERSION`.
+- The client sends the version as `CG-Version` (normalized to `MAJOR.MINOR.0`, also exposed as `client.protocolVersion`) and parses with the matching [experimental schemas](../schemas/README.md#experimental-versioned-opportunity-schemas). Return types follow the version you pass.
+- An unsupported version throws at construction, listing the supported ones. `VersionError` and `VersionMismatchError` behave as described above.
+- `get`, `list`, and `search` follow the stable resource: `get` throws on a response that doesn't parse, while `list` and `search` auto-paginate unless `page` is set and put rows that don't parse in `errors` (unless `onParseError: "throw"` is set).
 
 ### Low-level HTTP methods
 

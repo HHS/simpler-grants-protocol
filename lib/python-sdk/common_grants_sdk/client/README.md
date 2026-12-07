@@ -12,6 +12,7 @@ The CommonGrants HTTP Client provides a type-safe, Pythonic interface for intera
   - [Award methods](#award-methods)
   - [Pagination](#pagination)
   - [Protocol versions](#protocol-versions)
+  - [Experimental versioned client](#experimental-versioned-client)
   - [Low-level HTTP methods](#low-level-http-methods)
   - [Handling errors](#handling-errors)
 - [API reference](#api-reference)
@@ -327,6 +328,28 @@ discovery = client.get_versions()
 if discovery is not None:
     print(discovery.versions, discovery.default_version)
 ```
+
+### Experimental versioned client
+
+`VersionedClient` reads opportunities with the models of one protocol version, so a v0.4 API returns v0.4 models. Anything under experimental may change in any minor release, and importing it emits an `ExperimentalWarning`.
+
+```python
+from common_grants_sdk.client import Config
+from common_grants_sdk.experimental.client import VersionedClient
+
+config = Config(base_url="https://api.example.org", api_key="my-api-key")
+
+with VersionedClient(protocol_version="0.4", config=config) as client:
+    opp = client.opportunities.get("ac201443-5480-4e36-9799-a39765225153")  # a v0_4.OpportunityDetails
+    result = client.opportunities.list(page=1)
+    found = client.opportunities.search(search="education")
+```
+
+- `protocol_version` accepts `"0.4"`, `"0.5"`, or `"0.6"`, with or without a patch (`"0.5"` and `"0.5.0"` match the same version). It defaults to the latest supported version, `0.6.0`, and overrides any `version` set on `config`. Without `config`, the client reads `CG_API_BASE_URL` and `CG_API_KEY` from the environment, and `CG_API_VERSION`, if set, must still be a valid version.
+- The client sends the version as `CG-Version` (exposed as `client.protocol_version`, e.g. `"0.6.0"`) and parses with the matching [experimental models](../schemas/README.md#experimental-versioned-opportunity-schemas).
+- An unsupported version raises `ValueError` at construction, listing the supported ones. `VersionError` and `VersionMismatchError` behave as described above.
+- `get`, `list`, and `search` follow the stable resource: `get` raises on a response that doesn't validate, while `list` and `search` auto-paginate unless `page` is set and put rows that don't validate in `errors`.
+- Call `close()` or use the client as a context manager to release the HTTP connection.
 
 ### Low-level HTTP methods
 
