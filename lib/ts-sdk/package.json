@@ -28,6 +28,10 @@
       "types": "./dist/src/extensions/index.d.ts",
       "default": "./dist/src/extensions/index.js"
     },
+    "./experimental/client": {
+      "types": "./dist/src/experimental/client/index.d.ts",
+      "default": "./dist/src/experimental/client/index.js"
+    },
     "./experimental/schemas/v0.4": {
       "types": "./dist/src/experimental/schemas/v0_4/index.d.ts",
       "default": "./dist/src/experimental/schemas/v0_4/index.js"
