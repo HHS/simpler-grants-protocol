@@ -19,6 +19,7 @@ import { checkZodMatchesJsonSchema, type BoundaryCase } from "../../utils/fuzz-t
 
 const AWARD_ID = "123e4567-e89b-42d3-a456-426614174000";
 const RELATED_ID = "018f2e77-3a4b-4c1d-9e2f-abcdef123456";
+const AWARD_BASE_CUSTOM_FIELDS_ISSUE = "https://github.com/HHS/simpler-grants-protocol/issues/1471";
 
 const requiredAward = {
   id: AWARD_ID,
@@ -336,8 +337,14 @@ describe("award model schemas", () => {
             value: { ...requiredAward, parent: { id: RELATED_ID } },
           },
           {
-            label: "custom fields are rejected at the award root",
+            label: "unknown root property is rejected",
+            value: { ...requiredAward, unexpected: true },
+          },
+          {
+            label: "root customFields: Core accepts it, the SDK still rejects it",
             value: { ...requiredAward, customFields: {} },
+            expect: "divergent",
+            issue: AWARD_BASE_CUSTOM_FIELDS_ISSUE,
           },
           {
             label: "invalid metadata Date instance is rejected",
@@ -358,8 +365,15 @@ describe("award model schemas", () => {
           cases,
           preserveObjectPolicy: true,
           generateSample: async () => requiredAward,
+          expectedDivergences: 1,
         });
         expect(result.passed).toBe(true);
+        expect(result.knownDivergences).toEqual([
+          {
+            label: "root customFields: Core accepts it, the SDK still rejects it",
+            issue: AWARD_BASE_CUSTOM_FIELDS_ISSUE,
+          },
+        ]);
         continue;
       }
 

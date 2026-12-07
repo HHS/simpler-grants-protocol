@@ -104,7 +104,7 @@ using TypeSpec.Http;
 
 /** Description of your API goes here */
 @service(#{ title: "Custom API" })
-@Versioning.useDependency(CommonGrants.Versions.v0_5) // Specify the version of the core library to use
+@Versioning.useDependency(CommonGrants.Versions.v0_6) // Specify the version of the core library to use
 namespace CustomAPI;
 ```
 
@@ -137,5 +137,5 @@ Both strategies will generate an OpenAPI specification in the `tsp-output/` dire
 ### Further reading
 
 - See the [TypeSpec documentation](https://typespec.org/docs/getting-started/overview) for more information on how to use TypeSpec.
-- See the [CommonGrants docs](https://hhs.github.io/simpler-grants-protocol/) to learn more about the CommonGrants protocol.
+- See the [CommonGrants docs](https://commongrants.org/) to learn more about the CommonGrants protocol.
 - See the [CommonGrants CLI](https://www.npmjs.com/package/@common-grants/cli) for more developer tools related to the CommonGrants protocol.

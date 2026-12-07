@@ -3,9 +3,8 @@
  * built from the other fixture modules, so none can dangle. The canonical
  * record mirrors the documented `AwardBase` example, except its references,
  * which derive from live fixture records on purpose: the example's own ids
- * exist only inside the example. Awards start at v0.4, and the only field that
- * varies by version is `opportunity.identifiers`, which `OppRef` gained in
- * v0.5 — see `shapeAwardForVersion`.
+ * exist only inside the example. Awards start at v0.4; see
+ * `shapeAwardForVersion` for fields that vary by version.
  */
 
 import { OPPORTUNITY_FIXTURES, toOppRef, usd } from "./fixtures";
@@ -546,24 +545,32 @@ export function allAwards(): Award[] {
 }
 
 /**
- * Projects an award down to what a given protocol version declares. Only
- * `opportunity.identifiers` varies: `OppRef` gained it in v0.5, so earlier
- * versions must not carry it. The v0.4 schemas would not catch a leak, because
- * the conformance validator strips `unevaluatedProperties`, so this shaping is
- * the guarantee.
+ * Projects an award down to what a given protocol version declares
+ * (`customFields` from v0.6, `opportunity.identifiers` from v0.5). Earlier
+ * schemas would not catch a leak because the conformance validator strips
+ * `unevaluatedProperties`.
  *
- * Both the award and its `opportunity` are copied before the delete, leaving
- * the frozen fixtures untouched.
+ * Copies any mutated object so the frozen fixtures remain untouched.
  */
 export function shapeAwardForVersion(award: Award, version: Version): Award {
-  if (isAtLeastVersion(version, "0.5.0")) {
-    return award;
-  }
-  if (award.opportunity?.identifiers === undefined) {
-    return award;
+  let shaped = award;
+
+  if (
+    !isAtLeastVersion(version, "0.6.0") &&
+    shaped.customFields !== undefined
+  ) {
+    shaped = { ...shaped };
+    delete shaped.customFields;
   }
 
-  const opportunity: OppRef = { ...award.opportunity };
-  delete opportunity.identifiers;
-  return { ...award, opportunity };
+  if (
+    !isAtLeastVersion(version, "0.5.0") &&
+    shaped.opportunity?.identifiers !== undefined
+  ) {
+    const opportunity: OppRef = { ...shaped.opportunity };
+    delete opportunity.identifiers;
+    shaped = { ...shaped, opportunity };
+  }
+
+  return shaped;
 }

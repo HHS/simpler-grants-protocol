@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import type { AddressInfo } from "node:net";
 import { chromium, type Browser, type Page } from "playwright";
 import { parsePages } from "../lib/a11y/config";
+import { MOCK_SERVER_URL } from "../lib/mock/docs-wiring";
 
 const WEBSITE = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -161,13 +162,14 @@ async function checkSkip(browser: Browser, origin: string, route: string) {
       await page.waitForFunction(
         () => {
           const mount = document.getElementById("swagger-ui");
-          return (
-            mount?.querySelector<HTMLSelectElement>(
-              ".scheme-container .servers select",
-            )?.value === "/api/v0.5.0" &&
+          const version =
+            document.querySelector<HTMLSelectElement>("#version-select")?.value;
+          return Boolean(
+            version &&
+            mount?.querySelector(".scheme-container .servers select") &&
             mount
               ?.querySelector(".info .version")
-              ?.textContent?.includes("0.5.0")
+              ?.textContent?.includes(version),
           );
         },
         undefined,
@@ -259,19 +261,19 @@ async function checkServer(browser: Browser, origin: string) {
         await version.selectOption(value);
       }
       await page.waitForFunction(
-        (expected) => {
+        ({ expected, server }) => {
           const mount = document.getElementById("swagger-ui");
           const select = mount?.querySelector<HTMLSelectElement>(
             ".scheme-container .servers select",
           );
           return (
-            select?.value === `/api/v${expected}` &&
+            select?.value === server &&
             mount
               ?.querySelector(".info .version")
               ?.textContent?.includes(expected)
           );
         },
-        value,
+        { expected: value, server: MOCK_SERVER_URL },
         { timeout: 15_000 },
       );
       requireCondition(
@@ -287,7 +289,7 @@ async function checkServer(browser: Browser, origin: string) {
         "Server accessible name is missing or ambiguous",
       );
       requireCondition(
-        (await server.inputValue()) === `/api/v${value}`,
+        (await server.inputValue()) === MOCK_SERVER_URL,
         "Wrong Server value",
       );
       requireCondition(

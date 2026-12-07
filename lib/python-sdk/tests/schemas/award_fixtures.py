@@ -303,7 +303,7 @@ def routes() -> dict[str, tuple[type[BaseModel], str, dict[str, Any]]]:
         "list request, page": (
             AwardsListRequest,
             "AwardsListRequest.yaml",
-            {"page": 3, "pageSize": 2147483647},
+            {"page": 3, "pageSize": 2147483648},
         ),
         "get request": (AwardGetRequest, "AwardGetRequest.yaml", {"awdId": AWARD_ID}),
         "search request, empty": (AwdSearchRequest, "AwdSearchRequest.yaml", {}),
@@ -395,9 +395,20 @@ CONTROLS: list[dict[str, Any]] = [
         {**MINIMAL_AWARD, "recipientIndividual": None},
     ),
     _control(
-        "control: root customFields",
+        "control: unknown root key",
+        "AwardBase.yaml",
+        {**MINIMAL_AWARD, "unexpected": True},
+    ),
+    _control(
+        "control: root customFields are accepted",
         "AwardBase.yaml",
         {**MINIMAL_AWARD, "customFields": RECIPIENT_INDIVIDUAL["customFields"]},
+        expect="valid",
+    ),
+    _control(
+        "control: malformed root custom field entry",
+        "AwardBase.yaml",
+        {**MINIMAL_AWARD, "customFields": {"x": {"name": "x"}}},
     ),
     _control(
         "control: null custom field entry",
