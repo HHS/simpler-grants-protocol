@@ -1,0 +1,24 @@
+/**
+ * Experimental client that reads opportunities at a chosen protocol version.
+ *
+ * Import from `@common-grants/sdk/experimental/client`.
+ *
+ * @experimental Anything under `@common-grants/sdk/experimental/*` may change in
+ * any minor release.
+ * @packageDocumentation
+ */
+
+export { VersionedClient, type VersionedClientConfig } from "./versioned-client.js";
+export type {
+  VersionedOpportunities,
+  VersionedListOptions,
+  VersionedSearchOptions,
+} from "./opportunities.js";
+export {
+  LATEST_VERSION,
+  SUPPORTED_VERSIONS,
+  type OpportunityBaseFor,
+  type OpportunityDetailsFor,
+  type ProtocolVersionInput,
+  type SupportedVersion,
+} from "./versions.js";
