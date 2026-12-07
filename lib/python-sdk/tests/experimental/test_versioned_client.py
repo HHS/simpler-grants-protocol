@@ -284,6 +284,60 @@ class TestLifecycle:
         assert http.is_closed
 
 
+class TestForVersion:
+    """Tests for reading several versions through one client."""
+
+    def test_reads_two_versions_through_one_client(self, make_client):
+        """One client reads v0.6 and, through a view, v0.4."""
+        vc, seen = make_client()
+        latest = vc.opportunities.get(OPP_ID)
+        old = vc.for_version("0.4").opportunities.get(OPP_ID)
+
+        assert [r.headers["CG-Version"] for r in seen] == ["0.6.0", "0.4.0"]
+        assert isinstance(latest, v0_6.OpportunityDetails)
+        assert isinstance(old, v0_4.OpportunityDetails)
+        assert not hasattr(old, "funders")
+        assert vc.protocol_version == "0.6.0"
+
+    def test_view_shares_config_auth_and_pool(self, make_client):
+        """A view borrows the parent's pool, and closing it leaves the pool open."""
+        vc, seen = make_client()
+        view = vc.for_version("0.5.0")
+
+        assert view._client.http is vc._client.http
+        view.opportunities.list(page=1)
+        assert seen[0].headers["X-API-Key"] == "test-key"
+        assert seen[0].url.host == "api.example.com"
+
+        view.close()
+        assert not vc._client.http.is_closed
+        vc.close()
+        assert vc._client.http.is_closed
+        # A view can't outlive the client it came from
+        with pytest.raises(RuntimeError):
+            view.opportunities.list(page=1)
+        assert vc._client.config.version == "0.6.0"
+
+    def test_rejects_unsupported_version(self, make_client):
+        """An unsupported version raises and lists the supported ones."""
+        vc, _ = make_client()
+        with pytest.raises(ValueError, match="0.4.0, 0.5.0, 0.6.0"):
+            vc.for_version("0.3")
+
+
+class TestEnvironment:
+    """Tests for environment variable handling."""
+
+    def test_ignores_cg_api_version(self, monkeypatch):
+        """Without a config, CG_API_VERSION is not read or validated."""
+        monkeypatch.setenv("CG_API_BASE_URL", BASE_URL)
+        monkeypatch.setenv("CG_API_KEY", "k")
+        monkeypatch.setenv("CG_API_VERSION", "not-a-version")
+        with VersionedClient() as vc:
+            assert vc.protocol_version == "0.6.0"
+            assert vc._client.config.version == "0.6.0"
+
+
 class TestExperimentalWarning:
     """Tests for the import-time warning."""
 

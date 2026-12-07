@@ -343,11 +343,15 @@ with VersionedClient(protocol_version="0.4", config=config) as client:
     opp = client.opportunities.get("ac201443-5480-4e36-9799-a39765225153")  # a v0_4.OpportunityDetails
     result = client.opportunities.list(page=1)
     found = client.opportunities.search(search="education")
+
+    # Read another version through the same client
+    latest = client.for_version("0.6").opportunities.get(opp.id)  # a v0_6.OpportunityDetails
 ```
 
-- `protocol_version` accepts `"0.4"`, `"0.5"`, or `"0.6"`, with or without a patch (`"0.5"` and `"0.5.0"` match the same version). It defaults to the latest supported version, `0.6.0`, and overrides any `version` set on `config`. Without `config`, the client reads `CG_API_BASE_URL` and `CG_API_KEY` from the environment, and `CG_API_VERSION`, if set, must still be a valid version.
+- `protocol_version` accepts `"0.4"`, `"0.5"`, or `"0.6"`, with or without a patch (`"0.5"` and `"0.5.0"` match the same version). It defaults to the latest supported version, `0.6.0`, and overrides any `version` set on `config`. Without `config`, the client reads the usual `CG_API_*` settings from the environment, except `CG_API_VERSION`.
 - The client sends the version as `CG-Version` (exposed as `client.protocol_version`, e.g. `"0.6.0"`) and parses with the matching [experimental models](../schemas/README.md#experimental-versioned-opportunity-schemas).
-- An unsupported version raises `ValueError` at construction, listing the supported ones. `VersionError` and `VersionMismatchError` behave as described above.
+- `client.for_version(version)` returns a view for another version that shares the client's config, auth and connection pool, and leaves the original unchanged. Closing a view does nothing; close the client it came from, after which its views stop working.
+- An unsupported version raises `ValueError` at construction or from `for_version`, listing the supported ones. `VersionError` and `VersionMismatchError` behave as described above.
 - `get`, `list`, and `search` follow the stable resource: `get` raises on a response that doesn't validate, while `list` and `search` auto-paginate unless `page` is set and put rows that don't validate in `errors`.
 - Call `close()` or use the client as a context manager to release the HTTP connection.
 

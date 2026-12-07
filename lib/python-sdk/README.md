@@ -163,6 +163,7 @@ from common_grants_sdk.experimental.client import VersionedClient
 
 with VersionedClient(protocol_version="0.4") as client:
     result = client.opportunities.list()  # items are v0_4.OpportunityBase
+    latest = client.for_version("0.6").opportunities.list()  # same client, v0_6 models
 ```
 
 ### Extensions and Plugins
