@@ -9,27 +9,27 @@ import * as V05 from "../schemas/v0_5/index.js";
 import * as V06 from "../schemas/v0_6/index.js";
 
 /**
- * Opportunity schemas keyed by `MAJOR.MINOR` protocol version.
+ * Opportunity schemas keyed by protocol version.
  *
  * @experimental May change in any minor release.
  */
 export const VERSION_SCHEMAS = {
-  "0.4": {
+  "0.4.0": {
     OpportunityBaseSchema: V04.OpportunityBaseSchema,
     OpportunityDetailsSchema: V04.OpportunityDetailsSchema,
   },
-  "0.5": {
+  "0.5.0": {
     OpportunityBaseSchema: V05.OpportunityBaseSchema,
     OpportunityDetailsSchema: V05.OpportunityDetailsSchema,
   },
-  "0.6": {
+  "0.6.0": {
     OpportunityBaseSchema: V06.OpportunityBaseSchema,
     OpportunityDetailsSchema: V06.OpportunityDetailsSchema,
   },
 } as const;
 
 /**
- * A supported `MAJOR.MINOR` protocol version.
+ * A supported protocol version, e.g. `"0.5.0"`.
  *
  * @experimental May change in any minor release.
  */
@@ -40,10 +40,12 @@ export type SupportedVersion = keyof typeof VERSION_SCHEMAS;
  *
  * @experimental May change in any minor release.
  */
-export type ProtocolVersionInput = SupportedVersion | `${SupportedVersion}.${bigint}`;
+export type ProtocolVersionInput = ShortVersion | `${ShortVersion}.${bigint}`;
+
+type ShortVersion = SupportedVersion extends `${infer Short}.0` ? Short : never;
 
 /**
- * Supported `MAJOR.MINOR` versions, oldest first.
+ * Supported versions, oldest first.
  *
  * @experimental May change in any minor release.
  */
@@ -54,14 +56,17 @@ export const SUPPORTED_VERSIONS = Object.keys(VERSION_SCHEMAS) as readonly Suppo
  *
  * @experimental May change in any minor release.
  */
-export const LATEST_VERSION = "0.6" satisfies SupportedVersion;
+export const LATEST_VERSION = "0.6.0" satisfies SupportedVersion;
 
-/** The `MAJOR.MINOR` part of a version input, e.g. `"0.5.0"` to `"0.5"`. */
-type MajorMinor<V extends string> = V extends `${infer Major}.${infer Minor}.${string}`
-  ? `${Major}.${Minor}`
-  : V;
+/**
+ * The supported version an input resolves to, e.g. `"0.5"` or `"0.5.3"` to `"0.5.0"`.
+ *
+ * @experimental May change in any minor release.
+ */
+export type ResolvedVersion<V extends ProtocolVersionInput> =
+  V extends `${infer Major}.${infer Minor}.${string}` ? `${Major}.${Minor}.0` : `${V}.0`;
 
-type SchemasFor<V extends ProtocolVersionInput> = (typeof VERSION_SCHEMAS)[MajorMinor<V> &
+type SchemasFor<V extends ProtocolVersionInput> = (typeof VERSION_SCHEMAS)[ResolvedVersion<V> &
   SupportedVersion];
 
 /**
@@ -85,18 +90,18 @@ export type OpportunityDetailsFor<V extends ProtocolVersionInput> = z.infer<
 const VERSION_PATTERN = /^(\d+)\.(\d+)(?:\.\d+)?$/;
 
 /**
- * Resolves a version input to its supported `MAJOR.MINOR` key, matching on
- * major and minor only.
+ * Resolves a version input to the supported version, matching on major and
+ * minor only.
  *
  * @throws {Error} If the version is malformed or not supported
  */
 export function resolveVersion(version: string): SupportedVersion {
   const match = VERSION_PATTERN.exec(version);
-  const key = match ? `${Number(match[1])}.${Number(match[2])}` : undefined;
-  if (key === undefined || !(SUPPORTED_VERSIONS as readonly string[]).includes(key)) {
+  const resolved = match ? `${Number(match[1])}.${Number(match[2])}.0` : undefined;
+  if (resolved === undefined || !(SUPPORTED_VERSIONS as readonly string[]).includes(resolved)) {
     throw new Error(
       `Unsupported protocol version: "${version}". Supported versions: ${SUPPORTED_VERSIONS.join(", ")}.`
     );
   }
-  return key as SupportedVersion;
+  return resolved as SupportedVersion;
 }

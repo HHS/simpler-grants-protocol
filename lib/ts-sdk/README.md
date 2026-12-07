@@ -137,6 +137,7 @@ import { VersionedClient } from "@common-grants/sdk/experimental/client";
 
 const client = new VersionedClient({ baseUrl: "https://api.example.org", protocolVersion: "0.4" });
 const opps = await client.opportunities.list(); // items parsed with the v0.4 schema
+const latest = await client.forVersion("0.6").opportunities.list(); // same client, v0.6 schema
 ```
 
 ### API Client

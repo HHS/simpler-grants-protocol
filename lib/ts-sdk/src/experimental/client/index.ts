@@ -20,5 +20,6 @@ export {
   type OpportunityBaseFor,
   type OpportunityDetailsFor,
   type ProtocolVersionInput,
+  type ResolvedVersion,
   type SupportedVersion,
 } from "./versions.js";

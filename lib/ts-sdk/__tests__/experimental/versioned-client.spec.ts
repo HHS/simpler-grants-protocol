@@ -5,11 +5,11 @@
 
 import { describe, it, expect, expectTypeOf, beforeAll, afterAll, afterEach } from "vitest";
 import { http, HttpResponse, setupServer, createPaginatedHandler } from "../utils/mock-fetch.js";
-import { VersionError, VersionMismatchError } from "@/client";
+import { Auth, VersionError, VersionMismatchError } from "@/client";
 import { VersionedClient, SUPPORTED_VERSIONS, LATEST_VERSION } from "@/experimental/client/index";
 import type * as V04 from "@/experimental/schemas/v0_4/index";
 import type * as V06 from "@/experimental/schemas/v0_6/index";
-import type { OppFilters } from "@/types";
+import { FilterError } from "@/extensions";
 
 // ############################################################################
 // Fixtures
@@ -82,8 +82,8 @@ describe("VersionedClient", () => {
 
       expect(client.protocolVersion).toBe("0.6.0");
       expect(received).toBe("0.6.0");
-      expect(LATEST_VERSION).toBe("0.6");
-      expect(SUPPORTED_VERSIONS).toEqual(["0.4", "0.5", "0.6"]);
+      expect(LATEST_VERSION).toBe("0.6.0");
+      expect(SUPPORTED_VERSIONS).toEqual(["0.4.0", "0.5.0", "0.6.0"]);
     });
 
     it.each(["0.5", "0.5.0", "0.5.3"] as const)("normalizes %s to 0.5.0", async input => {
@@ -173,7 +173,7 @@ describe("VersionedClient", () => {
 
     it("search posts query and filters and parses per version", async () => {
       let body: unknown;
-      const filters: OppFilters = { status: { operator: "in", value: ["open"] } };
+      const filters = { status: { operator: "in", value: ["open"] } };
       server.use(
         http.post("/common-grants/opportunities/search", async ({ request }) => {
           body = await request.json();
@@ -218,6 +218,23 @@ describe("VersionedClient", () => {
       expect("funders" in result.items[0]).toBe(false);
     });
 
+    it("search rejects an invalid filter before sending a request", async () => {
+      let requests = 0;
+      server.use(
+        http.post("/common-grants/opportunities/search", () => {
+          requests++;
+          return HttpResponse.json({});
+        })
+      );
+
+      const search = v06Client().opportunities.search({
+        filters: { status: { operator: "in", value: "open" } },
+      });
+
+      await expect(search).rejects.toBeInstanceOf(FilterError);
+      expect(requests).toBe(0);
+    });
+
     it("search fetches a single page when page is set", async () => {
       let body: unknown;
       server.use(
@@ -242,6 +259,50 @@ describe("VersionedClient", () => {
     });
   });
 
+  describe("forVersion", () => {
+    it("reads two versions through one client", async () => {
+      const sent: (string | null)[] = [];
+      server.use(
+        http.get(getUrl, ({ request }) => {
+          sent.push(request.headers.get("CG-Version"));
+          return HttpResponse.json(detailsEnvelope);
+        })
+      );
+
+      const client = new VersionedClient({ baseUrl: BASE_URL });
+      const latest = await client.opportunities.get(OPP_ID);
+      const old = await client.forVersion("0.4").opportunities.get(OPP_ID);
+
+      expect(sent).toEqual(["0.6.0", "0.4.0"]);
+      expect(latest.awards?.[0].title).toBe("Example Award");
+      expect("awards" in old).toBe(false);
+      expect("funders" in old).toBe(false);
+      expect(client.protocolVersion).toBe("0.6.0");
+    });
+
+    it("keeps the config and auth of the original client", async () => {
+      let headers: Headers | undefined;
+      server.use(
+        http.get(getUrl, ({ request }) => {
+          headers = request.headers;
+          return HttpResponse.json(detailsEnvelope);
+        })
+      );
+
+      const client = new VersionedClient({ baseUrl: BASE_URL, auth: Auth.bearer("token-123") });
+      await client.forVersion("0.5.0").opportunities.get(OPP_ID);
+
+      expect(headers?.get("Authorization")).toBe("Bearer token-123");
+      expect(headers?.get("CG-Version")).toBe("0.5.0");
+    });
+
+    it("throws for an unsupported version", () => {
+      const client = new VersionedClient({ baseUrl: BASE_URL });
+
+      expect(() => client.forVersion("0.3" as never)).toThrow(/0\.4\.0, 0\.5\.0, 0\.6\.0/);
+    });
+  });
+
   describe("types", () => {
     it("infers version-specific result types", () => {
       const v04 = new VersionedClient({ baseUrl: BASE_URL, protocolVersion: "0.4.0" });
@@ -254,6 +315,12 @@ describe("VersionedClient", () => {
       expectTypeOf(v04.opportunities.list)
         .returns.resolves.toHaveProperty("items")
         .items.toEqualTypeOf<V04.OpportunityBase>();
+
+      expectTypeOf(v04.protocolVersion).toEqualTypeOf<"0.4.0">();
+      expectTypeOf(latest.protocolVersion).toEqualTypeOf<"0.6.0">();
+      expectTypeOf(
+        latest.forVersion("0.4").opportunities.get
+      ).returns.resolves.toEqualTypeOf<V04.OpportunityDetails>();
 
       // @ts-expect-error A non-default version type needs a matching protocolVersion
       void new VersionedClient<"0.4">({ baseUrl: BASE_URL });

@@ -13,6 +13,7 @@ import {
   type OpportunityBaseFor,
   type OpportunityDetailsFor,
   type ProtocolVersionInput,
+  type ResolvedVersion,
 } from "./versions.js";
 
 /**
@@ -52,11 +53,16 @@ export interface VersionedClientConfig<
  *   protocolVersion: "0.4.0",
  * });
  * const opp = await client.opportunities.get("ac201443-5480-4e36-9799-a39765225153");
+ *
+ * // Read another version through the same client
+ * const latest = await client.forVersion("0.6.0").opportunities.list();
  * ```
  */
 export class VersionedClient<V extends ProtocolVersionInput = typeof LATEST_VERSION> {
   /** The protocol version sent as `CG-Version`, as `MAJOR.MINOR.0`. */
-  public readonly protocolVersion: string;
+  public readonly protocolVersion: ResolvedVersion<V>;
+
+  private readonly baseConfig: Omit<VersionedClientConfig, "protocolVersion">;
 
   /** Opportunities parsed with the version's schemas. */
   public readonly opportunities: VersionedOpportunities<
@@ -74,15 +80,27 @@ export class VersionedClient<V extends ProtocolVersionInput = typeof LATEST_VERS
       : [config: VersionedClientConfig<V> & { protocolVersion: V }]
   ) {
     const { protocolVersion, ...baseConfig } = config;
-    const key = resolveVersion(protocolVersion ?? LATEST_VERSION);
-    this.protocolVersion = `${key}.0`;
+    const resolved = resolveVersion(protocolVersion ?? LATEST_VERSION);
+    this.protocolVersion = resolved as ResolvedVersion<V>;
+    this.baseConfig = baseConfig;
 
-    const client = new Client({ ...baseConfig, version: this.protocolVersion });
-    const schemas = VERSION_SCHEMAS[key];
+    const client = new Client({ ...baseConfig, version: resolved });
+    const schemas = VERSION_SCHEMAS[resolved];
     this.opportunities = new VersionedOpportunities(
       client,
       schemas.OpportunityBaseSchema,
       schemas.OpportunityDetailsSchema
     ) as VersionedOpportunities<OpportunityBaseFor<V>, OpportunityDetailsFor<V>>;
+  }
+
+  /**
+   * Returns a client for another protocol version with the same config and
+   * auth. This client is left unchanged.
+   *
+   * @throws {Error} If `version` is not a supported version
+   */
+  forVersion<W extends ProtocolVersionInput>(version: W): VersionedClient<W> {
+    const Pinned = VersionedClient as new (config: VersionedClientConfig<W>) => VersionedClient<W>;
+    return new Pinned({ ...this.baseConfig, protocolVersion: version });
   }
 }

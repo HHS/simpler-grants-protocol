@@ -12,7 +12,8 @@ import {
   OppFiltersSchema,
   PaginatedSchema,
 } from "../../schemas/index.js";
-import type { OppFilters, OppSearchRequest } from "../../types.js";
+import { classifyFilters } from "../../extensions/custom-filters.js";
+import type { OppSearchRequest } from "../../types.js";
 
 const BASE_PATH = "/common-grants/opportunities";
 
@@ -31,8 +32,12 @@ export type VersionedListOptions = Omit<FetchManyOptions, "schema" | "method" | 
 export interface VersionedSearchOptions extends VersionedListOptions {
   /** Text query to search for in opportunity titles and descriptions */
   query?: string;
-  /** Request filters, sent as-is in the search body */
-  filters?: OppFilters;
+  /**
+   * Flat filter bag (filter name to `{ operator, value }`), classified into the
+   * request body as in `client.opportunities.search`. An invalid value throws
+   * `FilterError` before the request is sent.
+   */
+  filters?: Record<string, { operator: string; value: unknown }>;
 }
 
 /**
@@ -88,13 +93,14 @@ export class VersionedOpportunities<TBase, TDetails> {
   /**
    * Search opportunities, auto-paginating unless `page` is set.
    *
+   * @throws {FilterError} If a filter value is invalid (before any request)
    * @throws {Error} If the request fails
    */
   async search(options?: VersionedSearchOptions): Promise<SearchResult<TBase>> {
     const { query, filters, ...fetchOptions } = options ?? {};
     const body: OppSearchRequest = {};
     if (query) body.search = query;
-    if (filters) body.filters = filters;
+    if (filters) body.filters = classifyFilters({}, "opportunities", "search", filters);
 
     if (fetchOptions.page === undefined) {
       const result = await this.client.fetchMany(`${BASE_PATH}/search`, {
