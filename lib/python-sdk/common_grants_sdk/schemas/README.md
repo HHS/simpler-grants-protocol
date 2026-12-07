@@ -424,7 +424,7 @@ These shared models now follow Core more closely. Opportunities and plugins that
 
 ## Version discovery
 
-Protocol v0.6.0 adds `GET /common-grants/versions`, which lists the protocol versions an API serves. A client usually calls it first, before it knows which version to request. Parse the response with `VersionDiscovery`:
+Protocol v0.6.0 adds `GET /common-grants/versions`, which lists the protocol versions an API serves. A client usually calls it first, before it knows which version to request. The response carries the discovery object under `data` (`{status, message, data}`), so parse the body's `data` with `VersionDiscovery`:
 
 ```python
 from common_grants_sdk.schemas import VersionDiscovery
@@ -508,7 +508,7 @@ Unlike other core models, the discovery models accept fields they don't declare,
 | `AwdFilters`, `AwdDefaultFilters` | Award search filters |
 | `AwdSorting`, `AwdSortBy` | Award search sorting |
 | `AwardsListRequest`, `AwardGetRequest`, `AwdSearchRequest` | Award route requests |
-| `VersionDiscovery` | The `GET /common-grants/versions` response: the versions an API serves, its default, and per-route `operations` overrides (see [Version discovery](#version-discovery)) |
+| `VersionDiscovery` | The `data` of the `GET /common-grants/versions` response: the versions an API serves, its default, and per-route `operations` overrides (see [Version discovery](#version-discovery)) |
 | `OperationVersions` | The versions a single route serves, when they differ from the API-wide values |
 | `UpcomingDefault`, `VersionRetirement` | A scheduled default-version change, and a deprecated version's `deprecation` and optional `sunset` |
 
