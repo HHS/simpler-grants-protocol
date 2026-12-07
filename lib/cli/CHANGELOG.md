@@ -1,5 +1,41 @@
 # @common-grants/cli
 
+## [0.6.0](https://github.com/HHS/simpler-grants-protocol/compare/@common-grants/cli@0.5.0...@common-grants/cli@0.6.0) (2026-12-07)
+
+
+### ⚠ BREAKING CHANGES
+
+* **core:** v0.6.0 ([#1427](https://github.com/HHS/simpler-grants-protocol/issues/1427))
+* **core:** v0.6.0 servers must accept `CG-Version` and return the required `CG-Version-Served` response header on protocol routes (existing v0.1.0–v0.5.0 contracts and clients are unchanged)
+* **core:** v0.6.0 protocol routes must declare 400 (`version.malformed`, `version.conflict`) and 406 (`version.unsupported`, `version.retired`) version errors
+* **cli:** `cg check spec` defaults to protocol version `0.6.0` and checks for version headers; pass `--protocol-version 0.5.0` when validating v0.5.0 specs
+
+### Features
+
+* **cli:** check the version negotiation headers in cg check spec ([40834fe](https://github.com/HHS/simpler-grants-protocol/commit/40834fe18ff120eed2fd3a8462188c49569724bb))
+* **core:** add customFields to AwardBase ([#1472](https://github.com/HHS/simpler-grants-protocol/issues/1472)) ([eb0e1e2](https://github.com/HHS/simpler-grants-protocol/commit/eb0e1e2f664827a6f9d6bbd268b1a77103ed211a))
+* **core:** add searchInfo to the opportunity and award search responses ([40834fe](https://github.com/HHS/simpler-grants-protocol/commit/40834fe18ff120eed2fd3a8462188c49569724bb))
+* **core:** add the version errors to every route ([#1414](https://github.com/HHS/simpler-grants-protocol/issues/1414)) ([40834fe](https://github.com/HHS/simpler-grants-protocol/commit/40834fe18ff120eed2fd3a8462188c49569724bb))
+* **core:** add the version negotiation headers to every route ([#1401](https://github.com/HHS/simpler-grants-protocol/issues/1401)) ([40834fe](https://github.com/HHS/simpler-grants-protocol/commit/40834fe18ff120eed2fd3a8462188c49569724bb))
+* **core:** add the versions discovery route ([#1399](https://github.com/HHS/simpler-grants-protocol/issues/1399)) ([40834fe](https://github.com/HHS/simpler-grants-protocol/commit/40834fe18ff120eed2fd3a8462188c49569724bb))
+* **core:** v0.6.0 ([#1427](https://github.com/HHS/simpler-grants-protocol/issues/1427)) ([40834fe](https://github.com/HHS/simpler-grants-protocol/commit/40834fe18ff120eed2fd3a8462188c49569724bb))
+
+
+### Bug Fixes
+
+* **cli:** bump semver to ^7.8.6 ([#1488](https://github.com/HHS/simpler-grants-protocol/issues/1488)) ([79fe193](https://github.com/HHS/simpler-grants-protocol/commit/79fe1932517adbace562a1446c458de32ca29415))
+* **cli:** refresh v0.4.0 and v0.5.0 base specs from core ([#1417](https://github.com/HHS/simpler-grants-protocol/issues/1417)) ([6956eeb](https://github.com/HHS/simpler-grants-protocol/commit/6956eebddd8f0379decd96a1851bf57ec2837202))
+* **cli:** run cg compile under pnpm ([#1363](https://github.com/HHS/simpler-grants-protocol/issues/1363)) ([8502651](https://github.com/HHS/simpler-grants-protocol/commit/85026513f8a3c9da782247acddd4f9e2b3b72118))
+* **core:** address v0.6.0 release review findings ([#1453](https://github.com/HHS/simpler-grants-protocol/issues/1453)) ([919baa2](https://github.com/HHS/simpler-grants-protocol/commit/919baa24965f23d5785b303a32998bbd8e715250))
+* **core:** give timestamp examples a UTC offset ([#1342](https://github.com/HHS/simpler-grants-protocol/issues/1342)) ([d4958fa](https://github.com/HHS/simpler-grants-protocol/commit/d4958faf3ac2ee9a6e03a63acf12f2039a88c2a5))
+* **core:** use integer, not int32, for pagination fields ([#1422](https://github.com/HHS/simpler-grants-protocol/issues/1422)) ([40834fe](https://github.com/HHS/simpler-grants-protocol/commit/40834fe18ff120eed2fd3a8462188c49569724bb))
+
+
+### Documentation
+
+* **website:** start the Python guide from the FastAPI template repository ([#1340](https://github.com/HHS/simpler-grants-protocol/issues/1340)) ([9e160b1](https://github.com/HHS/simpler-grants-protocol/commit/9e160b1ba2418ab1824826fd992558a8179a4a60))
+* **website:** start the TypeScript guide from the Hono template repository ([#1341](https://github.com/HHS/simpler-grants-protocol/issues/1341)) ([c184eaa](https://github.com/HHS/simpler-grants-protocol/commit/c184eaad9bc82063a0ba34eef37271c3b27161d5))
+
 ## [0.5.0](https://github.com/HHS/simpler-grants-protocol/compare/@common-grants/cli@0.4.1...@common-grants/cli@0.5.0) (2026-10-27)
 
 
