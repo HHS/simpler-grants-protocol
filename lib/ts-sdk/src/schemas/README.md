@@ -412,7 +412,7 @@ Other generic response schemas include `OkSchema(T)`, `SortedSchema(T)`, `Filter
 
 ### Version discovery
 
-Protocol v0.6.0 adds `GET /common-grants/versions`, which lists the protocol versions an API serves. A client usually calls it first, before it knows which version to request. Parse the response with `VersionDiscoverySchema`:
+Protocol v0.6.0 adds `GET /common-grants/versions`, which lists the protocol versions an API serves. A client usually calls it first, before it knows which version to request. The response carries the discovery model under `data`, so parse the full body with `OkSchema(VersionDiscoverySchema)`, or its `data` with `VersionDiscoverySchema`:
 
 ```ts
 import { VersionDiscoverySchema } from "@common-grants/sdk/schemas";
