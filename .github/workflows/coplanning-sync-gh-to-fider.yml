@@ -6,6 +6,8 @@ on:
       - ".github/automations/coplanning/**"
       - ".github/workflows/coplanning-sync-gh-to-fider.yml"
   workflow_dispatch: # for manual runs
+  schedule:
+    - cron: "0 0 * * *" # run daily at midnight
 
 permissions:
   issues: read
@@ -19,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
 
     env:
-      GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GITHUB_API_TOKEN: ${{ secrets.GH_PROJECT_ACCESS_TOKEN }}
       FIDER_API_TOKEN: ${{ secrets.FIDER_TOKEN }}
       FIDER_BOARD: "commongrants"
 
@@ -32,10 +34,15 @@ jobs:
         with:
           python-version: "3.13"
 
+      - name: Run unit tests
+        if: github.event_name == 'pull_request'
+        run: python -m unittest discover -s tests -v
+
       - name: Run script (dry run)
         # Dependabot and fork PRs run without repository secrets; skip the dry
-        # run there instead of failing on the missing token.
-        if: github.event_name == 'pull_request' && env.FIDER_API_TOKEN != ''
+        # run there instead of failing on missing FIDER_TOKEN or
+        # GH_PROJECT_ACCESS_TOKEN.
+        if: github.event_name == 'pull_request' && env.FIDER_API_TOKEN != '' && env.GITHUB_API_TOKEN != ''
         run: |
           python run.py \
             --org "${{ github.repository_owner }}" \
@@ -44,11 +51,13 @@ jobs:
             --issue-section "Summary" \
             --platform "fider" \
             --sync-direction "github-to-platform" \
+            --project 17 \
+            --state "all" \
             --update-existing \
             --dry-run
 
       - name: Run script (real run)
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
         run: |
           python run.py \
             --org "${{ github.repository_owner }}" \
@@ -57,4 +66,6 @@ jobs:
             --issue-section "Summary" \
             --platform "fider" \
             --sync-direction "github-to-platform" \
+            --project 17 \
+            --state "all" \
             --update-existing

@@ -36,11 +36,12 @@ class CliArgs:
     sync_direction: str = "github-to-platform"
     state: str = "open"
     batch: int = 100
+    project: int | None = None
     update_existing: bool = False
     dry_run: bool = False
 
 
-def parse_args() -> CliArgs:
+def parse_args(argv: list[str] | None = None) -> CliArgs:
     """Parse command line arguments and return a CliArgs dataclass."""
     parser = argparse.ArgumentParser(
         description="Load GitHub issues into Fider or FeatureBase board"
@@ -65,8 +66,19 @@ def parse_args() -> CliArgs:
         choices=["fider", "featurebase"],
         help="Platform to use (fider or featurebase)",
     )
-    parser.add_argument("--state", default="open", help="GitHub issue state")
+    parser.add_argument(
+        "--state",
+        default="open",
+        choices=["open", "closed", "all"],
+        help="GitHub issue state",
+    )
     parser.add_argument("--batch", type=int, default=100, help="Batch size")
+    parser.add_argument(
+        "--project",
+        type=int,
+        default=None,
+        help="GitHub project number to read Status from (e.g. 17)",
+    )
     parser.add_argument(
         "--update-existing",
         action="store_true",
@@ -74,7 +86,7 @@ def parse_args() -> CliArgs:
     )
     parser.add_argument("--dry-run", action="store_true", help="Dry run mode")
 
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     return CliArgs(
         org=args.org,
         repo=args.repo,
@@ -84,6 +96,7 @@ def parse_args() -> CliArgs:
         sync_direction=args.sync_direction,
         state=args.state,
         batch=args.batch,
+        project=args.project,
         update_existing=args.update_existing,
         dry_run=args.dry_run,
     )
@@ -96,13 +109,14 @@ def parse_args() -> CliArgs:
 
 def sync_github_to_fider(args: CliArgs) -> None:
     """Fetch GitHub issues and use them to populate a Fider board."""
-    # Fetch GitHub issues
+    # Fetch GitHub issues (including Project Status when --project is provided)
     github_issues = github.fetch_github_issues(
         org=args.org,
         repo=args.repo,
         label=args.label,
         state=args.state,
         batch=args.batch,
+        project=args.project,
     )
 
     # Fetch Fider posts

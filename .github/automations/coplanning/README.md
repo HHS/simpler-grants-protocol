@@ -4,16 +4,20 @@ This script syncs data between GitHub and Fider for the Co-planning project.
 
 ## Usage
 
-This CLI script supports two major syncing workflows:
+This CLI script supports two syncing workflows:
 
-- **GitHub to Fider:** Populate the Fider board with the latest GitHub issues
-- **Fider to GitHub:** Update the GitHub issue description with a link to the Fider post and the vote count
+- **GitHub to Fider:** Populate the Fider board from collaborator-authored GitHub issues and sync in-progress and closed statuses from GitHub and Project 17 (`Simpler Grants Product & Delivery`).
+- **Fider to GitHub:** Update open GitHub issue descriptions with a link to the Fider post and its vote count.
 
 ### Syncing GitHub to Fider
 
-To populate the Fider board with GitHub issues that have the [`co-planning` label](https://github.com/HHS/simpler-grants-protocol/issues?q=state%3Aopen%20label%3Aco-planning), you can manually trigger the "Co-planning: Sync GitHub to Fider" workflow.
+The **Co-planning: Sync GitHub to Fider** workflow (`.github/workflows/coplanning-sync-gh-to-fider.yml`) runs:
 
-Behind the scenes this workflow makes the following CLI call:
+- **Daily on a schedule** at 12:00 AM UTC (`0 0 * * *`), matching the Fider-to-GitHub workflow.
+- **Manually** via `workflow_dispatch`.
+- **On pull requests** touching `.github/automations/coplanning/**` or the workflow file: unit tests always run, and the live `--dry-run` step runs whenever both `FIDER_TOKEN` and `GH_PROJECT_ACCESS_TOKEN` secrets are available (skipping cleanly on fork and Dependabot PRs).
+
+Behind the scenes, this workflow runs:
 
 ```bash
 python run.py \
@@ -23,14 +27,37 @@ python run.py \
     --issue-section "Summary" \
     --platform "fider" \
     --sync-direction "github-to-platform" \
+    --project 17 \
+    --state "all" \
     --update-existing
 ```
 
+#### Collaborator gate
+
+To prevent external contributors from auto-creating Fider posts through the `co-planning` issue template, new Fider posts and title/description updates are only synced for **open** `co-planning` issues whose `author_association` is `OWNER`, `MEMBER`, or `COLLABORATOR`. Issues authored by `CONTRIBUTOR`, `NONE`, or other non-collaborator associations are logged and skipped for post creation and content updates.
+
+Closed `co-planning` issues never create new Fider posts or overwrite existing titles and descriptions.
+
+#### Project 17 and closed status mapping
+
+When `--project 17` is supplied, the GitHub-to-Fider sync fetches both open and closed `co-planning` issues via paginated GitHub GraphQL (including their Project 17 `Status` field) and fetches all Fider posts via `GET /api/v1/posts?view=all&limit=all`.
+
+Status transitions are **forward-only** (existing Fider statuses are never downgraded, and posts already at the target or a terminal status are not re-updated):
+
+| GitHub state / signal | Current Fider status | Target Fider status | Notes |
+| --- | --- | --- | --- |
+| Open + Project 17 Status `In Progress` or `In Review` | `open`, `planned` | `started` | Never downgrades `started` or terminal posts; `Todo` / `Blocked` / unset status leaves Fider unchanged |
+| Closed + `state_reason: COMPLETED` | `open`, `planned`, `started` | `completed` | Skipped if Fider is already `completed`, `declined`, or `duplicate` |
+| Closed + `state_reason: NOT_PLANNED` | `open`, `planned`, `started` | `declined` | Skipped if Fider is already `completed`, `declined`, or `duplicate` |
+| Closed + `state_reason: DUPLICATE` | Any | *(skipped)* | Logged and skipped; Fider `duplicate` requires `originalNumber` to merge votes manually |
+
+Each automated status transition includes a short public-facing response linking back to the GitHub issue via `PUT /api/v1/posts/{number}/status`.
+
 ### Syncing Fider to GitHub
 
-By default, this workflow will run once a day at 12:00 AM UTC. You can manually trigger the "Co-planning: Sync Fider to GitHub" workflow to update the GitHub issue description with the Fider post description and the vote count.
+The **Co-planning: Sync Fider to GitHub** workflow (`.github/workflows/coplanning-sync-fider-to-gh.yml`) runs daily at 12:00 AM UTC (`0 0 * * *`), on manual `workflow_dispatch`, and as a `--dry-run` on pull requests (when `FIDER_TOKEN` is available). It does not query Project 17 and only needs the default `GITHUB_TOKEN`.
 
-Behind the scenes this workflow makes the following CLI call. Note that it's basically the same as the GitHub to Fider sync workflow but with the sync direction reversed (i.e. `platform-to-github`).
+Behind the scenes, this workflow runs:
 
 ```bash
 python run.py \
@@ -42,6 +69,22 @@ python run.py \
     --sync-direction "platform-to-github"
 ```
 
+## Required tokens and secrets
+
+### GitHub Actions workflow secrets
+
+| Secret | Mapped env var | Used by | Purpose |
+| --- | --- | --- | --- |
+| `GH_PROJECT_ACCESS_TOKEN` | `GITHUB_API_TOKEN` | `coplanning-sync-gh-to-fider.yml` | Read repository issues and HHS Project 17 Status via GitHub GraphQL |
+| `FIDER_TOKEN` | `FIDER_API_TOKEN` | Both co-planning workflows | Read Fider posts and create/update posts and statuses on `commongrants.fider.io` |
+| `GITHUB_TOKEN` (automatic) | `GITHUB_API_TOKEN` | `coplanning-sync-fider-to-gh.yml` | Read open repository issues and update their `### Fider` section (`issues: write`) |
+
+### Local environment variables
+
+- `GITHUB_API_TOKEN`: GitHub token (requires Project read access when `--project` is specified)
+- `FIDER_API_TOKEN`: Fider API token for `commongrants.fider.io`
+- `FIDER_BOARD`: Fider board subdomain (e.g. `commongrants` for `commongrants.fider.io`)
+
 ## Configuring the sync behavior
 
 The CLI supports the following options:
@@ -49,32 +92,38 @@ The CLI supports the following options:
 - `--org`: The GitHub organization that owns the repository
 - `--repo`: The GitHub repository to sync data from
 - `--label`: The GitHub issue label to sync data from
-- `--state`: The GitHub issue state to sync data from (e.g. `open`, `closed`, `all`), defaults to `open`
-- `--batch`: The number of issues to sync at a time, defaults to `100` which is the max batch size for the GitHub API
+- `--state`: The GitHub issue state to sync (`open`, `closed`, or `all`), defaults to `open`
+- `--batch`: The number of issues to fetch per page, defaults to `100` (capped at GitHub's max of `100`)
+- `--project`: Optional GitHub Project number (e.g. `17`) to read `Status` from via GraphQL
 - `--issue-section`: The section of the GitHub issue body to use for the Fider post description
-- `--platform`: The platform to sync to (currently only `fider` is supported) but it could be extended to other platforms in the future
-- `--sync-direction`: The direction of the sync `github-to-platform` or `platform-to-github`
-- `--update-existing`: Whether to update existing posts on the platform with the latest GitHub issue data
-- `--dry-run`: Whether to run the sync in dry run mode (e.g. log the insert or update but don't actually perform them)
+- `--platform`: The platform to sync to (`fider` or `featurebase`)
+- `--sync-direction`: The direction of the sync (`github-to-platform` or `platform-to-github`)
+- `--update-existing`: Whether to update the title and description of existing posts for open collaborator issues
+- `--dry-run`: Log planned creates, updates, skips, and status transitions without writing to Fider or GitHub
 
-## Local development
+## Local development and testing
 
-Before running the script locally, you can use the `loadenv.sh` script to load the environment variables from a local `.env` file.
+This automation uses only the Python standard library (no third-party dependencies to install).
+
+Run the unit tests locally (no tokens required):
 
 ```bash
-source loadenv.sh
-python run.py \
-    --org "HHS" \
-    --repo "simpler-grants-gov" \
-    --label "Coplanning Proposal" \
-    --issue-section "Summary" \
-    --platform "fider" \
-    --sync-direction "platform-to-github"
+python -m unittest discover -s tests -v
 ```
 
-The environment variables that need to be set are:
-- `GITHUB_API_TOKEN`: The GitHub API token
-- `FIDER_API_TOKEN`: The Fider API token
-- `FIDER_BOARD`: The name of the Fider board to sync to (e.g. `commongrants` for the CommonGrants.Fider.io board)
+To run the script locally with a `.env` file, load the variables with `load_env.sh` and use `--dry-run` before running against a live board:
 
-You can also run the script with the `--dry-run` flag to see what would be done without actually performing the actions.
+```bash
+source load_env.sh
+python run.py \
+    --org "HHS" \
+    --repo "simpler-grants-protocol" \
+    --label "co-planning" \
+    --issue-section "Summary" \
+    --platform "fider" \
+    --sync-direction "github-to-platform" \
+    --project 17 \
+    --state "all" \
+    --update-existing \
+    --dry-run
+```
