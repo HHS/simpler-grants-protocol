@@ -1,5 +1,24 @@
 # @common-grants/cli
 
+## [0.6.0](https://github.com/HHS/simpler-grants-protocol/compare/@common-grants/cli@0.5.0...@common-grants/cli@0.6.0) (2026-12-07)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cli:** `cg check spec` defaults to protocol version `0.6.0` and checks for version headers; pass `--protocol-version 0.5.0` when validating v0.5.0 specs
+
+### Features
+
+* **cli:** bundle protocol v0.6.0 base spec and check version negotiation headers in `cg check spec` ([#1418](https://github.com/HHS/simpler-grants-protocol/issues/1418)) ([40834fe](https://github.com/HHS/simpler-grants-protocol/commit/40834fe18ff120eed2fd3a8462188c49569724bb))
+
+
+### Bug Fixes
+
+* **cli:** bump `semver` to `^7.8.6` ([#1488](https://github.com/HHS/simpler-grants-protocol/issues/1488)) ([79fe193](https://github.com/HHS/simpler-grants-protocol/commit/79fe1932517adbace562a1446c458de32ca29415))
+* **cli:** merge `integer` and `number` types across `allOf` in `cg check spec` ([#1453](https://github.com/HHS/simpler-grants-protocol/issues/1453)) ([919baa2](https://github.com/HHS/simpler-grants-protocol/commit/919baa24965f23d5785b303a32998bbd8e715250))
+* **cli:** refresh v0.4.0 and v0.5.0 base specs from core ([#1417](https://github.com/HHS/simpler-grants-protocol/issues/1417)) ([6956eeb](https://github.com/HHS/simpler-grants-protocol/commit/6956eebddd8f0379decd96a1851bf57ec2837202))
+* **cli:** run `cg compile` under pnpm ([#1363](https://github.com/HHS/simpler-grants-protocol/issues/1363)) ([8502651](https://github.com/HHS/simpler-grants-protocol/commit/85026513f8a3c9da782247acddd4f9e2b3b72118))
+
 ## [0.5.0](https://github.com/HHS/simpler-grants-protocol/compare/@common-grants/cli@0.4.1...@common-grants/cli@0.5.0) (2026-10-27)
 
 
