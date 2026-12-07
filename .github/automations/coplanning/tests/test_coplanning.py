@@ -171,6 +171,7 @@ class FiderFetchAndParseTests(unittest.TestCase):
                 "number": 6,
                 "votesCount": 8,
                 "status": "open",
+                "user": {"role": "administrator"},
                 "description": (
                     "Summary\n\n**Technical details**\n"
                     "For more information, see the "
@@ -199,6 +200,7 @@ class FiderFetchAndParseTests(unittest.TestCase):
                 "number": 2,
                 "votesCount": 7,
                 "status": "Completed",
+                "user": {"role": "administrator"},
                 "description": (
                     "Related to [GitHub issue](https://github.com/HHS/simpler-grants-protocol/issues/1).\n"
                     "For more information, see the "
@@ -209,12 +211,14 @@ class FiderFetchAndParseTests(unittest.TestCase):
                 "number": 99,
                 "votesCount": 1,
                 "status": "open",
+                "user": {"role": "administrator"},
                 "description": "No GitHub link here",
             },
             {
                 "number": 100,
                 "votesCount": 0,
                 "status": "open",
+                "user": {"role": "administrator"},
                 "description": None,
             },
         ]
@@ -245,12 +249,38 @@ class FiderFetchAndParseTests(unittest.TestCase):
         with patch("fider.make_request", return_value=[]):
             self.assertEqual(fider.fetch_posts(), {})
 
-    def test_parse_posts_collision_prefers_staff_then_active_then_newest(self) -> None:
+    def test_parse_posts_ignores_non_staff_posts_and_resolves_collisions(self) -> None:
         issue_url = "https://github.com/HHS/simpler-grants-protocol/issues/323"
         desc = f"Summary\n\nFor more information, see the [GitHub issue]({issue_url})"
-        # Newer visitor post arrives first, older administrator post arrives second;
-        # administrator post must win.
-        posts_visitor_vs_admin = [
+
+        # A lone visitor post (or missing user role) must be ignored and logged so
+        # external Fider visitors cannot trigger admin status updates or front-run issues.
+        for bad_post in (
+            {
+                "number": 99,
+                "votesCount": 1,
+                "status": "open",
+                "user": {"role": "visitor"},
+                "description": desc,
+            },
+            {
+                "number": 98,
+                "votesCount": 0,
+                "status": "open",
+                "description": desc,
+            },
+        ):
+            with (
+                self.subTest(post_number=bad_post["number"]),
+                self.assertLogs(utils.logger, level="INFO") as logs,
+            ):
+                parsed_bad = fider.parse_posts([bad_post], "https://commongrants.fider.io")
+            self.assertEqual(parsed_bad, {})
+            self.assertTrue(any("Ignoring Fider post" in line for line in logs.output))
+
+        # Newer visitor post arrives before older collaborator post: visitor post is
+        # ignored and collaborator post is kept.
+        posts_visitor_vs_collab = [
             {
                 "number": 99,
                 "votesCount": 1,
@@ -262,14 +292,14 @@ class FiderFetchAndParseTests(unittest.TestCase):
                 "number": 4,
                 "votesCount": 5,
                 "status": "open",
-                "user": {"role": "administrator"},
+                "user": {"role": "collaborator"},
                 "description": desc,
             },
         ]
-        parsed = fider.parse_posts(posts_visitor_vs_admin, "https://commongrants.fider.io")
+        parsed = fider.parse_posts(posts_visitor_vs_collab, "https://commongrants.fider.io")
         self.assertEqual(parsed[issue_url].number, 4)
 
-        # Newer active post vs older declined post (same role): active post must win.
+        # Active post beats terminal post regardless of API ordering.
         posts_active_vs_terminal = [
             {
                 "number": 20,
@@ -288,12 +318,30 @@ class FiderFetchAndParseTests(unittest.TestCase):
         ]
         parsed2 = fider.parse_posts(posts_active_vs_terminal, "https://commongrants.fider.io")
         self.assertEqual(parsed2[issue_url].number, 20)
-
-        # Older active post vs newer declined post (same role): active post still wins.
         parsed3 = fider.parse_posts(
             list(reversed(posts_active_vs_terminal)), "https://commongrants.fider.io"
         )
         self.assertEqual(parsed3[issue_url].number, 20)
+
+        # Two active staff posts: first (newest in Fider view=all order) wins.
+        posts_two_active = [
+            {
+                "number": 25,
+                "votesCount": 2,
+                "status": "open",
+                "user": {"role": "administrator"},
+                "description": desc,
+            },
+            {
+                "number": 10,
+                "votesCount": 8,
+                "status": "planned",
+                "user": {"role": "administrator"},
+                "description": desc,
+            },
+        ]
+        parsed4 = fider.parse_posts(posts_two_active, "https://commongrants.fider.io")
+        self.assertEqual(parsed4[issue_url].number, 25)
 
 
 class CollaboratorFilteringTests(unittest.TestCase):

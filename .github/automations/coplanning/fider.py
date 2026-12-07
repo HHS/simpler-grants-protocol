@@ -63,21 +63,9 @@ def fetch_posts() -> dict[str, PostData]:
     return parse_posts(posts, fider_url)
 
 
-def _post_priority(status: str, author_role: str | None) -> tuple[int, int]:
-    """Rank colliding Fider posts for the same GitHub URL (higher wins).
-
-    Prefers administrator/collaborator-authored posts over visitor posts, then
-    active (non-terminal) posts over terminal ones.
-    """
-    is_staff = 1 if (author_role or "").lower() in STAFF_FIDER_ROLES else 0
-    is_active = 0 if status in TERMINAL_FIDER_STATUSES else 1
-    return (is_staff, is_active)
-
-
 def parse_posts(posts: list[dict], fider_url: str) -> dict[str, PostData]:
-    """Parse Fider posts and return PostData keyed by GitHub issue URLs."""
+    """Parse staff-authored Fider posts and return PostData keyed by GitHub issue URLs."""
     posts_dict: dict[str, PostData] = {}
-    post_ranks: dict[str, tuple[int, int]] = {}
     base_url = fider_url.rstrip("/")
     pattern = re.compile(r"\[GitHub issue\]\((https://github\.com/[^/]+/[^/]+/issues/[0-9]+)\)")
 
@@ -95,9 +83,16 @@ def parse_posts(posts: list[dict], fider_url: str) -> dict[str, PostData]:
         # The source GitHub issue URL is always inserted at the end by
         # utils.format_post_description().
         github_url = matches[-1]
+        author_role = ((post.get("user") or {}).get("role") or "").strip().lower()
+        if author_role not in STAFF_FIDER_ROLES:
+            log(
+                f"Ignoring Fider post #{post_number} for {github_url} - "
+                f"author role '{author_role or 'unknown'}' is not a Fider administrator or collaborator"
+            )
+            continue
+
         post_url = f"{base_url}/posts/{post_number}"
         status = (post.get("status") or "open").strip().lower()
-        author_role = (post.get("user") or {}).get("role")
         candidate = PostData(
             url=post_url,
             number=post_number,
@@ -105,18 +100,20 @@ def parse_posts(posts: list[dict], fider_url: str) -> dict[str, PostData]:
             github_url=github_url,
             status=status,
         )
-        candidate_rank = _post_priority(status, author_role)
 
         existing = posts_dict.get(github_url)
         if existing is not None:
-            if candidate_rank > post_ranks[github_url]:
+            # Fider returns newest posts first: keep existing unless it is
+            # terminal and the candidate is active (non-terminal).
+            existing_terminal = existing.status in TERMINAL_FIDER_STATUSES
+            candidate_terminal = candidate.status in TERMINAL_FIDER_STATUSES
+            if existing_terminal and not candidate_terminal:
                 log(
                     f"Multiple Fider posts reference {github_url}; preferring "
-                    f"post #{candidate.number} ('{candidate.status}') over "
-                    f"post #{existing.number} ('{existing.status}')"
+                    f"active post #{candidate.number} ('{candidate.status}') over "
+                    f"terminal post #{existing.number} ('{existing.status}')"
                 )
                 posts_dict[github_url] = candidate
-                post_ranks[github_url] = candidate_rank
             else:
                 log(
                     f"Multiple Fider posts reference {github_url}; keeping "
@@ -126,7 +123,6 @@ def parse_posts(posts: list[dict], fider_url: str) -> dict[str, PostData]:
             continue
 
         posts_dict[github_url] = candidate
-        post_ranks[github_url] = candidate_rank
 
     log(f"Loaded {len(posts_dict)} Fider posts with GitHub URLs")
     return posts_dict
