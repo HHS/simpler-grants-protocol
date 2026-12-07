@@ -7,13 +7,8 @@ the guards that keep stable SDK code free of experimental imports.
 
 from __future__ import annotations
 
-import ast
-import subprocess
-import sys
-import textwrap
 import warnings
 from datetime import date, datetime, time, timezone
-from pathlib import Path
 from types import ModuleType
 from typing import Any, Optional
 
@@ -30,6 +25,13 @@ with warnings.catch_warnings():
     from common_grants_sdk.experimental import ExperimentalWarning
     from common_grants_sdk.experimental.schemas import v0_4, v0_5, v0_6
 
+from .experimental_helpers import (
+    PACKAGE_ROOT,
+    SDK_ROOT,
+    experimental_imports,
+    module_name,
+    run_python,
+)
 from .opportunity_v05_fixtures import AWARD_REFS, FUNDERS
 from .versioned_opportunity_fixtures import (
     MINIMAL_OPPORTUNITY,
@@ -46,23 +48,10 @@ from .versioned_opportunity_fixtures import (
     wire,
 )
 
-SDK_ROOT = Path(__file__).resolve().parents[2]
-PACKAGE_ROOT = SDK_ROOT / "common_grants_sdk"
 OPENAPI_DIR = SDK_ROOT.parent.parent / "website" / "public" / "openapi"
 
 V05_LINE = [v0_5, v0_6]
 ALL_VERSIONS = list(VERSIONS.items())
-
-
-def run_python(code: str) -> subprocess.CompletedProcess[str]:
-    """Run ``code`` in a fresh interpreter, so first-import behavior is observable."""
-    return subprocess.run(
-        [sys.executable, "-c", textwrap.dedent(code)],
-        capture_output=True,
-        text=True,
-        cwd=SDK_ROOT,
-        check=False,
-    )
 
 
 # ############################################################
@@ -603,36 +592,6 @@ class TestPublishedParity:
 # ############################################################
 
 STABLE_PACKAGES = ("client", "extensions", "schemas", "utils")
-
-
-def experimental_imports(source: str, module: str) -> list[str]:
-    """Absolute names of every ``common_grants_sdk.experimental`` import in
-    ``source``, the code of dotted ``module`` (relative imports resolved)."""
-    # The containing package: ``pkg`` for both ``pkg.mod`` and ``pkg.__init__``.
-    package = module.split(".")[:-1]
-    found: list[str] = []
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Import):
-            targets = [alias.name for alias in node.names]
-        elif isinstance(node, ast.ImportFrom):
-            name = node.module or ""
-            if node.level:
-                base = package[: len(package) - node.level + 1]
-                name = ".".join(base + ([name] if name else []))
-            targets = [name] + [f"{name}.{alias.name}" for alias in node.names]
-        else:
-            continue
-        found += [
-            t
-            for t in targets
-            if t == "common_grants_sdk.experimental"
-            or t.startswith("common_grants_sdk.experimental.")
-        ]
-    return found
-
-
-def module_name(path: Path) -> str:
-    return ".".join(path.relative_to(PACKAGE_ROOT.parent).with_suffix("").parts)
 
 
 class TestBoundaries:
