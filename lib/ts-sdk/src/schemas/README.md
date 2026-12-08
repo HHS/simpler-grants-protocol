@@ -454,7 +454,7 @@ Unlike the unversioned schemas, the versioned schemas keep dates and times as va
 
 - dates (`YYYY-MM-DD`) use `z.iso.date()`
 - times are plain clock times (`HH:MM:SS`, no UTC offset) and use `z.iso.time()`
-- timestamps must carry an offset (`Z` or `+05:00`) and use `z.iso.datetime({ offset: true })`
+- timestamps must carry an offset (`Z` or `+05:00`) and use `z.iso.datetime({ offset: true })`, preserving the input offset verbatim rather than normalizing to `Z` (parse as instants when comparing or sorting)
 
 ```ts
 import {
@@ -473,6 +473,7 @@ const opportunity: OpportunityBase = OpportunityBaseSchema.parse({
 
 console.log(typeof opportunity.createdAt); // "string"
 ```
+
 ## API reference
 
 ### Base schemas

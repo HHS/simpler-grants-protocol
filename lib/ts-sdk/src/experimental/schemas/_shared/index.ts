@@ -139,7 +139,9 @@ export const ISOTimeSchema = z.iso.time();
 
 /**
  * An ISO 8601 / RFC 3339 timestamp that must carry a UTC offset (`Z` or
- * `+HH:MM`). Validates and outputs a `string`. Offset-less timestamps are
+ * `+HH:MM`). Validates and outputs the `string` verbatim without normalizing
+ * offsets to `Z`, so callers comparing timestamps should parse them as
+ * instants rather than compare raw strings. Offset-less timestamps are
  * rejected, and the `T` and `Z` separators must be uppercase.
  *
  * @experimental May change in any minor release.
@@ -151,15 +153,15 @@ export const UTCDateTimeSchema = z.iso.datetime({ offset: true });
 // ############################################################################
 
 /**
- * Record timestamps, as ISO 8601 strings with a UTC offset.
+ * Record timestamps, as ISO 8601 strings with a UTC offset (returned verbatim).
  *
  * @experimental May change in any minor release.
  */
 export const SystemMetadataSchema = z.object({
-  /** The timestamp (in UTC) at which the record was created */
+  /** The timestamp at which the record was created (ISO 8601 with offset, returned verbatim) */
   createdAt: UTCDateTimeSchema,
 
-  /** The timestamp (in UTC) at which the record was last modified */
+  /** The timestamp at which the record was last modified (ISO 8601 with offset, returned verbatim) */
   lastModifiedAt: UTCDateTimeSchema,
 });
 
