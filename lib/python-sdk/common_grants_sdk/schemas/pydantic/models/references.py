@@ -3,12 +3,12 @@
 A reference previews a record; it is not the full resource model.
 """
 
-from typing import Optional
+from typing import Any, Optional
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, ModelWrapValidatorHandler, model_validator
 
-from .._contract import SealedModel
+from .._contract import SealedModel, reject_other_model
 from ..fields import OppIds, OrgIds
 
 
@@ -28,6 +28,14 @@ class OppRef(SealedModel):
         default=None,
         description="System and registry-specific identifiers for the opportunity",
     )
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _reject_other_model(
+        cls, data: Any, handler: ModelWrapValidatorHandler[Any]
+    ) -> Any:
+        reject_other_model(data, OppRef, cls)
+        return handler(data)
 
 
 class OrgRef(SealedModel):

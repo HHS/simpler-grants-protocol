@@ -30,9 +30,10 @@ class OpportunityDetails(OpportunityBase[CF], Generic[CF]):
     )
 
     # A valid base record is a valid detail record. Read another opportunity model
-    # through the wire recipe: reading its attributes (or its __dict__, which is
-    # what a before validator sees) would turn unset properties into nulls.
-    # Anything it supplies, awards included, is still validated.
+    # of the same version through the wire recipe: reading its attributes (or its
+    # __dict__, which is what a before validator sees) would turn unset properties
+    # into nulls. Anything it supplies, awards included, is still validated;
+    # models from other versions are rejected by OpportunityBase.
     @model_validator(mode="wrap")
     @classmethod
     def _from_opportunity_model(

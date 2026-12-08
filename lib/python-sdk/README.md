@@ -150,6 +150,8 @@ HTTP client with built-in authentication, auto-pagination, and environment varia
 
 [Pydantic v2](https://docs.pydantic.dev/) models for validating and parsing CommonGrants data, along with type-safe enum constants. See the [Schemas guide](https://github.com/HHS/simpler-grants-protocol/blob/main/lib/python-sdk/common_grants_sdk/schemas/README.md) for validation examples, type safety patterns, and the full API reference.
 
+Experimental per-version opportunity schemas for protocol versions `0.4.0`, `0.5.0` and `0.6.0` live in `common_grants_sdk.experimental.schemas` (`v0_4`, `v0_5`, `v0_6`). They may change in any minor release; see [Experimental versioned opportunity schemas](https://github.com/HHS/simpler-grants-protocol/blob/main/lib/python-sdk/common_grants_sdk/schemas/README.md#experimental-versioned-opportunity-schemas).
+
 ### Extensions and Plugins
 
 Extension framework for adding typed custom fields to CommonGrants schemas, either ad hoc or as reusable plugins. See the [Extensions guide](https://github.com/HHS/simpler-grants-protocol/blob/main/lib/python-sdk/common_grants_sdk/extensions/README.md) for the full guide.

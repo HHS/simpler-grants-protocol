@@ -6,8 +6,15 @@ from typing import TYPE_CHECKING, Any, Generic, Optional, Type, TypeVar
 from uuid import UUID
 
 import typing_extensions as te
-from pydantic import ConfigDict, Field, HttpUrl, model_validator
+from pydantic import (
+    ConfigDict,
+    Field,
+    HttpUrl,
+    ModelWrapValidatorHandler,
+    model_validator,
+)
 
+from .._contract import reject_other_model
 from ..base import CommonGrantsBaseModel
 from ..fields import CustomField, OppIds, SystemMetadata
 from .opp_applicant_type import ApplicantType
@@ -76,6 +83,16 @@ class OpportunityBase(SystemMetadata, CommonGrantsBaseModel, Generic[CF]):
         default=None,
         description="The type of applicant for the opportunity",
     )
+
+    # Reject another SDK model (e.g. a different protocol version's model) before
+    # from_attributes can turn its unset optional fields into explicit nulls.
+    @model_validator(mode="wrap")
+    @classmethod
+    def _reject_other_model(
+        cls, data: Any, handler: ModelWrapValidatorHandler[Any]
+    ) -> Any:
+        reject_other_model(data, OpportunityBase, cls)
+        return handler(data)
 
     # Core v0.5 additions may be omitted but not null, so a null reads as omitted.
     # Scoped to these fields so the older optional fields keep a null as a value.
