@@ -22,6 +22,8 @@ jobs:
   test:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout code
@@ -36,6 +38,11 @@ jobs:
         run: python -m unittest discover -s tests -v
 
   sync:
+    needs: test
+    # On pull_request, wait for unit tests to pass before touching live tokens
+    # (so a broken --dry-run guard cannot write to Fider). On schedule and
+    # workflow_dispatch, test is skipped, so allow that explicitly.
+    if: ${{ !cancelled() && (needs.test.result == 'success' || (github.event_name != 'pull_request' && needs.test.result == 'skipped')) }}
     runs-on: ubuntu-latest
 
     env:
