@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Never
 
 PROJECT_DIR = Path(__file__).parent
+DEFAULT_TIMEOUT_SECONDS = 30
 
 # #######################################################
 # Logging
@@ -32,7 +33,7 @@ def log(message: str) -> None:
 
 
 def err(message: str) -> None:
-    """Log an error message and exit."""
+    """Log an error message."""
     logger.error(message)
 
 
@@ -81,6 +82,7 @@ def make_request(
     headers: dict[str, str],
     method: str = "GET",
     data: str | None = None,
+    timeout: int = DEFAULT_TIMEOUT_SECONDS,
 ) -> Any:
     """Make an HTTP request and return parsed JSON response (or {} for empty bodies)."""
     # Always add a User-Agent header to avoid Cloudflare bot blocking
@@ -92,7 +94,7 @@ def make_request(
         if data is not None:
             req.data = data.encode()
 
-        with urllib.request.urlopen(req) as response:
+        with urllib.request.urlopen(req, timeout=timeout) as response:
             raw_body = response.read().decode().strip()
             if not raw_body:
                 return {}
@@ -148,7 +150,9 @@ def format_post_description(
         summary = re.sub(r"!\[.*?\]\(.*?\)", "", description).strip()
 
     # Format with GitHub link and summary
-    return f"{summary}\n\n**Technical details**\nFor more information, see the [GitHub issue]({url})"
+    return (
+        f"{summary}\n\n**Technical details**\nFor more information, see the [GitHub issue]({url})"
+    )
 
 
 def format_issue_body(

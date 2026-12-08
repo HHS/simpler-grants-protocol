@@ -6,6 +6,7 @@ import subprocess
 import sys
 import unittest
 import urllib.error
+from email.message import Message
 from io import BytesIO
 from pathlib import Path
 from typing import Self
@@ -122,15 +123,20 @@ class UtilsTests(unittest.TestCase):
                 req = mock_open.call_args.args[0]
                 self.assertEqual(req.get_method(), "PUT")
                 self.assertIn("User-agent", req.headers)
+                self.assertEqual(
+                    mock_open.call_args.kwargs["timeout"],
+                    utils.DEFAULT_TIMEOUT_SECONDS,
+                )
 
     def test_make_request_exits_on_http_error_and_invalid_json(self) -> None:
         http_err = urllib.error.HTTPError(
             url="https://example.test/api",
             code=500,
             msg="Internal Server Error",
-            hdrs=None,
+            hdrs=Message(),
             fp=BytesIO(b"error"),
         )
+        self.addCleanup(http_err.close)
         with (
             patch("urllib.request.urlopen", side_effect=http_err),
             self.assertRaises(SystemExit) as ctx,
@@ -165,7 +171,7 @@ class FiderFetchAndParseTests(unittest.TestCase):
         {"FIDER_API_TOKEN": "fider-secret", "FIDER_BOARD": "commongrants"},
         clear=False,
     )
-    def test_fetch_posts_passes_view_all_and_limit_all(self) -> None:
+    def test_fetch_posts_fetches_all_statuses_including_duplicate(self) -> None:
         sample = [
             {
                 "number": 6,
@@ -183,7 +189,8 @@ class FiderFetchAndParseTests(unittest.TestCase):
             posts = fider.fetch_posts()
 
         mock_req.assert_called_once_with(
-            "https://commongrants.fider.io/api/v1/posts?view=all&limit=all",
+            "https://commongrants.fider.io/api/v1/posts"
+            "?view=recent&limit=all&statuses=open,started,planned,completed,declined,duplicate",
             {"Authorization": "Bearer fider-secret"},
         )
         issue_url = "https://github.com/HHS/simpler-grants-protocol/issues/334"
@@ -589,7 +596,7 @@ class StatusMappingAndForwardOnlyTests(unittest.TestCase):
                 )
                 _, post = _make_post(number=2, issue_number=321, status=fider_status)
                 with (
-                    patch("fider.update_post"),
+                    patch("fider.update_post") as mock_update,
                     patch("fider.update_post_status") as mock_status,
                 ):
                     fider.upsert_posts(
@@ -599,6 +606,8 @@ class StatusMappingAndForwardOnlyTests(unittest.TestCase):
                         dry_run=False,
                     )
                 mock_status.assert_not_called()
+                if fider_status in fider.TERMINAL_FIDER_STATUSES:
+                    mock_update.assert_not_called()
 
     @patch.dict(
         os.environ,
@@ -627,6 +636,26 @@ class StatusMappingAndForwardOnlyTests(unittest.TestCase):
         body = json.loads(kwargs["data"])
         self.assertEqual(body["status"], "completed")
         self.assertIn("/issues/334", body["text"])
+
+    @patch.dict(
+        os.environ,
+        {"FIDER_API_TOKEN": "fider-secret", "FIDER_BOARD": "commongrants"},
+        clear=False,
+    )
+    def test_create_post_extracts_int_number_and_ignores_non_int(self) -> None:
+        for response, expected in (
+            ({"id": 10, "number": 42}, 42),
+            ({"id": 10, "number": True}, None),
+            ({"id": 10, "number": "42"}, None),
+            ({}, None),
+        ):
+            with (
+                self.subTest(response=response),
+                patch("fider.make_request", return_value=response) as mock_req,
+            ):
+                result = fider.create_post("Example title", "Example body", dry_run=False)
+            self.assertEqual(result, expected)
+            mock_req.assert_called_once()
 
     @patch.dict(
         os.environ,
@@ -821,6 +850,31 @@ class GitHubFetchAndPaginationTests(unittest.TestCase):
         self.assertIsNone(i615.state_reason)
         self.assertEqual(i615.author_association, "MEMBER")
         self.assertEqual(i615.project_status, "In Progress")
+
+    @patch.dict(os.environ, {"GITHUB_API_TOKEN": "gh-secret"}, clear=False)
+    def test_graphql_pagination_fails_fast_when_has_next_page_missing_cursor(self) -> None:
+        malformed_page = {
+            "data": {
+                "repository": {
+                    "issues": {
+                        "nodes": [],
+                        "pageInfo": {"hasNextPage": True, "endCursor": None},
+                    }
+                }
+            }
+        }
+        with (
+            patch("github.make_request", return_value=malformed_page),
+            self.assertRaises(SystemExit) as ctx,
+        ):
+            github.fetch_github_issues(
+                org="HHS",
+                repo="simpler-grants-protocol",
+                label="co-planning",
+                state="all",
+                project=17,
+            )
+        self.assertEqual(ctx.exception.code, 1)
 
     @patch.dict(os.environ, {"GITHUB_API_TOKEN": "gh-secret"}, clear=False)
     def test_graphql_errors_fail_fast(self) -> None:

@@ -193,8 +193,11 @@ def make_paginated_graphql_request(
         all_nodes.extend(nodes)
 
         page_info = paginated_data.get("pageInfo") or {}
-        if page_info.get("hasNextPage") and page_info.get("endCursor"):
-            cursor = page_info["endCursor"]
+        if page_info.get("hasNextPage"):
+            end_cursor = page_info.get("endCursor")
+            if not end_cursor:
+                err_and_exit("GraphQL pagination returned hasNextPage=true without endCursor")
+            cursor = end_cursor
         else:
             break
 

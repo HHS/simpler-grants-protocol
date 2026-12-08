@@ -15,6 +15,7 @@ from utils import (
     make_request,
 )
 
+ALL_FIDER_STATUSES = ("open", "started", "planned", "completed", "declined", "duplicate")
 ALLOWED_AUTHOR_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 STAFF_FIDER_ROLES = frozenset({"administrator", "collaborator"})
 IN_PROGRESS_PROJECT_STATUSES = frozenset({"In Progress", "In Review"})
@@ -51,7 +52,12 @@ def fetch_posts() -> dict[str, PostData]:
     fider_url = get_fider_url(board)
     log(f"Fetching current Fider posts from {board}.fider.io")
 
-    url = f"{fider_url}/api/v1/posts?view=all&limit=all"
+    # Use view=recent with an explicit statuses list instead of view=all: Fider's
+    # view=all hardcodes {open, started, planned, completed, declined}, excluding
+    # duplicate posts and discarding statuses=. view=recent preserves the same
+    # newest-first (id DESC) ordering while honoring statuses=.
+    statuses_param = ",".join(ALL_FIDER_STATUSES)
+    url = f"{fider_url}/api/v1/posts?view=recent&limit=all&statuses={statuses_param}"
     posts = make_request(url, _get_fider_headers())
     if not isinstance(posts, list):
         err_and_exit(f"Unexpected response format from Fider API: {type(posts)}")
@@ -229,7 +235,7 @@ def create_post(
     log("Created Fider post successfully")
     if isinstance(response, dict):
         number = response.get("number")
-        return number if isinstance(number, int) else None
+        return number if isinstance(number, int) and not isinstance(number, bool) else None
     return None
 
 
@@ -346,7 +352,13 @@ def upsert_posts(
             continue
 
         if existing_post:
-            if update_existing:
+            if existing_post.status in TERMINAL_FIDER_STATUSES:
+                log(
+                    f"Skipping content update for {issue_url} - "
+                    f"Fider post #{existing_post.number} is in terminal status "
+                    f"'{existing_post.status}'"
+                )
+            elif update_existing:
                 formatted_title = format_title(issue_data.title)
                 formatted_description = format_post_description(
                     issue_url,

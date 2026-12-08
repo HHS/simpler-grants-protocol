@@ -13,6 +13,7 @@ Usage: From the root of the coplanning/ directory:
 """
 
 import argparse
+import sys
 from dataclasses import dataclass
 
 import fider
@@ -177,4 +178,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    exit(main())
+    sys.exit(main())

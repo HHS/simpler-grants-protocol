@@ -15,7 +15,7 @@ The **Co-planning: Sync GitHub to Fider** workflow (`.github/workflows/coplannin
 
 - **Daily on a schedule** at 11:00 PM UTC (`0 23 * * *`), one hour before the Fider-to-GitHub workflow (`0 0 * * *`) so newly created Fider posts are linked back to GitHub issues in the same nightly cycle.
 - **Manually** via `workflow_dispatch`.
-- **On pull requests** touching `.github/automations/coplanning/**` or the workflow file: a secretless unit test job always runs, and the live `--dry-run` step runs whenever both `FIDER_TOKEN` and `GH_PROJECT_ACCESS_TOKEN` secrets are available (skipping cleanly on fork and Dependabot PRs).
+- **On pull requests** touching `.github/automations/coplanning/**` or the workflow file: a secretless unit test job always runs first, and the live `--dry-run` `sync` job runs only after `test` passes and whenever both `FIDER_TOKEN` and `GH_PROJECT_ACCESS_TOKEN` secrets are available (skipping cleanly on fork and Dependabot PRs).
 
 Behind the scenes, this workflow runs:
 
@@ -36,11 +36,11 @@ python run.py \
 
 To prevent external contributors from auto-creating Fider posts through the `co-planning` issue template, new Fider posts and title/description updates are only synced for **open** `co-planning` issues whose `author_association` is `OWNER`, `MEMBER`, or `COLLABORATOR`. Issues authored by `CONTRIBUTOR`, `NONE`, or other non-collaborator associations are logged and skipped for post creation and content updates.
 
-Closed `co-planning` issues never create new Fider posts or overwrite existing titles and descriptions.
+Closed `co-planning` issues never create new Fider posts or overwrite existing titles and descriptions. Fider post matching also considers only staff-authored posts (`administrator` or `collaborator` roles) so public visitor posts cannot claim an issue link or trigger automated admin updates, and posts already in a terminal status (`completed`, `declined`, or `duplicate`) never have their title or description overwritten.
 
 #### Project 17 and closed status mapping
 
-When `--project 17` is supplied, the GitHub-to-Fider sync fetches both open and closed `co-planning` issues via paginated GitHub GraphQL (including their Project 17 `Status` field) and fetches all Fider posts via `GET /api/v1/posts?view=all&limit=all`.
+When `--project 17` is supplied, the GitHub-to-Fider sync fetches both open and closed `co-planning` issues via paginated GitHub GraphQL (including their Project 17 `Status` field) and fetches all Fider posts (including `duplicate` posts) via `GET /api/v1/posts?view=recent&limit=all&statuses=open,started,planned,completed,declined,duplicate`.
 
 Status transitions are **forward-only** (existing Fider statuses are never downgraded, and posts already at the target or a terminal status are not re-updated):
 

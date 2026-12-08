@@ -12,7 +12,7 @@ on:
     - cron: "0 23 * * *"
 
 permissions:
-  issues: read
+  contents: read
 
 defaults:
   run:
@@ -22,8 +22,6 @@ jobs:
   test:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
 
     steps:
       - name: Checkout code
