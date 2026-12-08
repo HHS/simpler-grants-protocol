@@ -82,6 +82,10 @@ jobs:
         if: ${{ !cancelled() && steps.schema-tooling.outcome == 'success' }}
         run: make check-opportunity-schema
 
+      - name: Check discovery fixtures against emitted schemas
+        if: ${{ !cancelled() && steps.schema-tooling.outcome == 'success' }}
+        run: make check-discovery-schema
+
       - name: Check versioned opportunity fixtures against published OpenAPI
         if: ${{ !cancelled() && steps.schema-tooling.outcome == 'success' }}
         run: make check-versioned-opportunity-schema

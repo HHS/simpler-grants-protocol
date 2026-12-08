@@ -14,6 +14,8 @@ The `@common-grants/sdk/types` and `@common-grants/sdk/constants` modules comple
   - [Award contracts](#award-contracts)
   - [Opportunity base vs detail](#opportunity-base-vs-detail)
   - [Generic response schemas](#generic-response-schemas)
+  - [Version discovery](#version-discovery)
+  - [Experimental versioned opportunity schemas](#experimental-versioned-opportunity-schemas)
 - [API reference](#api-reference)
   - [Base schemas](#base-schemas)
   - [Types](#types)
@@ -409,6 +411,69 @@ Found 2 opportunities
 
 Other generic response schemas include `OkSchema(T)`, `SortedSchema(T)`, `FilteredSchema(T, F)`, `CreatedSchema(T)`, and error schemas like `ErrorSchema`, `UnauthorizedSchema`, and `NotFoundSchema`. See the [responses source](./zod/responses.ts) for the full list.
 
+### Version discovery
+
+Protocol v0.6.0 adds `GET /common-grants/versions`, which lists the protocol versions an API serves. A client usually calls it first, before it knows which version to request. The response carries the discovery model under `data`, so parse the full body with `OkSchema(VersionDiscoverySchema)`, or its `data` with `VersionDiscoverySchema`:
+
+```ts
+import { VersionDiscoverySchema } from "@common-grants/sdk/schemas";
+
+const discovery = VersionDiscoverySchema.parse({
+  versions: ["0.3.0", "0.4.0", "0.5.0"],
+  defaultVersion: "0.4.0",
+  upcomingDefault: { version: "0.5.0", date: "2027-03-01T00:00:00Z" },
+  deprecated: {
+    "0.3.0": { deprecation: "2026-12-01T00:00:00Z", sunset: "2027-06-01T00:00:00Z" },
+  },
+});
+
+console.log(discovery.defaultVersion); // "0.4.0"
+console.log(discovery.deprecated?.["0.3.0"].sunset?.getUTCFullYear()); // 2027
+```
+
+Unlike other core models, the discovery models accept fields they don't declare, so a server can add discovery fields without breaking older clients. `VersionDiscoverySchema`, `OperationVersionsSchema`, `UpcomingDefaultSchema` and `VersionRetirementSchema` keep those fields on the parsed output instead of rejecting them. The protocol requires each key of `deprecated` to be one of `versions`, written exactly as it appears there; the schema checks only that each key is a well-formed protocol version (`ProtocolVersionSchema`, such as `0.3.0`). Likewise, `defaultVersion` and `upcomingDefault.version` should be one of `versions`, but the schemas don't enforce it. Datetime fields accept any RFC 3339 form, including offsets such as `+00:00`, and parse to a `Date`. To check whether the version you request is deprecated, compare only the major and minor: a client requesting `0.3.0` from a server hosting `0.3.1` finds its entry under `0.3.1`. Routes that serve different versions from the API-wide values are listed in `operations`, keyed by method and path, such as `GET /common-grants/forms/{formId}`.
+
+### Experimental versioned opportunity schemas
+
+> [!WARNING]
+> Anything under `@common-grants/sdk/experimental/*` is experimental and may change in any minor release.
+
+The unversioned `@common-grants/sdk/schemas` track the latest protocol version. To validate an opportunity against the exact protocol version that served it, import that version's schemas:
+
+| Import path                                    | Protocol version |
+| ---------------------------------------------- | ---------------- |
+| `@common-grants/sdk/experimental/schemas/v0.4` | `0.4.0`          |
+| `@common-grants/sdk/experimental/schemas/v0.5` | `0.5.0`          |
+| `@common-grants/sdk/experimental/schemas/v0.6` | `0.6.0`          |
+
+Each path exports `OpportunityBaseSchema`, `OpportunityDetailsSchema`, `OppRefSchema`, the field and reference schemas they use, and an inferred type for each. Version boundaries follow the protocol: `v0.4` has no opportunity `identifiers`, `funders`, or `awards`, and its `OppRef` rejects `identifiers`; `v0.5` adds them; `v0.6` made no opportunity model changes and re-exports `v0.5`.
+
+The `v0.5` additions (`identifiers`, `funders`, `awards`, and `OppRef.identifiers`) are optional but not nullable, matching the published spec, so an explicit `null` fails validation. The Python SDK's versioned models read `null` on these fields as omitted; aligning the two SDKs is tracked in [#1192](https://github.com/HHS/simpler-grants-protocol/issues/1192).
+
+Unlike the unversioned schemas, the versioned schemas keep dates and times as validated ISO 8601 strings instead of `Date` objects, so parsed values stay plain JSON:
+
+- dates (`YYYY-MM-DD`) use `z.iso.date()`
+- times are plain clock times (`HH:MM:SS`, no UTC offset) and use `z.iso.time()`
+- timestamps must carry an offset (`Z` or `+05:00`) and use `z.iso.datetime({ offset: true })`, preserving the input offset verbatim rather than normalizing to `Z` (parse as instants when comparing or sorting)
+
+```ts
+import {
+  OpportunityBaseSchema,
+  type OpportunityBase,
+} from "@common-grants/sdk/experimental/schemas/v0.5";
+
+const opportunity: OpportunityBase = OpportunityBaseSchema.parse({
+  id: "ac201443-5480-4e36-9799-a39765225153",
+  title: "Test Opportunity",
+  description: "This is a test opportunity",
+  status: { value: "open" },
+  createdAt: "2025-01-01T00:00:00Z",
+  lastModifiedAt: "2025-01-01T00:00:00Z",
+});
+
+console.log(typeof opportunity.createdAt); // "string"
+```
+
 ## API reference
 
 ### Base schemas
@@ -425,6 +490,8 @@ All Zod schemas are exported from `@common-grants/sdk/schemas`. See the [schemas
 - [**Responses**](./zod/responses.ts): `OkSchema`, `PaginatedSchema`, `SortedSchema`, `FilteredSchema`, `CreatedSchema`, `ErrorSchema`, `UnauthorizedSchema`, `NotFoundSchema`
 - [**Pagination**](./zod/pagination.ts): `PaginatedBodyParamsSchema`, `PaginatedResultsInfoSchema`
 - [**Sorting**](./zod/sorting.ts): `SortedResultsInfoSchema`
+- [**Discovery**](./zod/discovery.ts): `VersionDiscoverySchema`, `OperationVersionsSchema`, `UpcomingDefaultSchema`, `VersionRetirementSchema`
+- [**Types**](./zod/types.ts): scalar schemas, including `ProtocolVersionSchema`, `UuidSchema` and the date and time schemas
 
 ### Types
 
@@ -437,6 +504,7 @@ All TypeScript types are inferred from schemas using `z.infer<>` and exported fr
 - Response types: `Ok<T>`, `Paginated<T>`, `Sorted<T>`, `Filtered<T, F>`
 - Award route types: `AwardsListRequest`, `AwardGetRequest`, `AwdSearchRequest`, `AwardResponse`, `AwardsListResponse`, `AwardsSortedResponse`, `AwardsFilteredResponse`
 - Opportunity request types: `OppFilters`, `OppSearchRequest`
+- Version discovery types: `VersionDiscovery`, `OperationVersions`, `UpcomingDefault`, `VersionRetirement`, `ProtocolVersion`
 
 ### Constants
 

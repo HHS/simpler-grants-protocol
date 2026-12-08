@@ -6,6 +6,8 @@ on:
     paths:
       - lib/ts-sdk/**
       - lib/core/**
+      # Experimental versioned schema parity tests read the published OpenAPI docs.
+      - website/public/openapi/**
       - pnpm-workspace.yaml
       - pnpm-lock.yaml
       - .github/workflows/ci-lib-ts-sdk.yml

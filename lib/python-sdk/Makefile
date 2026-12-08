@@ -1,5 +1,5 @@
 RUNTIME_PREFIX := poetry run
-.PHONY: install format lint test build check-format check-lint check-types check-fixtures check-award-fixtures check-award-schema check-opportunity-schema check-versioned-opportunity-schema checks
+.PHONY: install format lint test build check-format check-lint check-types check-fixtures check-award-fixtures check-award-schema check-opportunity-schema check-discovery-schema check-versioned-opportunity-schema checks
 
 install:
 	poetry install
@@ -66,6 +66,13 @@ check-award-schema:
 check-opportunity-schema:
 	@dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; cases="$$dir/opportunity-cases.json"; \
 	$(RUNTIME_PREFIX) python -m tests.schemas.opportunity_v05_fixtures "$$cases" && \
+	node scripts/check-award-fixtures.mjs --schemas $(SCHEMA_DIR) --fixtures "$$cases"
+
+# Validates JSON the version discovery models serialize against the emitted Core
+# v0.6 discovery schemas, with the same AJV checker. Model-only, no route bundle.
+check-discovery-schema:
+	@dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; cases="$$dir/discovery-cases.json"; \
+	$(RUNTIME_PREFIX) python -m tests.schemas.discovery_fixtures "$$cases" && \
 	node scripts/check-award-fixtures.mjs --schemas $(SCHEMA_DIR) --fixtures "$$cases"
 
 # Validates JSON the experimental versioned opportunity models
