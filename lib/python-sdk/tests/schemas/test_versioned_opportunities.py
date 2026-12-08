@@ -497,6 +497,159 @@ class TestCustomFields:
             assert "funders" in model.model_fields
 
 
+class TestCrossVersionRejection:
+    @pytest.mark.parametrize("other", V05_LINE)
+    @pytest.mark.parametrize("source_attr", ["OpportunityBase", "OpportunityDetails"])
+    @pytest.mark.parametrize("target_attr", ["OpportunityBase", "OpportunityDetails"])
+    def test_cross_version_opportunity_instances_raise_validation_error(
+        self, other: ModuleType, source_attr: str, target_attr: str
+    ):
+        old = getattr(v0_4, source_attr).model_validate(MINIMAL_OPPORTUNITY)
+        newer = getattr(other, source_attr).model_validate(
+            {**MINIMAL_OPPORTUNITY, **V05_ADDITIONS}
+        )
+
+        with pytest.raises(ValidationError, match="exclude_unset=True"):
+            getattr(other, target_attr).model_validate(old)
+        with pytest.raises(ValidationError, match="exclude_unset=True"):
+            getattr(v0_4, target_attr).model_validate(newer)
+
+    @pytest.mark.parametrize("other", V05_LINE)
+    def test_cross_version_typed_and_runtime_custom_field_models_raise_validation_error(
+        self, other: ModuleType
+    ):
+        old = v0_4.OpportunityBase.model_validate(MINIMAL_OPPORTUNITY)
+        newer = other.OpportunityBase.model_validate(MINIMAL_OPPORTUNITY)
+        spec = {
+            "priorityScore": CustomFieldSpec(
+                field_type=CustomFieldType.INTEGER, value=int
+            )
+        }
+        v04_runtime = v0_4.OpportunityBase.with_custom_fields(
+            custom_fields=spec, model_name="V04RuntimeOpp"
+        )
+        v05_runtime = other.OpportunityBase.with_custom_fields(
+            custom_fields=spec, model_name="V05RuntimeOpp"
+        )
+
+        with pytest.raises(ValidationError):
+            other.OpportunityBase[OpportunityFields].model_validate(old)
+        with pytest.raises(ValidationError):
+            other.OpportunityDetails[OpportunityFields].model_validate(old)
+        with pytest.raises(ValidationError):
+            v0_4.OpportunityBase[OpportunityFields].model_validate(newer)
+        with pytest.raises(ValidationError):
+            v0_4.OpportunityDetails[OpportunityFields].model_validate(newer)
+        with pytest.raises(ValidationError):
+            v04_runtime.model_validate(newer)
+        with pytest.raises(ValidationError):
+            v05_runtime.model_validate(old)
+
+    def test_stable_response_envelope_rejects_v0_4_opportunity_with_field_location(
+        self,
+    ):
+        from common_grants_sdk.schemas import OpportunityResponse
+
+        old = v0_4.OpportunityBase.model_validate(MINIMAL_OPPORTUNITY)
+        with pytest.raises(ValidationError, match="exclude_unset=True") as exc_info:
+            OpportunityResponse(status=200, message="Success", data=old)  # type: ignore[arg-type]
+        assert exc_info.value.errors()[0]["loc"] == ("data",)
+
+    def test_unions_of_versioned_models_resolve_in_either_order(self):
+        from typing import Union
+
+        from pydantic import BaseModel
+
+        class V04First(BaseModel):
+            opp: Union[v0_4.OpportunityBase, v0_5.OpportunityBase]
+            ref: Union[v0_4.OppRef, v0_5.OppRef]
+
+        class V05First(BaseModel):
+            opp: Union[v0_5.OpportunityBase, v0_4.OpportunityBase]
+            ref: Union[v0_5.OppRef, v0_4.OppRef]
+
+        old_opp = v0_4.OpportunityBase.model_validate(MINIMAL_OPPORTUNITY)
+        new_opp = v0_5.OpportunityBase.model_validate(MINIMAL_OPPORTUNITY)
+        old_ref = v0_4.OppRef.model_validate(REF)
+        new_ref = v0_5.OppRef.model_validate(REF_WITH_IDENTIFIERS)
+
+        for container in (V04First, V05First):
+            with_old = container(opp=old_opp, ref=old_ref)
+            with_new = container(opp=new_opp, ref=new_ref)
+            assert isinstance(with_old.opp, v0_4.OpportunityBase)
+            assert isinstance(with_old.ref, v0_4.OppRef)
+            assert isinstance(with_new.opp, v0_5.OpportunityBase)
+            assert isinstance(with_new.ref, v0_5.OppRef)
+
+    def test_validate_into_records_cross_version_model_as_error(self):
+        from common_grants_sdk.extensions.schema import validate_into
+
+        old = v0_4.OpportunityBase.model_validate(MINIMAL_OPPORTUNITY)
+        out = validate_into(v0_5.OpportunityBase, old)
+        assert out.result is old
+        assert len(out.errors) == 1
+        assert "exclude_unset=True" in str(out.errors[0])
+
+    @pytest.mark.parametrize("other", V05_LINE)
+    def test_cross_version_opp_ref_instances_raise_validation_error(
+        self, other: ModuleType
+    ):
+        old_ref = v0_4.OppRef.model_validate(REF)
+        newer_bare = other.OppRef.model_validate(REF)
+        newer_with_ids = other.OppRef.model_validate(REF_WITH_IDENTIFIERS)
+
+        with pytest.raises(ValidationError, match="exclude_unset=True"):
+            other.OppRef.model_validate(old_ref)
+        with pytest.raises(ValidationError, match="exclude_unset=True"):
+            v0_4.OppRef.model_validate(newer_bare)
+        with pytest.raises(ValidationError, match="exclude_unset=True"):
+            v0_4.OppRef.model_validate(newer_with_ids)
+
+    @pytest.mark.parametrize("other", V05_LINE)
+    def test_wire_recipe_reads_across_versions_without_nulls(self, other: ModuleType):
+        old = v0_4.OpportunityBase.model_validate(MINIMAL_OPPORTUNITY)
+        newer = other.OpportunityBase.model_validate(
+            {**MINIMAL_OPPORTUNITY, **V05_ADDITIONS}
+        )
+
+        assert wire(other.OpportunityBase.model_validate(wire(old))) == (
+            MINIMAL_OPPORTUNITY
+        )
+        assert wire(other.OpportunityDetails.model_validate(wire(old))) == (
+            MINIMAL_OPPORTUNITY
+        )
+        assert wire(v0_4.OpportunityBase.model_validate(wire(newer))) == (
+            MINIMAL_OPPORTUNITY
+        )
+        assert wire(v0_4.OpportunityDetails.model_validate(wire(newer))) == (
+            MINIMAL_OPPORTUNITY
+        )
+
+        old_ref = v0_4.OppRef.model_validate(REF)
+        newer_ref = other.OppRef.model_validate(REF)
+        assert wire(other.OppRef.model_validate(wire(old_ref))) == REF
+        assert wire(v0_4.OppRef.model_validate(wire(newer_ref))) == REF
+
+    @pytest.mark.parametrize("_, module", ALL_VERSIONS)
+    def test_same_version_typed_base_and_plain_attribute_objects_still_validate(
+        self, _, module: ModuleType
+    ):
+        base = module.OpportunityBase.model_validate(MINIMAL_OPPORTUNITY)
+        typed = module.OpportunityBase[OpportunityFields].model_validate(base)
+        assert wire(typed) == MINIMAL_OPPORTUNITY
+
+        class PlainOpp:
+            id = MINIMAL_OPPORTUNITY["id"]
+            title = MINIMAL_OPPORTUNITY["title"]
+            description = MINIMAL_OPPORTUNITY["description"]
+            status = MINIMAL_OPPORTUNITY["status"]
+            created_at = MINIMAL_OPPORTUNITY["createdAt"]
+            last_modified_at = MINIMAL_OPPORTUNITY["lastModifiedAt"]
+
+        from_plain = module.OpportunityBase.model_validate(PlainOpp())
+        assert from_plain.title == MINIMAL_OPPORTUNITY["title"]
+
+
 # ############################################################
 # Declared-property parity with the published OpenAPI documents
 # ############################################################

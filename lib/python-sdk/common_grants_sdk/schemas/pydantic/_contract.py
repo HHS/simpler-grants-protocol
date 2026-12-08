@@ -56,3 +56,24 @@ class SealedModel(NonNullOptionals, CommonGrantsBaseModel):
     explicit null on an optional property reads as omitted."""
 
     model_config = ConfigDict(extra="forbid")
+
+
+def reject_other_model(
+    data: Any,
+    expected_base: type[CommonGrantsBaseModel],
+    target: type[CommonGrantsBaseModel],
+) -> None:
+    """Reject another SDK model that is not in ``expected_base``'s hierarchy.
+
+    ``CommonGrantsBaseModel`` sets ``from_attributes=True``, which would
+    otherwise read attributes off a model from another protocol version and turn
+    unset optional properties into explicit ``None`` values (or drop fields on a
+    closed reference model).
+    """
+    if isinstance(data, CommonGrantsBaseModel) and not isinstance(data, expected_base):
+        raise ValueError(
+            f"Cannot validate {type(data).__module__}.{type(data).__qualname__} "
+            f"as {target.__module__}.{target.__qualname__}. "
+            "If converting a record from another protocol version, go through the wire "
+            'with model_dump(mode="json", by_alias=True, exclude_unset=True).'
+        )

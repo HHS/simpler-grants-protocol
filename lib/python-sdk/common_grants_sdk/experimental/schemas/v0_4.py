@@ -55,7 +55,10 @@ from common_grants_sdk.schemas.pydantic import (
     SystemMetadata,
     UTCDateTime,
 )
-from common_grants_sdk.schemas.pydantic._contract import SealedModel
+from common_grants_sdk.schemas.pydantic._contract import (
+    SealedModel,
+    reject_other_model,
+)
 from common_grants_sdk.schemas.pydantic.models.opp_base import CF
 from common_grants_sdk.utils.custom_fields import (
     add_custom_fields,
@@ -77,6 +80,14 @@ class OppRef(SealedModel):
 
     id: UUID = Field(..., description="Globally unique id for the opportunity")
     title: str = Field(..., description="Title or name of the funding opportunity")
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _reject_other_model(
+        cls, data: Any, handler: ModelWrapValidatorHandler[Any]
+    ) -> Any:
+        reject_other_model(data, OppRef, cls)
+        return handler(data)
 
 
 class OpportunityBase(SystemMetadata, CommonGrantsBaseModel, Generic[CF]):
@@ -117,6 +128,16 @@ class OpportunityBase(SystemMetadata, CommonGrantsBaseModel, Generic[CF]):
         description="The type of applicant for the opportunity",
     )
 
+    # Reject another SDK model (e.g. a different protocol version's model) before
+    # from_attributes can turn its unset optional fields into explicit nulls.
+    @model_validator(mode="wrap")
+    @classmethod
+    def _reject_other_model(
+        cls, data: Any, handler: ModelWrapValidatorHandler[Any]
+    ) -> Any:
+        reject_other_model(data, OpportunityBase, cls)
+        return handler(data)
+
     @classmethod
     def with_custom_fields(
         cls, *, custom_fields: dict[str, CustomFieldSpec], model_name
@@ -141,7 +162,7 @@ class OpportunityDetails(OpportunityBase[CF], Generic[CF]):
     # A valid v0_4 base record is a valid v0_4 detail record. Read another v0_4
     # opportunity model through the wire recipe: reading its attributes (or its
     # __dict__, which is what a before validator sees) would turn unset properties
-    # into nulls. Models from other versions are not translated (see the README).
+    # into nulls. Models from other versions are rejected by OpportunityBase.
     @model_validator(mode="wrap")
     @classmethod
     def _from_opportunity_model(
