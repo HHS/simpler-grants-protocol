@@ -1,6 +1,7 @@
 // Re-export all public exports from each module
 export * from "./awards.js";
 export * from "./award-routes.js";
+export * from "./discovery.js";
 export * from "./fields.js";
 export * from "./filters.js";
 export * from "./models.js";

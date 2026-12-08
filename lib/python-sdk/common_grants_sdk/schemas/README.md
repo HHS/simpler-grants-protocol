@@ -16,6 +16,7 @@ The `common_grants_sdk.schemas.pydantic` module provides [Pydantic v2](https://d
   - [Award routes, filters and sorting](#award-routes-filters-and-sorting)
   - [Serializing to the wire](#serializing-to-the-wire)
   - [Validation rules shared with awards](#validation-rules-shared-with-awards)
+- [Version discovery](#version-discovery)
 - [API reference](#api-reference)
   - [Base model](#base-model)
   - [Field types](#field-types)
@@ -398,7 +399,7 @@ award.model_dump(mode="json", by_alias=True, exclude_unset=True)
 ```
 
 - `by_alias=True` writes the camelCase and registry-code keys (`recipientIndividual`, `org:us:ein`).
-- `exclude_unset=True` keeps omitted properties omitted. Without it, every absent optional property is written as `null`, which the protocol rejects. The award models and the new opportunity fields read an explicit `null` as omitted; older opportunity properties, including nested ones such as `funding.details`, keep it as a value (see [Opportunity identifiers and funders](#opportunity-identifiers-and-funders)). Don't use `exclude_none=True` instead: a custom field's `value` is required and may be `null`, and `exclude_none` would drop it.
+- `exclude_unset=True` keeps omitted properties omitted. Without it, every absent optional property is written as `null`, which the protocol rejects. The award models, the [version discovery](#version-discovery) models and the new opportunity fields read an explicit `null` as omitted; older opportunity properties, including nested ones such as `funding.details`, keep it as a value (see [Opportunity identifiers and funders](#opportunity-identifiers-and-funders)). Don't use `exclude_none=True` instead: a custom field's `value` is required and may be `null`, and `exclude_none` would drop it.
 
 The base-model convenience methods `dump()` and `dump_json()` use neither flag, so they are not wire serializers.
 
@@ -420,6 +421,39 @@ These shared models now follow Core more closely. Opportunities and plugins that
 
 **Plain times and the emitted schema.** Core defines `isoTime` as a plain time without a timezone, but the emitted JSON Schema declares `format: time`, which strict validators read as RFC 3339 `full-time` and so reject without an offset. Core's own examples fail that check. The SDK follows Core: event times serialize as `14:30:00`. A strictly format-checking JSON Schema validator will reject them until the emitter is fixed.
 
+
+## Version discovery
+
+Protocol v0.6.0 adds `GET /common-grants/versions`, which lists the protocol versions an API serves. A client usually calls it first, before it knows which version to request. The response carries the discovery object under `data` (`{status, message, data}`), so parse the body's `data` with `VersionDiscovery`:
+
+```python
+from common_grants_sdk.schemas import VersionDiscovery
+
+discovery = VersionDiscovery.model_validate(
+    {
+        "versions": ["0.3.0", "0.4.0", "0.5.0"],
+        "defaultVersion": "0.4.0",
+        "upcomingDefault": {"version": "0.5.0", "date": "2027-03-01T00:00:00Z"},
+        "deprecated": {
+            "0.3.0": {
+                "deprecation": "2026-12-01T00:00:00Z",
+                "sunset": "2027-06-01T00:00:00Z",
+            }
+        },
+    }
+)
+
+print(discovery.default_version)  # 0.4.0
+print(discovery.deprecated["0.3.0"].sunset.year)  # 2027
+```
+
+Unlike other core models, the discovery models accept fields they don't declare, so a server can add discovery fields without breaking older clients. `VersionDiscovery`, `OperationVersions`, `UpcomingDefault` and `VersionRetirement` keep those fields on the parsed model (in `model_extra`, under their wire names) and write them back unchanged with the [wire recipe](#serializing-to-the-wire).
+
+- Each key of `deprecated` must be a well-formed `ProtocolVersion`, such as `0.3.0`. The protocol also requires it to be one of `versions`, written exactly as it appears there, but the models don't enforce that. Likewise, `default_version` and `upcoming_default.version` should be one of `versions`.
+- Datetime fields are `UTCDateTime`: they need a `Z` or an offset and are normalized to UTC.
+- Like the award models (see [Validation rules shared with awards](#validation-rules-shared-with-awards)), the discovery models read an explicit `null` on an optional property (`upcomingDefault`, `deprecated`, `operations`, `sunset`) as omitted, so the wire recipe leaves it out. A `null` in an undeclared field is kept.
+- To check whether the version you request is deprecated, compare only the major and minor: a client requesting `0.3.0` from a server hosting `0.3.1` finds its entry under `0.3.1`.
+- Routes that serve different versions from the API-wide values are listed in `operations`, keyed by method and path, such as `GET /common-grants/forms/{formId}`.
 
 ## API reference
 
@@ -447,6 +481,7 @@ These shared models now follow Core more closely. Opportunities and plugins that
 | `ISODate` | Alias for `datetime.date` (ISO 8601 date) |
 | `ISOTime` | `datetime.time` without a UTC offset (plain clock time) |
 | `UTCDateTime` | Timezone-aware `datetime.datetime`, normalized to UTC |
+| `ProtocolVersion` | String matching Core's `protocolVersion`: a full `MAJOR.MINOR.PATCH` version such as `0.6.0`, with no `v` prefix or leading zeros |
 | `EmployerTaxId`, `SamUEI`, `Duns` | Strings matching Core's EIN (9 digits), UEI (12 characters) and DUNS (9 digits) patterns |
 | `Name` | A person's name: required `first_name` and `last_name`; optional `prefix`, `middle_name`, `suffix` |
 | `Identifier` | An identifier from any registry: optional `registry` (`IdentifierRegistry`: `code`, `url`), `id` and `all_ids` (`IdentifierValue`: `id`, `status`) |
@@ -473,6 +508,9 @@ These shared models now follow Core more closely. Opportunities and plugins that
 | `AwdFilters`, `AwdDefaultFilters` | Award search filters |
 | `AwdSorting`, `AwdSortBy` | Award search sorting |
 | `AwardsListRequest`, `AwardGetRequest`, `AwdSearchRequest` | Award route requests |
+| `VersionDiscovery` | The `data` of the `GET /common-grants/versions` response: the versions an API serves, its default, and per-route `operations` overrides (see [Version discovery](#version-discovery)) |
+| `OperationVersions` | The versions a single route serves, when they differ from the API-wide values |
+| `UpcomingDefault`, `VersionRetirement` | A scheduled default-version change, and a deprecated version's `deprecation` and optional `sunset` |
 
 ### Response schemas
 

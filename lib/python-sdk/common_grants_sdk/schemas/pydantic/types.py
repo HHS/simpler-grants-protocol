@@ -61,6 +61,12 @@ EmployerTaxId = Annotated[str, StringConstraints(pattern=r"^[0-9]{9}$")]
 SamUEI = Annotated[str, StringConstraints(pattern=r"^[A-HJ-NP-Z0-9]{12}$")]
 Duns = Annotated[str, StringConstraints(pattern=r"^[0-9]{9}$")]
 
+# A published protocol version (Core ``protocolVersion``), such as ``0.6.0``
+ProtocolVersion = Annotated[
+    str,
+    StringConstraints(pattern=r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$"),
+]
+
 
 __all__ = [
     "ISODate",
@@ -69,5 +75,6 @@ __all__ = [
     "DecimalString",
     "Duns",
     "EmployerTaxId",
+    "ProtocolVersion",
     "SamUEI",
 ]

@@ -14,6 +14,7 @@ The `@common-grants/sdk/types` and `@common-grants/sdk/constants` modules comple
   - [Award contracts](#award-contracts)
   - [Opportunity base vs detail](#opportunity-base-vs-detail)
   - [Generic response schemas](#generic-response-schemas)
+  - [Version discovery](#version-discovery)
   - [Experimental versioned opportunity schemas](#experimental-versioned-opportunity-schemas)
 - [API reference](#api-reference)
   - [Base schemas](#base-schemas)
@@ -410,6 +411,28 @@ Found 2 opportunities
 
 Other generic response schemas include `OkSchema(T)`, `SortedSchema(T)`, `FilteredSchema(T, F)`, `CreatedSchema(T)`, and error schemas like `ErrorSchema`, `UnauthorizedSchema`, and `NotFoundSchema`. See the [responses source](./zod/responses.ts) for the full list.
 
+### Version discovery
+
+Protocol v0.6.0 adds `GET /common-grants/versions`, which lists the protocol versions an API serves. A client usually calls it first, before it knows which version to request. The response carries the discovery model under `data`, so parse the full body with `OkSchema(VersionDiscoverySchema)`, or its `data` with `VersionDiscoverySchema`:
+
+```ts
+import { VersionDiscoverySchema } from "@common-grants/sdk/schemas";
+
+const discovery = VersionDiscoverySchema.parse({
+  versions: ["0.3.0", "0.4.0", "0.5.0"],
+  defaultVersion: "0.4.0",
+  upcomingDefault: { version: "0.5.0", date: "2027-03-01T00:00:00Z" },
+  deprecated: {
+    "0.3.0": { deprecation: "2026-12-01T00:00:00Z", sunset: "2027-06-01T00:00:00Z" },
+  },
+});
+
+console.log(discovery.defaultVersion); // "0.4.0"
+console.log(discovery.deprecated?.["0.3.0"].sunset?.getUTCFullYear()); // 2027
+```
+
+Unlike other core models, the discovery models accept fields they don't declare, so a server can add discovery fields without breaking older clients. `VersionDiscoverySchema`, `OperationVersionsSchema`, `UpcomingDefaultSchema` and `VersionRetirementSchema` keep those fields on the parsed output instead of rejecting them. The protocol requires each key of `deprecated` to be one of `versions`, written exactly as it appears there; the schema checks only that each key is a well-formed protocol version (`ProtocolVersionSchema`, such as `0.3.0`). Likewise, `defaultVersion` and `upcomingDefault.version` should be one of `versions`, but the schemas don't enforce it. Datetime fields accept any RFC 3339 form, including offsets such as `+00:00`, and parse to a `Date`. To check whether the version you request is deprecated, compare only the major and minor: a client requesting `0.3.0` from a server hosting `0.3.1` finds its entry under `0.3.1`. Routes that serve different versions from the API-wide values are listed in `operations`, keyed by method and path, such as `GET /common-grants/forms/{formId}`.
+
 ### Experimental versioned opportunity schemas
 
 > [!WARNING]
@@ -450,7 +473,6 @@ const opportunity: OpportunityBase = OpportunityBaseSchema.parse({
 
 console.log(typeof opportunity.createdAt); // "string"
 ```
-
 ## API reference
 
 ### Base schemas
@@ -467,6 +489,8 @@ All Zod schemas are exported from `@common-grants/sdk/schemas`. See the [schemas
 - [**Responses**](./zod/responses.ts): `OkSchema`, `PaginatedSchema`, `SortedSchema`, `FilteredSchema`, `CreatedSchema`, `ErrorSchema`, `UnauthorizedSchema`, `NotFoundSchema`
 - [**Pagination**](./zod/pagination.ts): `PaginatedBodyParamsSchema`, `PaginatedResultsInfoSchema`
 - [**Sorting**](./zod/sorting.ts): `SortedResultsInfoSchema`
+- [**Discovery**](./zod/discovery.ts): `VersionDiscoverySchema`, `OperationVersionsSchema`, `UpcomingDefaultSchema`, `VersionRetirementSchema`
+- [**Types**](./zod/types.ts): scalar schemas, including `ProtocolVersionSchema`, `UuidSchema` and the date and time schemas
 
 ### Types
 
@@ -479,6 +503,7 @@ All TypeScript types are inferred from schemas using `z.infer<>` and exported fr
 - Response types: `Ok<T>`, `Paginated<T>`, `Sorted<T>`, `Filtered<T, F>`
 - Award route types: `AwardsListRequest`, `AwardGetRequest`, `AwdSearchRequest`, `AwardResponse`, `AwardsListResponse`, `AwardsSortedResponse`, `AwardsFilteredResponse`
 - Opportunity request types: `OppFilters`, `OppSearchRequest`
+- Version discovery types: `VersionDiscovery`, `OperationVersions`, `UpcomingDefault`, `VersionRetirement`, `ProtocolVersion`
 
 ### Constants
 
