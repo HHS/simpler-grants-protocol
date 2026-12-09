@@ -1,15 +1,19 @@
 name: "CI - Website: Check Published OpenAPI Documents"
 
 # Fails a PR that changes a published OpenAPI document in
-# website/public/openapi/, by hand or through a TypeSpec change. The
-# `published-openapi-change` label allows a deliberate change; the diffs still
-# print. See lib/core/DEVELOPMENT.md.
+# website/public/openapi/, by hand or through a TypeSpec change (committed
+# files, then regenerated), or edits or deletes a published bundled spec in
+# lib/cli/lib/openapi/ (committed files only; the CLI bundles new versions on
+# its own schedule). The `published-openapi-change` label allows a deliberate
+# change; the diffs still print. See lib/core/DEVELOPMENT.md and
+# lib/cli/DEVELOPMENT.md.
 
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
     paths:
       - lib/core/**
+      - lib/cli/lib/openapi/**
       - website/public/openapi/**
       - website/src/specs/**
       - website/src/scripts/prune-openapi-tags.ts
@@ -57,8 +61,8 @@ jobs:
         working-directory: .
         run: pnpm install --frozen-lockfile
 
-      # Checks the committed documents, regenerates them with
-      # `pnpm run typespec`, then checks again.
+      # Checks the committed website and CLI documents, regenerates the
+      # website's with `pnpm run typespec`, then checks those again.
       - name: Check published OpenAPI documents
         run: pnpm run check:published-openapi --base HEAD^1
         env:

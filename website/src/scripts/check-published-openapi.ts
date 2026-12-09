@@ -16,6 +16,12 @@ import path from "path";
  * `pnpm run typespec` (catches TypeSpec changes that alter older versions).
  * Regenerating overwrites `public/openapi/` in the working tree.
  *
+ * The CLI's bundled specs in `lib/cli/lib/openapi/` are published the same
+ * way (their filenames are protocol versions, so core's version is the
+ * ceiling) and are compared as committed only (#1286). They're never
+ * regenerated here: the CLI bundles a new version on its own schedule, so
+ * core's TypeSpec can move ahead of them without failing this check.
+ *
  * Usage (from `website/`):
  *   tsx src/scripts/check-published-openapi.ts [--base <ref>] [--allow-changes] [--no-regenerate]
  *
@@ -29,6 +35,7 @@ import path from "path";
 
 export const OVERRIDE_LABEL = "published-openapi-change";
 export const OPENAPI_DIR = "website/public/openapi";
+export const CLI_OPENAPI_DIR = "lib/cli/lib/openapi";
 export const CORE_PACKAGE_JSON = "lib/core/package.json";
 
 const FILENAME_PATTERN = /^openapi\.(\d+)\.(\d+)\.(\d+)\.yaml$/;
@@ -79,12 +86,13 @@ export interface PublishedDocument {
 }
 
 /**
- * The published documents: those on the base ref whose version is at or
- * below core's released version, oldest first.
+ * The published documents in `dir`: those on the base ref whose version is at
+ * or below core's released version, oldest first.
  */
 export function selectPublishedDocuments(
   baseFiles: string[],
   coreVersion: string,
+  dir: string = OPENAPI_DIR,
 ): PublishedDocument[] {
   return baseFiles
     .map((file) => ({ file, version: versionFromFilename(file) }))
@@ -96,7 +104,7 @@ export function selectPublishedDocuments(
     .sort((a, b) => compareSemver(a.version, b.version))
     .map(({ file, version }) => ({
       version,
-      path: `${OPENAPI_DIR}/${path.basename(file)}`,
+      path: `${dir}/${path.basename(file)}`,
     }));
 }
 
@@ -164,7 +172,7 @@ export function decideOutcome(args: {
 }): Outcome {
   const { baseRef, published, overrideAllowed } = args;
   const results = dedupeResults(args.results);
-  const covered = published.map((d) => d.version).join(", ") || "none";
+  const covered = describePublished(published);
 
   if (results.length === 0) {
     return {
@@ -190,9 +198,28 @@ export function decideOutcome(args: {
   const header = overrideAllowed
     ? `## Published OpenAPI documents changed (allowed by the \`${OVERRIDE_LABEL}\` label)`
     : `## Published OpenAPI documents changed`;
+  const cliChanged = changedPaths.some((p) =>
+    p.startsWith(`${CLI_OPENAPI_DIR}/`),
+  );
+  const websiteChanged = changedPaths.some(
+    (p) => !p.startsWith(`${CLI_OPENAPI_DIR}/`),
+  );
+  const fixes = [
+    ...(websiteChanged
+      ? [
+          `fix the TypeSpec so older versions keep their shape (versioning decorators such as \`@returnTypeChangedFrom\`)`,
+        ]
+      : []),
+    ...(cliChanged
+      ? [
+          `revert the unintended changes to the CLI's older bundled specs in \`${CLI_OPENAPI_DIR}/\` ` +
+            `(\`pnpm --filter @common-grants/cli run typespec\` rewrites every version; commit only the new one)`,
+        ]
+      : []),
+  ];
   const advice = overrideAllowed
     ? `The \`${OVERRIDE_LABEL}\` label allows these changes. Say in the PR why they're intended.`
-    : `To proceed, fix the TypeSpec so older versions keep their shape (versioning decorators such as \`@returnTypeChangedFrom\`), ` +
+    : `To proceed, ${fixes.join(", and ")}, ` +
       `or, if the change is deliberate, add the \`${OVERRIDE_LABEL}\` label and say why in the PR.`;
 
   const report =
@@ -203,6 +230,23 @@ export function decideOutcome(args: {
     sections.join("\n");
 
   return { exitCode: overrideAllowed ? 0 : 1, report };
+}
+
+/**
+ * The published versions, grouped by directory when more than one is covered,
+ * e.g. `` `website/public/openapi`: 0.5.0, 0.6.0; `lib/cli/lib/openapi`: 0.6.0 ``.
+ */
+function describePublished(published: PublishedDocument[]): string {
+  const byDir = new Map<string, string[]>();
+  for (const doc of published) {
+    const dir = path.posix.dirname(doc.path);
+    byDir.set(dir, [...(byDir.get(dir) ?? []), doc.version]);
+  }
+  if (byDir.size === 0) return "none";
+  if (byDir.size === 1) return [...byDir.values()][0].join(", ");
+  return [...byDir]
+    .map(([dir, versions]) => `\`${dir}\`: ${versions.join(", ")}`)
+    .join("; ");
 }
 
 function truncateLines(text: string, max: number | undefined): string {
@@ -311,15 +355,20 @@ function main(): void {
   const coreVersion = JSON.parse(
     git(repoRoot, ["show", `${baseRef}:${CORE_PACKAGE_JSON}`]),
   ).version as string;
-  const baseFiles = git(repoRoot, [
-    "ls-tree",
-    "--name-only",
-    baseRef,
-    `${OPENAPI_DIR}/`,
-  ])
-    .split("\n")
-    .filter(Boolean);
-  const published = selectPublishedDocuments(baseFiles, coreVersion);
+  const listBase = (dir: string) =>
+    git(repoRoot, ["ls-tree", "--name-only", baseRef, `${dir}/`])
+      .split("\n")
+      .filter(Boolean);
+  const websitePublished = selectPublishedDocuments(
+    listBase(OPENAPI_DIR),
+    coreVersion,
+  );
+  const cliPublished = selectPublishedDocuments(
+    listBase(CLI_OPENAPI_DIR),
+    coreVersion,
+    CLI_OPENAPI_DIR,
+  );
+  const published = [...websitePublished, ...cliPublished];
   const baseTexts = new Map(
     published.map((d) => [
       d.path,
@@ -327,8 +376,11 @@ function main(): void {
     ]),
   );
 
+  const versions = (docs: PublishedDocument[]) =>
+    docs.map((d) => d.version).join(", ") || "none";
   console.log(
-    `Base ${baseRef}: core ${coreVersion}; published versions ${published.map((d) => d.version).join(", ") || "none"}`,
+    `Base ${baseRef}: core ${coreVersion}; published website versions ${versions(websitePublished)}; ` +
+      `published CLI versions ${versions(cliPublished)}`,
   );
 
   const results = checkPhase(
@@ -339,13 +391,21 @@ function main(): void {
     baseTexts,
   );
   if (regenerate) {
+    // Only the website's documents are regenerated; the CLI's bundled specs
+    // are refreshed on the CLI's own release schedule.
     console.log("Regenerating with `pnpm run typespec`...");
     execFileSync("pnpm", ["run", "typespec"], {
       cwd: path.join(repoRoot, "website"),
       stdio: "inherit",
     });
     results.push(
-      ...checkPhase(repoRoot, "regenerated", published, baseRef, baseTexts),
+      ...checkPhase(
+        repoRoot,
+        "regenerated",
+        websitePublished,
+        baseRef,
+        baseTexts,
+      ),
     );
   }
 

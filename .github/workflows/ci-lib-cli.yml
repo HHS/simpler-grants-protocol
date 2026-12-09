@@ -32,14 +32,25 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build core library
-        run: pnpm --filter @common-grants/core run build
-
       - name: Run checks
         run: pnpm --filter @common-grants/cli run checks
 
-      - name: Run tests
-        run: pnpm --filter @common-grants/cli test:coverage
-
       - name: Build library
         run: pnpm --filter @common-grants/cli run build
+
+      # `build` compiles TypeScript only. The bundled specs change only when a
+      # maintainer runs `typespec` on purpose (see lib/cli/DEVELOPMENT.md).
+      - name: Verify build leaves bundled specs untouched
+        run: |
+          changes="$(git status --porcelain -- lib/openapi)"
+          if [ -n "$changes" ]; then
+            echo "::error::The build changed lib/cli/lib/openapi/:"
+            echo "$changes"
+            exit 1
+          fi
+
+      - name: Run tests
+        run: pnpm --filter @common-grants/cli run test:coverage
+
+      - name: Verify packaged CLI
+        run: pnpm --filter @common-grants/cli run test:package
