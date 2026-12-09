@@ -358,6 +358,29 @@ class FiderFetchAndParseTests(unittest.TestCase):
         parsed4 = fider.parse_posts(posts_two_active, "https://commongrants.fider.io")
         self.assertEqual(parsed4[issue_url].number, 25)
 
+        # A newer post merged as duplicate into an older completed post: the
+        # original wins regardless of API ordering, so the Fider-to-GitHub sync
+        # (which skips duplicates) still links the issue to the surviving post.
+        posts_duplicate_vs_completed = [
+            {
+                "number": 30,
+                "votesCount": 0,
+                "status": "duplicate",
+                "user": {"role": "administrator"},
+                "description": desc,
+            },
+            {
+                "number": 5,
+                "votesCount": 9,
+                "status": "completed",
+                "user": {"role": "administrator"},
+                "description": desc,
+            },
+        ]
+        for ordering in (posts_duplicate_vs_completed, list(reversed(posts_duplicate_vs_completed))):
+            parsed5 = fider.parse_posts(ordering, "https://commongrants.fider.io")
+            self.assertEqual(parsed5[issue_url].number, 5)
+
 
 class CollaboratorFilteringTests(unittest.TestCase):
     def test_allowed_associations_create_and_update_open_posts(self) -> None:

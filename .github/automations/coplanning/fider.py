@@ -74,6 +74,15 @@ def fetch_posts() -> dict[str, PostData]:
     return parse_posts(posts, fider_url)
 
 
+def _post_preference(post: PostData) -> int:
+    """Rank posts linking the same issue: active, then terminal, then duplicate."""
+    if post.status == "duplicate":
+        return 0
+    if post.status in TERMINAL_FIDER_STATUSES:
+        return 1
+    return 2
+
+
 def parse_posts(posts: list[dict], fider_url: str) -> dict[str, PostData]:
     """Parse staff-authored Fider posts and return PostData keyed by GitHub issue URLs."""
     posts_dict: dict[str, PostData] = {}
@@ -114,15 +123,14 @@ def parse_posts(posts: list[dict], fider_url: str) -> dict[str, PostData]:
 
         existing = posts_dict.get(github_url)
         if existing is not None:
-            # Fider returns newest posts first: keep existing unless it is
-            # terminal and the candidate is active (non-terminal).
-            existing_terminal = existing.status in TERMINAL_FIDER_STATUSES
-            candidate_terminal = candidate.status in TERMINAL_FIDER_STATUSES
-            if existing_terminal and not candidate_terminal:
+            # Fider returns newest posts first: keep existing unless the candidate
+            # ranks higher (active over terminal, and any other status over a post
+            # merged as duplicate, whose votes have moved to its original).
+            if _post_preference(candidate) > _post_preference(existing):
                 log(
                     f"Multiple Fider posts reference {github_url}; preferring "
-                    f"active post #{candidate.number} ('{candidate.status}') over "
-                    f"terminal post #{existing.number} ('{existing.status}')"
+                    f"post #{candidate.number} ('{candidate.status}') over "
+                    f"post #{existing.number} ('{existing.status}')"
                 )
                 posts_dict[github_url] = candidate
             else:
