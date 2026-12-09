@@ -6,8 +6,8 @@ description: ADR documenting the decision to retire cg init and maintain one Com
 :::note[Amended 2026-12-09]
 This ADR was amended to make two changes:
 
-- **The 90-day commit-pinned `template.json` bridge is dropped.** Starting in [`@typespec/compiler@1.17.0`](https://unpkg.com/@typespec/compiler@1.17.0/dist/src/init/template-source/uri-template-source.js), `UriTemplateSource.readFile` confines every template file to the manifest's base URL directory (`refs/heads/main/templates/`), so a manifest pointing to commit-pinned URLs cannot work on current CLIs. `templates/` now stays on `main` until the `cg init` retirement release and is removed afterward.
-- **The standalone lineup is one template per language.** The [Hono template repository](https://github.com/common-grants/cg-api-template-hono) serves TypeScript and the [FastAPI template repository](https://github.com/common-grants/cg-api-template-fastapi) serves Python. No separate Express repository is maintained.
+- **The 90-day commit-pinned `template.json` bridge is dropped** because `@typespec/compiler >= 1.17.0` rejects commit-pinned template file URLs outside the manifest directory (see Decision 7).
+- **The standalone lineup is one template per language:** Hono for TypeScript and FastAPI for Python, with no separate Express repository (see Decision 3).
 
 :::
 
@@ -27,9 +27,9 @@ Before this decision, the documentation used these artifacts in different ways. 
 2. **Move the minimal quickstart into Getting Started.** The guide will present a complete small TypeSpec project, including its package manifest or explicit dependency-install command. Readers will still compile and preview the result without generating it through `cg init`.
 3. **Maintain one API template per language in standalone repositories.** The [Hono template repository](https://github.com/common-grants/cg-api-template-hono) is the TypeScript template. The [FastAPI template repository](https://github.com/common-grants/cg-api-template-fastapi) is the Python template, extracted from the existing FastAPI project and refreshed. No separate Express template repository is maintained. Each repository is a directly usable project template with its own documentation, automation, and ownership.
 4. **Keep a shared support contract across both repositories while allowing framework-native design.** Each template will provide a runnable CommonGrants API from an existing data source. Framework-native project structure and deployment choices may differ.
-5. **Remove the root `templates/` directory after `cg init` is retired.** The TypeScript and Python guides point to the Hono and FastAPI repositories and explain how their SDK and plugin boundaries connect existing data to CommonGrants. The standalone templates are refreshed against supported published packages rather than copied directly. After the `cg init` retirement release, the whole `templates/` directory is removed, including `quickstart`, `express-js`, `fast-api`, and `template.json`, together with its monorepo CI and maintenance documentation.
+5. **Point the guides to the standalone repositories and remove the monorepo template tooling after `cg init` is retired.** The TypeScript and Python guides link to the Hono and FastAPI repositories and explain how their SDK and plugin boundaries connect existing data to CommonGrants. The standalone templates are refreshed against supported published packages rather than copied directly. Once the retirement release publishes, remove the root `templates/` directory (including `quickstart`, `express-js`, `fast-api`, and `template.json`) along with its monorepo CI and maintenance documentation.
 6. **Delete the root `examples/` directory.** This includes the legacy CA and PA applications, `examples/README.md`, and the unreferenced `examples/opportunity_example.py`. The active [California](https://github.com/agilesix/cg-api-ca/tree/55f535fdbb3747e4c8b05fea4ef2f8293df492a1) and [Pennsylvania](https://github.com/agilesix/cg-api-pa/tree/4d067a4559cb51aefa10290a11314ef37e8a8cb9) API repositories are separate and unaffected. Comparison with the pinned legacy [CA](https://github.com/HHS/simpler-grants-protocol/tree/b99d2cfcef34c7dcfde6e5376ae3c7e2b41e116e/examples/ca-opportunity-example) and [PA](https://github.com/HHS/simpler-grants-protocol/tree/b99d2cfcef34c7dcfde6e5376ae3c7e2b41e116e/examples/pa-opportunity-example) trees found no behavior that requires retaining either legacy application as a second executable reference.
-7. **Remove `templates/`, including `template.json`, after the `cg init` retirement release, with no compatibility bridge.** `templates/` stays intact on `main` until the retirement release publishes. It is then removed from `main`. Older installed CLIs fail `cg init` with a download error; their `check`, `compile`, and `preview` commands are unaffected.
+7. **Provide no compatibility bridge for installed CLIs.** Keep `templates/` intact on `main` until the `cg init` retirement release publishes, rather than retaining a rewritten `template.json` afterward. Once `templates/` is removed, older installed CLIs fail `cg init` with a download error.
 
 An earlier version of this decision kept `template.json` on `main` for 90 days, rewritten to point every template file to an absolute raw GitHub URL pinned to the final monorepo commit. That relied on TypeSpec [leaving absolute template file URLs unchanged](https://unpkg.com/@typespec/compiler@1.13.0/dist/src/utils/misc.js), which held through `@typespec/compiler@1.16.0`. Starting in [`@typespec/compiler@1.17.0`](https://unpkg.com/@typespec/compiler@1.17.0/dist/src/init/template-source/uri-template-source.js), `UriTemplateSource.readFile` passes each `files[].path` through `validateTemplateRelativePath` and rejects any resolved URL outside the manifest's own base URL directory (`refs/heads/main/templates/`). A commit-pinned URL falls outside that directory, so the bridge would fail on `@common-grants/cli` `0.4.1` through `0.6.0`, on fresh installs of `0.1.1` through `0.4.0` (whose compiler range resolves to a current release), and on `npx` runs of `0.1.0-alpha.2` and `0.1.0-alpha.3`.
 
@@ -74,6 +74,7 @@ Package-local example code under `lib/ts-sdk/examples/` and `lib/python-sdk/exam
 7. **Compatibility** — account explicitly for affected published CLIs whose manifest URL cannot be changed.
 8. **Integrity** — do not retain a mutable runtime template manifest on `main` after `cg init` is retired.
 9. **Migration safety** — verify a replacement before deleting the corresponding monorepo project.
+10. **Proportional maintenance** — keep the number of maintained repositories proportional to demonstrated adopter demand rather than duplicating maintenance within one language.
 
 ### Options considered
 
@@ -87,14 +88,14 @@ Standalone repositories are selected because the template portfolio is an intent
 
 The location decision does not determine the transition for installed CLIs, whose manifest URL cannot be changed. Four compatibility options were considered separately:
 
-| Compatibility option                                      | Primary benefit                                                   | Primary cost                                                                                   | Result                                                  |
-| --------------------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| Preserve the legacy manifest forever                      | Avoids intentionally breaking installed `cg init`                 | Keeps an unsupported remote-scaffolding contract and removal duty                              | Rejected                                                |
-| Keep a 90-day commit-pinned bridge                        | Would give users a bounded transition with immutable files        | Infeasible: `@typespec/compiler >= 1.17.0` rejects commit-pinned file URLs                     | Rejected (infeasible on `@typespec/compiler >= 1.17.0`) |
-| Keep `templates/` unchanged for a window after retirement | Gives installed clients a bounded transition window               | Keeps mutable, unsupported template content on `main` without an integrity check (Criterion 8) | Rejected                                                |
-| Remove the manifest after the retirement release          | Ends the `main` runtime contract once the retirement is published | Breaks `cg init` in installed clients without a transition window                              | Selected                                                |
+| Compatibility option                                      | Primary benefit                                                   | Primary cost                                                                                   | Result   |
+| --------------------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | -------- |
+| Preserve the legacy manifest forever                      | Avoids intentionally breaking installed `cg init`                 | Keeps an unsupported remote-scaffolding contract and removal duty                              | Rejected |
+| Keep a 90-day commit-pinned bridge                        | Would give users a bounded transition with immutable files        | Infeasible: `@typespec/compiler >= 1.17.0` rejects commit-pinned file URLs                     | Rejected |
+| Keep `templates/` unchanged for a window after retirement | Gives installed clients a bounded transition window               | Keeps mutable, unsupported template content on `main` without an integrity check (Criterion 8) | Rejected |
+| Remove the manifest after the retirement release          | Ends the `main` runtime contract once the retirement is published | Breaks `cg init` in installed clients without a transition window                              | Selected |
 
-A permanent manifest conflicts with the decision to end the unsupported runtime contract. The commit-pinned bridge is infeasible on `@typespec/compiler >= 1.17.0`, as noted above. Leaving `templates/` unchanged, with its relative paths, for a window after retirement is technically feasible under `UriTemplateSource.readFile`, but it is rejected because it leaves mutable, unsupported executable content on `main` after `cg init` is retired (Criterion 8). Keeping `templates/` intact until the retirement CLI ships and then removing all of it is feasible, gives notice through the retirement release, and ends the runtime contract without maintaining a bridge that cannot work.
+A permanent manifest conflicts with the decision to end the unsupported runtime contract. Leaving `templates/` unchanged, with its relative paths, for a window after retirement is technically feasible under `UriTemplateSource.readFile`, but it is rejected because it leaves mutable, unsupported executable content on `main` after `cg init` is retired (Criterion 8). Keeping `templates/` intact until the retirement CLI ships and then removing all of it is feasible, gives notice through the retirement release, and ends the runtime contract cleanly.
 
 ## Evaluation
 
@@ -104,17 +105,18 @@ A permanent manifest conflicts with the decision to end the unsupported runtime 
 - ❌ Criterion not met
 - 🟡 Partially met or requires additional work
 
-This matrix evaluates the template portfolio and location criteria. CLI compatibility and manifest integrity are evaluated by the separate compatibility decision above.
+This matrix evaluates the template portfolio and location criteria. CLI compatibility and manifest integrity are evaluated by the separate compatibility decision above. Between the two standalone-repository options, **proportional maintenance** is the deciding criterion: one template per language avoids duplicating TypeScript compatibility, dependency, and documentation work while accepting a partial (`🟡`) fit and migration path for legacy Express adopters.
 
 | Criteria                  | Keep in monorepo | One external repository | One per language | One per framework | Retire all templates |
 | ------------------------- | :--------------: | :---------------------: | :--------------: | :---------------: | :------------------: |
-| Consumer fit              |        ✅        |           ✅            |        ✅        |        ✅         |          ❌          |
+| Consumer fit              |        ✅        |           ✅            |        🟡        |        ✅         |          ❌          |
 | Language coverage         |        ✅        |           ✅            |        ✅        |        ✅         |          ❌          |
 | Evaluator clarity         |        ✅        |           ✅            |        ✅        |        ✅         |          ✅          |
 | Independent freshness     |        🟡        |           🟡            |        ✅        |        ✅         |          ✅          |
 | Clear ownership           |        🟡        |           ✅            |        ✅        |        ✅         |          ✅          |
 | Protocol-repository focus |        ❌        |           ✅            |        ✅        |        ✅         |          ✅          |
-| Migration safety          |        ✅        |           🟡            |        ✅        |        ✅         |          ❌          |
+| Migration safety          |        ✅        |           🟡            |        🟡        |        ✅         |          ❌          |
+| Proportional maintenance  |        🟡        |           🟡            |        ✅        |        🟡         |          ✅          |
 
 ### Keep and refresh templates in this monorepo
 
