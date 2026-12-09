@@ -6,7 +6,12 @@
 import { describe, it, expect, expectTypeOf, beforeAll, afterAll, afterEach } from "vitest";
 import { http, HttpResponse, setupServer, createPaginatedHandler } from "../utils/mock-fetch.js";
 import { Auth, VersionError, VersionMismatchError } from "@/client";
-import { VersionedClient, SUPPORTED_VERSIONS, LATEST_VERSION } from "@/experimental/client/index";
+import {
+  VersionedClient,
+  SUPPORTED_VERSIONS,
+  LATEST_VERSION,
+  type VersionedClientConfig,
+} from "@/experimental/client/index";
 import type * as V04 from "@/experimental/schemas/v0_4/index";
 import type * as V06 from "@/experimental/schemas/v0_6/index";
 import { FilterError } from "@/extensions";
@@ -324,6 +329,12 @@ describe("VersionedClient", () => {
 
       // @ts-expect-error A non-default version type needs a matching protocolVersion
       void new VersionedClient<"0.4">({ baseUrl: BASE_URL });
+
+      const config: VersionedClientConfig = { baseUrl: BASE_URL };
+      expectTypeOf(new VersionedClient(config).protocolVersion).toEqualTypeOf<"0.6.0">();
+      expectTypeOf(
+        new VersionedClient({ baseUrl: BASE_URL, protocolVersion: undefined }).protocolVersion
+      ).toEqualTypeOf<"0.6.0">();
     });
   });
 

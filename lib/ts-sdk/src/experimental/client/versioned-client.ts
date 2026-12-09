@@ -75,10 +75,12 @@ export class VersionedClient<V extends ProtocolVersionInput = typeof LATEST_VERS
    * @throws {Error} If the base client config is invalid
    */
   constructor(
-    ...[config = {}]: [V] extends [typeof LATEST_VERSION]
-      ? [config?: VersionedClientConfig<V>]
-      : [config: VersionedClientConfig<V> & { protocolVersion: V }]
-  ) {
+    ...args: [V] extends [typeof LATEST_VERSION]
+      ? [config?: VersionedClientConfig<typeof LATEST_VERSION>]
+      : [config: never]
+  );
+  constructor(config: VersionedClientConfig<V> & { protocolVersion: V });
+  constructor(config: VersionedClientConfig<ProtocolVersionInput> = {}) {
     const { protocolVersion, ...baseConfig } = config;
     const resolved = resolveVersion(protocolVersion ?? LATEST_VERSION);
     this.protocolVersion = resolved as ResolvedVersion<V>;
