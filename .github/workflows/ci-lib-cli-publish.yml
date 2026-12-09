@@ -31,9 +31,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build core library
-        run: pnpm --filter @common-grants/core run build
-
       - name: Run checks
         run: pnpm --filter @common-grants/cli run checks
 

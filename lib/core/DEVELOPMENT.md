@@ -77,7 +77,7 @@ Follow [Releasing from a hold branch](../README.md#releasing-from-a-hold-branch)
 - [ ] Website updates:
   - [ ] No dependency bump is needed. The website uses the workspace copy of core (`"@common-grants/core": "workspace:*"`), and its specs were regenerated in the hold branch PRs.
   - [ ] The [CD - Deploy Website](https://github.com/HHS/simpler-grants-protocol/actions/workflows/cd-deploy-website.yml) run for the merge succeeded, and [commongrants.org](https://commongrants.org) shows the new version
-- [ ] There's an open issue or PR for the CLI release that bundles the new version. It doesn't have to ship right away. See [Bundled specs](../cli/DEVELOPMENT.md#bundled-specs).
+- [ ] There's an open issue or PR for the CLI release that bundles the new version. The CLI's `build` doesn't regenerate its bundled specs, so this is a deliberate step. It doesn't have to ship with core, but don't let the CLI fall several core versions behind. See [Bundled specs](../cli/DEVELOPMENT.md#bundled-specs).
 - [ ] SDK and template updates:
   - [ ] The [**Quickstart template**](../../templates/quickstart/DEVELOPMENT.md) and guide have been updated
   - [ ] The [**Python SDK**](../python-sdk/DEVELOPMENT.md#release-runbook) has been updated and a new version has been released

@@ -10,40 +10,42 @@ The CommonGrants CLI is a command-line tool that provides a set of commands for 
 
 Run `pnpm install` once from the repo root. Then run these from `lib/cli/`, or from the repo root as `pnpm --filter @common-grants/cli run <script>`.
 
-| Command                  | Description                                                                  |
-| ------------------------ | ---------------------------------------------------------------------------- |
-| `pnpm run build`         | Regenerates the bundled OpenAPI specs (`typespec`), then compiles TypeScript |
-| `pnpm run typespec`      | Regenerates the bundled OpenAPI specs in `lib/openapi/`                      |
-| `pnpm run start`         | Start the CLI application                                                    |
-| `pnpm run dev`           | Start development server with ts-node                                        |
-| `pnpm run prepare`       | Run TypeScript compilation only (runs on `pnpm install`)                     |
-| `pnpm run test`          | Run Vitest test suite                                                        |
-| `pnpm run test:watch`    | Run Vitest test suite in watch mode                                          |
-| `pnpm run test:coverage` | Run Vitest with coverage report                                              |
-| `pnpm run lint`          | Run ESLint with automatic fixes                                              |
-| `pnpm run format`        | Run automatic formatting and fix issues                                      |
-| `pnpm run check:lint`    | Check linting, fail if issues are found                                      |
-| `pnpm run check:format`  | Check formatting, fail if issues are found                                   |
-| `pnpm run check:types`   | Check types, fail if issues are found                                        |
-| `pnpm run checks`        | Run all the checks listed above                                              |
-| `pnpm run ci`            | Run the checks, build and tests that CI runs                                 |
-| `pnpm pack`              | Creates a tarball of the library to simulate installing it from npm          |
+| Command                  | Description                                                                     |
+| ------------------------ | ------------------------------------------------------------------------------- |
+| `pnpm run build`         | Compile TypeScript only; never touches the bundled specs in `lib/openapi/`      |
+| `pnpm run typespec`      | Regenerate every bundled OpenAPI spec in `lib/openapi/` from the workspace core |
+| `pnpm run start`         | Start the CLI application                                                       |
+| `pnpm run dev`           | Start development server with ts-node                                           |
+| `pnpm run prepare`       | Run `build` (runs on `pnpm install` and `pnpm pack`/`pnpm publish`)             |
+| `pnpm run test`          | Run Vitest test suite                                                           |
+| `pnpm run test:watch`    | Run Vitest test suite in watch mode                                             |
+| `pnpm run test:coverage` | Run Vitest with coverage report                                                 |
+| `pnpm run lint`          | Run ESLint with automatic fixes                                                 |
+| `pnpm run format`        | Run automatic formatting and fix issues                                         |
+| `pnpm run check:lint`    | Check linting, fail if issues are found                                         |
+| `pnpm run check:format`  | Check formatting, fail if issues are found                                      |
+| `pnpm run check:types`   | Check types, fail if issues are found                                           |
+| `pnpm run checks`        | Run all the checks listed above                                                 |
+| `pnpm run ci`            | Run the checks, build and tests that CI runs                                    |
+| `pnpm pack`              | Creates a tarball of the library to simulate installing it from npm             |
 
 `pnpm install` compiles the CLI, so you can run it from the repo root with `node lib/cli/dist/index.js <command>`. Don't use `npx` inside the repo yet; see the [core development commands](../core/DEVELOPMENT.md#development-commands).
 
 ## Bundled specs
 
-The CLI bundles a copy of each protocol version's OpenAPI spec in [`lib/openapi/`](lib/openapi/), and `cg check spec --protocol-version` can only select versions bundled there. The `build` script runs `typespec`, which recompiles those specs from the workspace copy of `@common-grants/core`. So any CLI build regenerates them from the latest core spec, and once those files are committed, even an unrelated fix ships them.
+The CLI bundles a copy of each protocol version's OpenAPI spec in [`lib/openapi/`](lib/openapi/), and `cg check spec --protocol-version` can only select versions bundled there. Those files are committed and ship as they are: `build` and `prepare` compile TypeScript only (`tsc`) and never touch `lib/openapi/`. The specs change only when you run `typespec`, which recompiles every version from the workspace copy of `@common-grants/core`.
+
+The [CLI checks](../../.github/workflows/ci-lib-cli.yml) fail if `build` changes `lib/openapi/`.
 
 After a core release, ship the new version in a minor CLI release:
 
 1. Make sure the next PR that touches `lib/cli` uses a `feat` title (for example `feat(cli): bundle protocol v<new-version> spec`), never `fix`. It can be a dedicated PR or ride along with other CLI work.
-2. Run `pnpm --filter @common-grants/cli run typespec` and commit the new `lib/cli/lib/openapi/openapi.<new-version>.yaml`, plus any bundled specs that changed.
-3. Follow the [release runbook](#release-runbook) below.
+2. Run `pnpm --filter @common-grants/cli run typespec`.
+3. Commit only the new `lib/cli/lib/openapi/openapi.<new-version>.yaml`. `typespec` rewrites every version, so restore the older ones before committing (`git checkout -- lib/cli/lib/openapi/` after staging the new file, or `git checkout -- lib/cli/lib/openapi/openapi.<old-version>.yaml` for each). To refresh an older spec on purpose, commit it too and say why in the PR.
+4. If the default protocol version changed, update the tests that assert it (for example `check-args.test.ts` and `check-service-file.test.ts`), then run `pnpm --filter @common-grants/cli run ci`.
+5. Follow the [release runbook](#release-runbook) below.
 
 It doesn't have to ship with core, but don't let the CLI fall several core versions behind.
-
-Whether to take `typespec` out of the CLI `build` script is an open decision, tracked in [#1286](https://github.com/HHS/simpler-grants-protocol/issues/1286).
 
 ## Release runbook
 
