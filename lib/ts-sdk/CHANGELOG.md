@@ -1,5 +1,34 @@
 # @common-grants/sdk
 
+## [0.10.0](https://github.com/HHS/simpler-grants-protocol/compare/@common-grants/sdk@0.9.1...@common-grants/sdk@0.10.0) (2026-12-09)
+
+
+### ⚠ BREAKING CHANGES
+
+* **core:** v0.6.0 ([#1427](https://github.com/HHS/simpler-grants-protocol/issues/1427))
+* **core:** v0.6.0 servers must accept `CG-Version` and return the required `CG-Version-Served` response header on protocol routes (existing v0.1.0–v0.5.0 contracts and clients are unchanged)
+* **core:** v0.6.0 protocol routes must declare 400 (`version.malformed`, `version.conflict`) and 406 (`version.unsupported`, `version.retired`) version errors
+* **cli:** `cg check spec` defaults to protocol version `0.6.0` and checks for version headers; pass `--protocol-version 0.5.0` when validating v0.5.0 specs
+
+### Features
+
+* **cli:** check the version negotiation headers in cg check spec ([40834fe](https://github.com/HHS/simpler-grants-protocol/commit/40834fe18ff120eed2fd3a8462188c49569724bb))
+* **core:** add customFields to AwardBase ([#1472](https://github.com/HHS/simpler-grants-protocol/issues/1472)) ([eb0e1e2](https://github.com/HHS/simpler-grants-protocol/commit/eb0e1e2f664827a6f9d6bbd268b1a77103ed211a))
+* **core:** add searchInfo to the opportunity and award search responses ([40834fe](https://github.com/HHS/simpler-grants-protocol/commit/40834fe18ff120eed2fd3a8462188c49569724bb))
+* **core:** add the version errors to every route ([#1414](https://github.com/HHS/simpler-grants-protocol/issues/1414)) ([40834fe](https://github.com/HHS/simpler-grants-protocol/commit/40834fe18ff120eed2fd3a8462188c49569724bb))
+* **core:** add the version negotiation headers to every route ([#1401](https://github.com/HHS/simpler-grants-protocol/issues/1401)) ([40834fe](https://github.com/HHS/simpler-grants-protocol/commit/40834fe18ff120eed2fd3a8462188c49569724bb))
+* **core:** add the versions discovery route ([#1399](https://github.com/HHS/simpler-grants-protocol/issues/1399)) ([40834fe](https://github.com/HHS/simpler-grants-protocol/commit/40834fe18ff120eed2fd3a8462188c49569724bb))
+* **core:** v0.6.0 ([#1427](https://github.com/HHS/simpler-grants-protocol/issues/1427)) ([40834fe](https://github.com/HHS/simpler-grants-protocol/commit/40834fe18ff120eed2fd3a8462188c49569724bb))
+* **sdk:** add experimental VersionedClient, may change in any minor release ([#1491](https://github.com/HHS/simpler-grants-protocol/issues/1491)) ([c7de1e7](https://github.com/HHS/simpler-grants-protocol/commit/c7de1e77ebe0f27a525c54c59cb664ded6e3e34e))
+* **sdk:** add version negotiation to both SDK clients ([#1483](https://github.com/HHS/simpler-grants-protocol/issues/1483)) ([20ad700](https://github.com/HHS/simpler-grants-protocol/commit/20ad7009d189b4a72dd8913b7676fdda9035b123))
+* **ts-sdk:** add experimental versioned opportunity schemas ([#1484](https://github.com/HHS/simpler-grants-protocol/issues/1484)) ([bb5719c](https://github.com/HHS/simpler-grants-protocol/commit/bb5719cc7c084cb0bf2841759bbba3b77180ef8b))
+* **ts-sdk:** add Zod schemas for the version discovery models ([#1478](https://github.com/HHS/simpler-grants-protocol/issues/1478)) ([455a642](https://github.com/HHS/simpler-grants-protocol/commit/455a6425510aaec3226279908137e3cb2a090af9))
+
+
+### Bug Fixes
+
+* **core:** use integer, not int32, for pagination fields ([#1422](https://github.com/HHS/simpler-grants-protocol/issues/1422)) ([40834fe](https://github.com/HHS/simpler-grants-protocol/commit/40834fe18ff120eed2fd3a8462188c49569724bb))
+
 ## [0.9.1](https://github.com/HHS/simpler-grants-protocol/compare/@common-grants/sdk@0.9.0...@common-grants/sdk@0.9.1) (2026-10-27)
 
 
