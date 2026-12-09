@@ -38,7 +38,6 @@
     "opportunities"
   ],
   "scripts": {
-    "clean": "node --input-type=module -e \"import{rmSync}from'node:fs';for(const d of['dist','tsp-output'])rmSync(d,{recursive:true,force:true})\"",
     "build": "tsc",
     "typespec:clean": "rm -rf tsp-output && rm -rf lib/openapi/*",
     "typespec:openapi": "tsp compile lib/main.tsp --emit @typespec/openapi3 && cp tsp-output/@typespec/openapi3/** lib/openapi",

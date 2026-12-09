@@ -12,7 +12,6 @@ Run `pnpm install` once from the repo root. Then run these from `lib/cli/`, or f
 
 | Command                  | Description                                                                        |
 | ------------------------ | ---------------------------------------------------------------------------------- |
-| `pnpm run clean`         | Remove `dist/` and `tsp-output/`                                                   |
 | `pnpm run build`         | Compile TypeScript only; never touches the bundled specs in `lib/openapi/`         |
 | `pnpm run typespec`      | Regenerate every bundled OpenAPI spec in `lib/openapi/` from the workspace core    |
 | `pnpm run start`         | Start the CLI application                                                          |
@@ -60,7 +59,6 @@ Steps to follow when preparing a new release of the CommonGrants CLI. Feature wo
     - [ ] The [`README.md` usage section](README.md#usage) has been updated to include them
     - [ ] The [man page](./man/cg.1) has been updated to include them
   - [ ] If this is the first CLI release since a core release, `lib/openapi/` includes the new protocol version's spec, and `cg check spec --protocol-version <new-version>` works
-  - [ ] `pnpm --filter @common-grants/cli run test:package` passes. It packs and installs the CLI outside the repo, checks the bundled specs, and runs `cg check spec`
   - [ ] `pnpm --filter @common-grants/cli pack --pack-destination <dir-outside-repo>` has been run, the package has been installed in that directory, and all the commands listed in the [README](README.md#usage) have been tested
   - [ ] (Optional) A pre-release of the new version with an `alpha`, `beta`, or `rc` tag has been manually published to test the installation from npm
   - [ ] The PR title uses the [conventional commit type](../README.md#step-2-title-your-pr-with-a-conventional-commit) matching the intended release impact (`fix` = patch, `feat` = minor, `!` = breaking) and meaningfully summarizes the change

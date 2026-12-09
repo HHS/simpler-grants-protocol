@@ -1,5 +1,4 @@
 dist/
-tsp-output/
 coverage/
 node_modules/
 *.d.ts 

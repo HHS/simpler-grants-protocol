@@ -1,12 +1,11 @@
 name: "CI - Website: Check Published OpenAPI Documents"
 
-# Fails a PR that changes a published OpenAPI document in
-# website/public/openapi/, by hand or through a TypeSpec change (committed
-# files, then regenerated), or edits or deletes a published bundled spec in
-# lib/cli/lib/openapi/ (committed files only; the CLI bundles new versions on
-# its own schedule). The `published-openapi-change` label allows a deliberate
-# change; the diffs still print. See lib/core/DEVELOPMENT.md and
-# lib/cli/DEVELOPMENT.md.
+# Fails a PR that changes a published OpenAPI document:
+# - website/public/openapi/ (committed, then regenerated)
+# - lib/cli/lib/openapi/ (committed only; the CLI bundles new versions on its
+#   own schedule)
+# The `published-openapi-change` label allows a deliberate change; diffs still
+# print. See lib/core/DEVELOPMENT.md and lib/cli/DEVELOPMENT.md.
 
 on:
   pull_request:
