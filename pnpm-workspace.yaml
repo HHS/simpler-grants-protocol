@@ -41,12 +41,6 @@ catalogs:
   website:
     vitest: ^4.1.12
 
-# @typespec/compiler 1.18.1 (tar 8 security fix) was published 2026-12-07T15:54Z,
-# inside pnpm 11's 24-hour default minimumReleaseAge window. Delete after
-# 2026-12-08T16:00Z (or once the next catalog bump moves past 1.18.1).
-minimumReleaseAgeExclude:
-  - '@typespec/compiler@1.18.1'
-
 overrides:
   # No patched postcss-selector-parser 6.x exists, so this crosses postcss-nested's
   # ^6 range on purpose. Delete once the lockfile has no postcss-nested 6.2.0.

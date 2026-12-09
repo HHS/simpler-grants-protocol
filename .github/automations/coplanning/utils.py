@@ -2,13 +2,17 @@
 Shared utilities for the GitHub to Fider loader.
 """
 
-import re
 import json
 import logging
 import os
+import re
 import sys
 import urllib.request
-from typing import Never
+from pathlib import Path
+from typing import Any, Never
+
+PROJECT_DIR = Path(__file__).parent
+DEFAULT_TIMEOUT_SECONDS = 30
 
 # #######################################################
 # Logging
@@ -29,7 +33,7 @@ def log(message: str) -> None:
 
 
 def err(message: str) -> None:
-    """Log an error message and exit."""
+    """Log an error message."""
     logger.error(message)
 
 
@@ -53,8 +57,28 @@ def get_env(name: str) -> str:
 
 
 # #######################################################
+# GraphQL queries
+# #######################################################
+
+
+def get_query_from_file(file_name: str) -> str:
+    """Read a GraphQL query from the queries/ directory."""
+    query_file_path = PROJECT_DIR / "queries" / file_name
+    if not query_file_path.exists():
+        err_and_exit(f"GraphQL query file not found: {query_file_path}")
+    try:
+        return query_file_path.read_text(encoding="utf-8")
+    except OSError as e:
+        err_and_exit(f"Error reading query file {query_file_path}: {e}")
+
+
+# #######################################################
 # HTTP requests
 # #######################################################
+
+
+class RequestError(Exception):
+    """Raised when an HTTP request fails or returns an unparseable body."""
 
 
 def make_request(
@@ -62,25 +86,33 @@ def make_request(
     headers: dict[str, str],
     method: str = "GET",
     data: str | None = None,
-) -> dict:
-    """Make an HTTP request and return JSON response."""
+    timeout: int = DEFAULT_TIMEOUT_SECONDS,
+) -> Any:
+    """Make an HTTP request and return parsed JSON response (or {} for empty bodies).
+
+    Raises RequestError on any failure so callers can decide whether to stop the
+    run (fetches) or record the failure and continue with the next item (writes).
+    """
     # Always add a User-Agent header to avoid Cloudflare bot blocking
     headers = dict(headers)  # copy to avoid mutating caller's dict
     if "User-Agent" not in headers:
         headers["User-Agent"] = "Mozilla/5.0 (compatible; FeatureBaseBot/1.0)"
     try:
         req = urllib.request.Request(url, headers=headers, method=method)
-        if data:
+        if data is not None:
             req.data = data.encode()
 
-        with urllib.request.urlopen(req) as response:
-            return json.loads(response.read().decode())
+        with urllib.request.urlopen(req, timeout=timeout) as response:
+            raw_body = response.read().decode().strip()
+            if not raw_body:
+                return {}
+            return json.loads(raw_body)
     except urllib.request.HTTPError as e:
-        err_and_exit(f"HTTP request failed: {e.code} - {e.reason}")
-    except json.JSONDecodeError:
-        err_and_exit("Failed to parse JSON response")
+        raise RequestError(f"{method} {url} failed: {e.code} - {e.reason}") from e
+    except json.JSONDecodeError as e:
+        raise RequestError(f"{method} {url} returned a body that is not valid JSON") from e
     except Exception as e:
-        err_and_exit(f"Request failed: {e}")
+        raise RequestError(f"{method} {url} failed: {e}") from e
 
 
 # #######################################################
@@ -126,7 +158,9 @@ def format_post_description(
         summary = re.sub(r"!\[.*?\]\(.*?\)", "", description).strip()
 
     # Format with GitHub link and summary
-    return f"{summary}\n\n**Technical details**\nFor more information, see the [GitHub issue]({url})"
+    return (
+        f"{summary}\n\n**Technical details**\nFor more information, see the [GitHub issue]({url})"
+    )
 
 
 def format_issue_body(

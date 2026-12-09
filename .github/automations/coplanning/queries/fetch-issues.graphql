@@ -1,0 +1,51 @@
+query (
+  $org: String!
+  $repo: String!
+  $labels: [String!]
+  $states: [IssueState!]
+  $batch: Int!
+  $cursor: String
+) {
+  repository(owner: $org, name: $repo) {
+    issues(
+      first: $batch
+      after: $cursor
+      states: $states
+      filterBy: { labels: $labels }
+    ) {
+      nodes {
+        url
+        number
+        title
+        body
+        state
+        stateReason
+        authorAssociation
+        projectItems(first: 20) {
+          nodes {
+            project {
+              number
+              owner {
+                ... on Organization {
+                  login
+                }
+                ... on User {
+                  login
+                }
+              }
+            }
+            status: fieldValueByName(name: "Status") {
+              ... on ProjectV2ItemFieldSingleSelectValue {
+                name
+              }
+            }
+          }
+        }
+      }
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+    }
+  }
+}
