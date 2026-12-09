@@ -7,10 +7,32 @@ import { Auth, buildAuthHeaders, type AuthMethod } from "./auth.js";
 import { Opportunities } from "./resources/opportunities.js";
 import { Awards } from "./resources/awards.js";
 import { EXTENSIBLE_SCHEMA_MAP } from "../extensions/types.js";
-import { AwardBaseSchema } from "../schemas/index.js";
+import {
+  AwardBaseSchema,
+  OkSchema,
+  VersionDiscoverySchema,
+  VersionErrorResponseSchema,
+} from "../schemas/index.js";
 import { parseBatch, type OnParseError, type ParseFailure } from "./results.js";
-import type { Paginated } from "../types.js";
+import { VersionError, VersionMismatchError } from "./errors.js";
+import type { Paginated, VersionDiscovery } from "../types.js";
 import type { z } from "zod";
+
+const VERSION_HEADER = "CG-Version";
+const VERSION_SERVED_HEADER = "CG-Version-Served";
+const PROTOCOL_PREFIX = "/common-grants/";
+const DISCOVERY_PATH = "/common-grants/versions";
+
+function isVersionedPath(path: string): boolean {
+  const pathname = `/${path.split("?")[0].replace(/^\/+|\/+$/g, "")}`;
+  return pathname.startsWith(PROTOCOL_PREFIX) && pathname !== DISCOVERY_PATH;
+}
+
+const VersionDiscoveryResponseSchema = OkSchema(VersionDiscoverySchema);
+
+function majorMinor(version: string): string {
+  return version.split(".").slice(0, 2).join(".");
+}
 
 // =============================================================================
 // Options interfaces
@@ -106,9 +128,16 @@ export class Client {
    * Makes an authenticated fetch request to the API.
    * This is the lowest-level method - use `get()` or `post()` for convenience.
    *
+   * Sends `CG-Version` on protocol routes when a version is configured. A
+   * `CG-Version` in `init.headers` replaces it, in any letter case. Version
+   * checks run only when the request carries `CG-Version`; every other error
+   * response is returned unchanged.
+   *
    * @param path - API path (will be appended to baseUrl)
    * @param init - Fetch init options
    * @returns Fetch Response
+   * @throws {VersionError} If the API rejects the requested protocol version
+   * @throws {VersionMismatchError} If the API serves a different major or minor version than the one sent
    *
    * @example
    * ```ts
@@ -119,11 +148,13 @@ export class Client {
    */
   async fetch(path: string, init?: RequestInit): Promise<Response> {
     const url = this.url(path);
-    const headers = {
+    const headers = new Headers({
       "Content-Type": "application/json",
       ...buildAuthHeaders(this.auth),
-      ...init?.headers,
-    };
+      ...this.versionHeaders(path),
+    });
+    // Headers keys are case-insensitive, so caller values replace defaults in any letter case
+    new Headers(init?.headers).forEach((value, key) => headers.set(key, value));
 
     const response = await fetch(url, {
       ...init,
@@ -131,7 +162,46 @@ export class Client {
       signal: init?.signal ?? AbortSignal.timeout(this.config.timeout),
     });
 
+    const sentVersion = headers.get(VERSION_HEADER);
+    // Only a request that named a version can be rejected for it
+    if (sentVersion !== null) {
+      await this.throwIfVersionError(response);
+      this.checkServedVersion(response, sentVersion);
+    }
     return response;
+  }
+
+  /** `CG-Version` header for protocol routes; the discovery route and custom routes ignore it. */
+  private versionHeaders(path: string): Record<string, string> {
+    const { version } = this.config;
+    if (!version || !isVersionedPath(path)) return {};
+    return { [VERSION_HEADER]: version };
+  }
+
+  /** Throws a `VersionError` when a 400 or 406 body is a version error; other bodies are left for the caller. */
+  private async throwIfVersionError(response: Response): Promise<void> {
+    if (response.status !== 400 && response.status !== 406) return;
+    let body: unknown;
+    try {
+      // Clone so callers can still read the body of a non-version error
+      body = await response.clone().json();
+    } catch {
+      return;
+    }
+    const parsed = VersionErrorResponseSchema.safeParse(body);
+    if (parsed.success) {
+      throw new VersionError(response.status, parsed.data.errors[0]);
+    }
+  }
+
+  /** Throws when the served version's major or minor differs from the one sent. */
+  private checkServedVersion(response: Response, requested: string): void {
+    const served = response.headers.get(VERSION_SERVED_HEADER);
+    // No header means an API older than v0.6.0 or an unconfirmed response, not a mismatch
+    if (!served) return;
+    if (majorMinor(served) !== majorMinor(requested)) {
+      throw new VersionMismatchError(requested, served);
+    }
   }
 
   // =============================================================================
@@ -235,6 +305,34 @@ export class Client {
       body: JSON.stringify(body),
       signal: options?.signal,
     });
+  }
+
+  // =============================================================================
+  // Client.getVersions - version discovery
+  // =============================================================================
+
+  /**
+   * Fetches the protocol versions the API serves from `GET /common-grants/versions`.
+   * The discovery route ignores `CG-Version`, so none is sent.
+   *
+   * @param options - Request options
+   * @returns The parsed discovery document, or `null` if the API doesn't publish
+   *   one (a 404 means it serves a single version it doesn't advertise)
+   * @throws {Error} If the request fails or the response doesn't match the schema
+   *
+   * @example
+   * ```ts
+   * const discovery = await client.getVersions();
+   * console.log(discovery?.versions, discovery?.defaultVersion);
+   * ```
+   */
+  async getVersions(options?: { signal?: AbortSignal }): Promise<VersionDiscovery | null> {
+    const response = await this.get(DISCOVERY_PATH, options);
+    if (response.status === 404) return null;
+    if (!response.ok) {
+      throw new Error(`Failed to get versions: ${response.status} ${response.statusText}`);
+    }
+    return VersionDiscoveryResponseSchema.parse(await response.json()).data;
   }
 
   // =============================================================================
