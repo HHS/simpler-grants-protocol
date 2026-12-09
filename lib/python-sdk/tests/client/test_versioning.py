@@ -171,6 +171,12 @@ class TestServedVersionCheck:
         client, _ = make_client(version="0.6.0")
         assert client.get("/common-grants/opportunities").status_code == 200
 
+    @pytest.mark.parametrize("value", ["", "   "])
+    def test_blank_header_passes(self, make_client, value):
+        """A blank CG-Version-Served is treated as missing."""
+        client, _ = make_client(_served(value), version="0.6.0")
+        assert client.get("/common-grants/opportunities").status_code == 200
+
     def test_no_version_configured_passes(self, make_client):
         """Nothing is checked when no version was requested."""
         client, _ = make_client(_served("0.5.0"))

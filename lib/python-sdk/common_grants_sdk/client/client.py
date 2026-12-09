@@ -87,8 +87,9 @@ def _raise_for_version_error(response: httpx.Response) -> None:
 def _check_served_version(response: httpx.Response, requested: str) -> None:
     """Raise when the served version's major or minor differs from the one sent."""
     served = response.headers.get(VERSION_SERVED_HEADER)
-    # No header means an API older than v0.6.0 or an unconfirmed response
-    if served is None:
+    # No header means an API older than v0.6.0 or an unconfirmed response;
+    # a blank one is treated the same, matching the TypeScript client
+    if served is None or not served.strip():
         return
     if _major_minor(served) != _major_minor(requested):
         raise VersionMismatchError(requested, served)
