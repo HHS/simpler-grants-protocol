@@ -10,31 +10,35 @@ from typing import Any, Generic, Literal, Optional, cast, overload
 from uuid import UUID
 
 from ...client.auth import Auth
-from ...client.client import BaseClient
+from ...client.client import Client
 from ...client.config import Config
-from ...client.results import ListResult, SearchResult, parse_batch
-from ...extensions.filters import classify_filters
-from ...extensions.types import OpportunityFilters, PluginRoutes
-from ...schemas.pydantic.requests.opportunity import OpportunitySearchRequest
-from ...schemas.pydantic.responses.success import FilterInfo
+from ...client.opportunities import Opportunities
+from ...client.results import ListResult, SearchResult
+from ...extensions.types import OpportunityFilters
+from ...schemas.pydantic.models import OpportunityBase
 from ..schemas import v0_4, v0_6
 from .versions import VERSIONS, BaseT, DetailsT, VersionModels, resolve_version
 
-OPPORTUNITIES_PATH = "/common-grants/opportunities"
-
 
 class VersionedOpportunities(Generic[BaseT, DetailsT]):
-    """Opportunity reads parsed with one protocol version's models."""
+    """Opportunity reads parsed with one protocol version's models.
 
-    def __init__(self, client: BaseClient, models: VersionModels[BaseT, DetailsT]):
+    Delegates to the stable ``Opportunities`` resource, passing the version's
+    models as the per-call ``schema``.
+    """
+
+    def __init__(self, client: Client, models: VersionModels[BaseT, DetailsT]):
         """Initialize the resource.
 
         Args:
-            client: The base client, pinned to the version via ``CG-Version``
+            client: The stable client, pinned to the version via ``CG-Version``
             models: The version's opportunity models
         """
-        self._client = client
-        self._models = models
+        self._opportunities: Opportunities[Any, Any] = Opportunities(client)
+        # The version models don't subclass the stable OpportunityBase that
+        # ``schema=`` is typed with; they parse the same way at runtime.
+        self._base = cast("type[OpportunityBase[Any]]", models.opportunity_base)
+        self._details = cast("type[OpportunityBase[Any]]", models.opportunity_details)
 
     def get(self, opp_id: str | UUID) -> DetailsT:
         """Get an opportunity by ID, parsed into the version's ``OpportunityDetails``.
@@ -45,8 +49,7 @@ class VersionedOpportunities(Generic[BaseT, DetailsT]):
             VersionMismatchError: If the API serves a different version
             ValidationError: If the response doesn't match the version's model
         """
-        response = self._client.get_item(OPPORTUNITIES_PATH, opp_id)
-        return self._models.opportunity_details.model_validate(response.data)
+        return cast(DetailsT, self._opportunities.get(opp_id, schema=self._details))
 
     def list(
         self, page: int | None = None, page_size: int | None = None
@@ -65,15 +68,9 @@ class VersionedOpportunities(Generic[BaseT, DetailsT]):
             VersionError: If the API rejects the protocol version
             VersionMismatchError: If the API serves a different version
         """
-        paginated = self._client.list(
-            OPPORTUNITIES_PATH, page=page, page_size=page_size
-        )
-        items, errors = parse_batch(
-            cast("list[dict[str, Any]]", list(paginated.items)),
-            self._models.opportunity_base,
-        )
-        return ListResult(
-            items=items, errors=errors, pagination_info=paginated.pagination_info
+        return cast(
+            "ListResult[BaseT]",
+            self._opportunities.list(page=page, page_size=page_size, schema=self._base),
         )
 
     def search(
@@ -101,50 +98,22 @@ class VersionedOpportunities(Generic[BaseT, DetailsT]):
             VersionError: If the API rejects the protocol version
             VersionMismatchError: If the API serves a different version
         """
-        filters_body: dict[str, Any] = {}
-        if filters:
-            filters_body = classify_filters(
-                PluginRoutes(), "opportunities", "search", filters
-            ).model_dump(by_alias=True, exclude_none=True, mode="json")
-
-        # Mirrors the body and defaults of client/opportunities.py Opportunities.search
-        request: dict[str, Any] = {
-            "pagination": {"page": 1, "pageSize": 10},
-            "search": search,
-            "sorting": {"sortBy": "lastModifiedAt", "sortOrder": "desc"},
-        }
-        if filters_body:
-            request["filters"] = filters_body
-        request_data = OpportunitySearchRequest.model_validate(request)
-
-        paginated = self._client.search(
-            f"{OPPORTUNITIES_PATH}/search",
-            request_data.model_dump(by_alias=True, exclude_unset=True, mode="json"),
-            page=page,
-            page_size=page_size,
-        )
-        items, errors = parse_batch(
-            cast("list[dict[str, Any]]", list(paginated.items)),
-            self._models.opportunity_base,
-        )
-        # The empty-result path returns a plain Paginated without these envelopes
-        server_filter_info = getattr(paginated, "filter_info", None)
-        return SearchResult(
-            items=items,
-            errors=errors,
-            pagination_info=paginated.pagination_info,
-            filter_info=FilterInfo(
-                filters=filters_body,
-                errors=list(getattr(server_filter_info, "errors", None) or []),
+        return cast(
+            "SearchResult[BaseT]",
+            self._opportunities.search(
+                search,
+                filters=filters,
+                page=page,
+                page_size=page_size,
+                schema=self._base,
             ),
-            sort_info=getattr(paginated, "sort_info", None),
         )
 
 
 class VersionedClient(Generic[BaseT, DetailsT]):
     """Read opportunities with the models of one CommonGrants protocol version.
 
-    Wraps a ``BaseClient`` pinned to the version: requests carry ``CG-Version``,
+    Wraps a stable ``Client`` pinned to the version: requests carry ``CG-Version``,
     and a response served at a different major or minor raises
     ``VersionMismatchError``. Experimental: may change in any minor release.
 
@@ -158,41 +127,45 @@ class VersionedClient(Generic[BaseT, DetailsT]):
     @overload
     def __init__(
         self: VersionedClient[v0_4.OpportunityBase[Any], v0_4.OpportunityDetails[Any]],
-        protocol_version: Literal["0.4", "0.4.0"],
         config: Optional[Config] = None,
         auth: Optional[Auth] = None,
+        *,
+        protocol_version: Literal["0.4", "0.4.0"],
     ) -> None: ...
 
     @overload
     def __init__(
         self: VersionedClient[v0_6.OpportunityBase[Any], v0_6.OpportunityDetails[Any]],
-        protocol_version: Literal["0.5", "0.5.0", "0.6", "0.6.0"] | None = None,
         config: Optional[Config] = None,
         auth: Optional[Auth] = None,
+        *,
+        protocol_version: Literal["0.5", "0.5.0", "0.6", "0.6.0"] | None = None,
     ) -> None: ...
 
     @overload
     def __init__(
         self: VersionedClient[Any, Any],
-        protocol_version: str | None = None,
         config: Optional[Config] = None,
         auth: Optional[Auth] = None,
+        *,
+        protocol_version: str | None = None,
     ) -> None: ...
 
     def __init__(
         self,
-        protocol_version: str | None = None,
         config: Optional[Config] = None,
         auth: Optional[Auth] = None,
+        *,
+        protocol_version: str | None = None,
     ):
         """Initialize the client.
 
         Args:
+            config: Optional Config instance; copied, never modified.
+            auth: Optional Auth instance. If None, API key authentication is used.
             protocol_version: The protocol version to read, as ``"0.5"`` or
                 ``"0.5.0"``. Defaults to the latest supported version. Overrides
                 any ``version`` set on ``config``; ``CG_API_VERSION`` is not read.
-            config: Optional Config instance; copied, never modified.
-            auth: Optional Auth instance. If None, API key authentication is used.
 
         Raises:
             ValueError: If ``protocol_version`` isn't supported, or ``config`` is
@@ -205,9 +178,9 @@ class VersionedClient(Generic[BaseT, DetailsT]):
         else:
             pinned = copy.copy(config)
             pinned.version = resolved
-        self._bind(resolved, BaseClient(config=pinned, auth=auth), owns_http=True)
+        self._bind(resolved, Client(config=pinned, auth=auth), owns_http=True)
 
-    def _bind(self, version: str, client: BaseClient, owns_http: bool) -> None:
+    def _bind(self, version: str, client: Client, owns_http: bool) -> None:
         """Attach a base client already pinned to ``version``."""
         self._protocol_version = version
         self._client = client

@@ -101,7 +101,7 @@ def make_client() -> Callable[..., tuple[VersionedClient, list[httpx.Request]]]:
             return respond(request)
 
         cfg = config or Config(base_url=BASE_URL, api_key="test-key")
-        vc = VersionedClient(protocol_version, config=cfg)
+        vc = VersionedClient(config=cfg, protocol_version=protocol_version)
         vc._client.http = httpx.Client(transport=httpx.MockTransport(handler))
         return vc, seen
 
@@ -144,7 +144,9 @@ class TestVersionResolution:
     def test_rejects_unsupported_version(self, bad):
         """Unsupported or malformed versions raise ValueError listing support."""
         with pytest.raises(ValueError) as exc_info:
-            VersionedClient(bad, config=Config(base_url=BASE_URL, api_key="k"))
+            VersionedClient(
+                config=Config(base_url=BASE_URL, api_key="k"), protocol_version=bad
+            )
         for supported in SUPPORTED_VERSIONS:
             assert supported in str(exc_info.value)
 
@@ -274,6 +276,13 @@ class TestLifecycle:
         assert not vc._client.http.is_closed
         vc.close()
         assert vc._client.http.is_closed
+
+    def test_config_is_first_positional(self):
+        """``config`` comes first positionally, as on the stable ``Client``."""
+        vc = VersionedClient(Config(base_url=BASE_URL, api_key="k"))
+        assert vc._client.config.base_url == BASE_URL
+        assert vc.protocol_version == "0.6.0"
+        vc.close()
 
     def test_context_manager(self):
         """``with`` returns the client and closes it on exit."""
