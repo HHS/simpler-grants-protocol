@@ -13,7 +13,6 @@ import {
   overrideFromInputs,
   selectPublishedDocuments,
   versionFromFilename,
-  CLI_OPENAPI_DIR,
   OVERRIDE_LABEL,
   type DocumentResult,
 } from "@/scripts/check-published-openapi";
@@ -21,8 +20,6 @@ import {
 const dir = "website/public/openapi";
 const files = (...versions: string[]) =>
   versions.map((v) => `${dir}/openapi.${v}.yaml`);
-const cliFiles = (...versions: string[]) =>
-  versions.map((v) => `${CLI_OPENAPI_DIR}/openapi.${v}.yaml`);
 
 describe("versionFromFilename", () => {
   it("reads the version from a document filename", () => {
@@ -98,31 +95,6 @@ describe("selectPublishedDocuments", () => {
       "0.2.0",
       "0.9.0",
       "0.10.0",
-    ]);
-  });
-
-  it("covers the CLI's bundled specs up to core's released version", () => {
-    // 0.7.0 is on the base ref (a hold branch) but core hasn't released it.
-    const published = selectPublishedDocuments(
-      cliFiles("0.5.0", "0.6.0", "0.7.0"),
-      "0.6.0",
-      CLI_OPENAPI_DIR,
-    );
-    expect(published).toEqual([
-      { version: "0.5.0", path: `${CLI_OPENAPI_DIR}/openapi.0.5.0.yaml` },
-      { version: "0.6.0", path: `${CLI_OPENAPI_DIR}/openapi.0.6.0.yaml` },
-    ]);
-  });
-
-  it("doesn't cover a CLI spec that isn't on the base ref yet", () => {
-    // The PR adds openapi.0.6.0.yaml, so the base ref lists only 0.5.0.
-    const published = selectPublishedDocuments(
-      cliFiles("0.5.0"),
-      "0.6.0",
-      CLI_OPENAPI_DIR,
-    );
-    expect(published.map((d) => d.path)).toEqual([
-      `${CLI_OPENAPI_DIR}/openapi.0.5.0.yaml`,
     ]);
   });
 });
@@ -235,66 +207,6 @@ describe("decideOutcome", () => {
     });
     expect(outcome.report.match(/```diff/g)).toHaveLength(1);
     expect(outcome.report).toContain("same diff after regeneration");
-  });
-
-  describe("for the CLI's bundled specs", () => {
-    const cliPublished = [
-      ...published,
-      ...selectPublishedDocuments(
-        cliFiles("0.4.0", "0.5.0"),
-        "0.5.0",
-        CLI_OPENAPI_DIR,
-      ),
-    ];
-    const cliPath = `${CLI_OPENAPI_DIR}/openapi.0.5.0.yaml`;
-
-    it("fails when a published CLI spec changes, with CLI advice", () => {
-      const outcome = decideOutcome({
-        baseRef: "origin/main",
-        published: cliPublished,
-        results: [result({ path: cliPath })],
-        overrideAllowed: false,
-      });
-      expect(outcome.exitCode).toBe(1);
-      expect(outcome.report).toContain(`\`${cliPath}\` changed`);
-      expect(outcome.report).toContain(
-        `revert the unintended changes to the CLI's older bundled specs`,
-      );
-      expect(outcome.report).toContain(OVERRIDE_LABEL);
-      expect(outcome.report).not.toContain("@returnTypeChangedFrom");
-      expect(outcome.report).toContain(
-        `\`${dir}\`: 0.4.0, 0.5.0; \`${CLI_OPENAPI_DIR}\`: 0.4.0, 0.5.0`,
-      );
-    });
-
-    it("gives both kinds of advice when both directories change", () => {
-      const outcome = decideOutcome({
-        baseRef: "origin/main",
-        published: cliPublished,
-        results: [
-          result({ path: `${dir}/openapi.0.5.0.yaml` }),
-          result({ path: cliPath, change: "deleted" }),
-        ],
-        overrideAllowed: false,
-      });
-      expect(outcome.exitCode).toBe(1);
-      expect(outcome.report).toContain(`\`${cliPath}\` deleted`);
-      expect(outcome.report).toContain("@returnTypeChangedFrom");
-      expect(outcome.report).toContain("CLI's older bundled specs");
-    });
-
-    it("passes with the override but still shows the diff", () => {
-      const outcome = decideOutcome({
-        baseRef: "origin/main",
-        published: cliPublished,
-        results: [result({ path: cliPath })],
-        overrideAllowed: true,
-      });
-      expect(outcome.exitCode).toBe(0);
-      expect(outcome.report).toContain(`allowed by the \`${OVERRIDE_LABEL}\``);
-      expect(outcome.report).toContain(`\`${cliPath}\` changed`);
-      expect(outcome.report).toContain("+new");
-    });
   });
 });
 

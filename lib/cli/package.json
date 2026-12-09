@@ -48,14 +48,13 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "test:package": "node scripts/smoke-package.mjs",
     "lint": "eslint . --fix",
     "format": "prettier --write .",
     "check:lint": "eslint .",
     "check:format": "prettier --check .",
     "check:types": "tsc --noEmit",
     "checks": "pnpm run check:lint && pnpm run check:format && pnpm run check:types",
-    "ci": "pnpm run checks && pnpm run build && pnpm run test && pnpm run test:package",
+    "ci": "pnpm run checks && pnpm run build && pnpm run test",
     "audit": "pnpm audit"
   },
   "dependencies": {

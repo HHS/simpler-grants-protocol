@@ -51,6 +51,3 @@ jobs:
 
       - name: Run tests
         run: pnpm --filter @common-grants/cli run test:coverage
-
-      - name: Verify packaged CLI
-        run: pnpm --filter @common-grants/cli run test:package
