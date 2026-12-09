@@ -77,6 +77,10 @@ def get_query_from_file(file_name: str) -> str:
 # #######################################################
 
 
+class RequestError(Exception):
+    """Raised when an HTTP request fails or returns an unparseable body."""
+
+
 def make_request(
     url: str,
     headers: dict[str, str],
@@ -84,7 +88,11 @@ def make_request(
     data: str | None = None,
     timeout: int = DEFAULT_TIMEOUT_SECONDS,
 ) -> Any:
-    """Make an HTTP request and return parsed JSON response (or {} for empty bodies)."""
+    """Make an HTTP request and return parsed JSON response (or {} for empty bodies).
+
+    Raises RequestError on any failure so callers can decide whether to stop the
+    run (fetches) or record the failure and continue with the next item (writes).
+    """
     # Always add a User-Agent header to avoid Cloudflare bot blocking
     headers = dict(headers)  # copy to avoid mutating caller's dict
     if "User-Agent" not in headers:
@@ -100,11 +108,11 @@ def make_request(
                 return {}
             return json.loads(raw_body)
     except urllib.request.HTTPError as e:
-        err_and_exit(f"HTTP request failed: {e.code} - {e.reason}")
-    except json.JSONDecodeError:
-        err_and_exit("Failed to parse JSON response")
+        raise RequestError(f"{method} {url} failed: {e.code} - {e.reason}") from e
+    except json.JSONDecodeError as e:
+        raise RequestError(f"{method} {url} returned a body that is not valid JSON") from e
     except Exception as e:
-        err_and_exit(f"Request failed: {e}")
+        raise RequestError(f"{method} {url} failed: {e}") from e
 
 
 # #######################################################

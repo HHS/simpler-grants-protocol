@@ -36,6 +36,15 @@ python run.py \
 
 To prevent external contributors from auto-creating Fider posts through the `co-planning` issue template, new Fider posts and title/description updates are only synced for **open** `co-planning` issues whose `author_association` is `OWNER`, `MEMBER`, or `COLLABORATOR`. Issues authored by `CONTRIBUTOR`, `NONE`, or other non-collaborator associations are logged and skipped for post creation and content updates.
 
+This also covers issues opened by someone outside the org that a maintainer later labels `co-planning`: the sync never creates their Fider post. To put one of these issues on the board, a Fider administrator or collaborator creates the post by hand on `commongrants.fider.io` and ends its description with the same link the sync writes:
+
+```markdown
+**Technical details**
+For more information, see the [GitHub issue](https://github.com/HHS/simpler-grants-protocol/issues/<number>)
+```
+
+From then on the sync treats it like any other linked post: it moves the post's status forward from Project 17 and the issue's close reason, and the Fider-to-GitHub sync adds the post link and vote count to the issue. It still never overwrites that post's title or description.
+
 Closed `co-planning` issues never create new Fider posts or overwrite existing titles and descriptions. Fider post matching also considers only staff-authored posts (`administrator` or `collaborator` roles) so public visitor posts cannot claim an issue link or trigger automated admin updates, and posts already in a terminal status (`completed`, `declined`, or `duplicate`) never have their title or description overwritten.
 
 #### Project 17 and closed status mapping
@@ -53,9 +62,15 @@ Status transitions are **forward-only** (existing Fider statuses are never downg
 
 Each automated status transition includes a short public-facing response linking back to the GitHub issue via `PUT /api/v1/posts/{number}/status`.
 
+#### Failed writes
+
+If a Fider write (create, update, or status change) fails for one issue, the sync logs the error and moves on to the next issue. Once every issue has been tried, the run exits non-zero and lists the issues that failed, so the scheduled workflow shows as failed without one bad post blocking every issue after it. A failed fetch (of GitHub issues or of Fider posts) still stops the run straight away, since nothing can be synced without it.
+
 ### Syncing Fider to GitHub
 
 The **Co-planning: Sync Fider to GitHub** workflow (`.github/workflows/coplanning-sync-fider-to-gh.yml`) runs daily at 12:00 AM UTC (`0 0 * * *`), on manual `workflow_dispatch`, and as a `--dry-run` on pull requests (when `FIDER_TOKEN` is available). It does not query Project 17 and only needs the default `GITHUB_TOKEN`.
+
+Fider posts merged as `duplicate` are skipped: their votes have moved to the original post, so the issue's `### Fider` section is not pointed at them. Failed issue updates follow the same rule as above: each is logged, the remaining issues are still updated, and the run exits non-zero at the end.
 
 Behind the scenes, this workflow runs:
 

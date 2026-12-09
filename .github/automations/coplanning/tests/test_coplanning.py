@@ -128,7 +128,9 @@ class UtilsTests(unittest.TestCase):
                     utils.DEFAULT_TIMEOUT_SECONDS,
                 )
 
-    def test_make_request_exits_on_http_error_and_invalid_json(self) -> None:
+    def test_make_request_raises_request_error_on_http_error_and_invalid_json(
+        self,
+    ) -> None:
         http_err = urllib.error.HTTPError(
             url="https://example.test/api",
             code=500,
@@ -139,20 +141,19 @@ class UtilsTests(unittest.TestCase):
         self.addCleanup(http_err.close)
         with (
             patch("urllib.request.urlopen", side_effect=http_err),
-            self.assertRaises(SystemExit) as ctx,
+            self.assertRaises(utils.RequestError) as ctx,
         ):
             utils.make_request("https://example.test/api", {})
-        self.assertEqual(ctx.exception.code, 1)
+        self.assertIn("500", str(ctx.exception))
 
         with (
             patch(
                 "urllib.request.urlopen",
                 return_value=_FakeHTTPResponse(b"not-json"),
             ),
-            self.assertRaises(SystemExit) as ctx,
+            self.assertRaises(utils.RequestError),
         ):
             utils.make_request("https://example.test/api", {})
-        self.assertEqual(ctx.exception.code, 1)
 
     def test_get_query_from_file(self) -> None:
         query = utils.get_query_from_file("fetch-issues.graphql")
@@ -255,6 +256,13 @@ class FiderFetchAndParseTests(unittest.TestCase):
 
         with patch("fider.make_request", return_value=[]):
             self.assertEqual(fider.fetch_posts(), {})
+
+        with (
+            patch("fider.make_request", side_effect=utils.RequestError("503")),
+            self.assertRaises(SystemExit) as ctx,
+        ):
+            fider.fetch_posts()
+        self.assertEqual(ctx.exception.code, 1)
 
     def test_parse_posts_ignores_non_staff_posts_and_resolves_collisions(self) -> None:
         issue_url = "https://github.com/HHS/simpler-grants-protocol/issues/323"
@@ -947,6 +955,120 @@ class GitHubFetchAndPaginationTests(unittest.TestCase):
         self.assertEqual(
             issues["https://github.com/HHS/simpler-grants-protocol/issues/329"].body, ""
         )
+
+
+class PerIssueFailureTests(unittest.TestCase):
+    @patch.dict(
+        os.environ,
+        {"FIDER_API_TOKEN": "fider-secret", "FIDER_BOARD": "commongrants"},
+        clear=False,
+    )
+    def test_failed_fider_write_is_logged_and_later_issues_still_sync(self) -> None:
+        first_url, first = _make_issue(number=334, state="CLOSED", state_reason="COMPLETED")
+        second_url, second = _make_issue(number=335, state="CLOSED", state_reason="COMPLETED")
+        posts = dict(
+            [
+                _make_post(number=6, issue_number=334, status="open"),
+                _make_post(number=7, issue_number=335, status="open"),
+            ]
+        )
+
+        def fail_first(url: str, *args, **kwargs) -> dict:
+            if url.endswith("/posts/6/status"):
+                raise utils.RequestError("PUT failed: 500 - Internal Server Error")
+            return {}
+
+        with (
+            patch("fider.make_request", side_effect=fail_first) as mock_req,
+            self.assertLogs(utils.logger, level="ERROR") as logs,
+        ):
+            failed = fider.upsert_posts(
+                {first_url: first, second_url: second}, posts, dry_run=False
+            )
+
+        self.assertEqual(failed, [first_url])
+        called_urls = [c.args[0] for c in mock_req.call_args_list]
+        self.assertIn("https://commongrants.fider.io/api/v1/posts/7/status", called_urls)
+        joined = "\n".join(logs.output)
+        self.assertIn(f"Failed to sync {first_url} to Fider", joined)
+        self.assertIn("1 issue(s) failed to sync to Fider", joined)
+
+    @patch.dict(os.environ, {"GITHUB_API_TOKEN": "gh-secret"}, clear=False)
+    def test_failed_github_patch_is_logged_and_later_issues_still_update(self) -> None:
+        first_url, first = _make_issue(number=334)
+        second_url, second = _make_issue(number=335)
+        posts = dict(
+            [
+                _make_post(number=6, issue_number=334),
+                _make_post(number=7, issue_number=335),
+            ]
+        )
+
+        def fail_first(url: str, *args, **kwargs) -> dict:
+            if url.endswith("/issues/334"):
+                raise utils.RequestError("PATCH failed: 502 - Bad Gateway")
+            return {"number": 335}
+
+        with (
+            patch("github.make_request", side_effect=fail_first) as mock_req,
+            self.assertLogs(utils.logger, level="ERROR"),
+        ):
+            failed = github.update_github_issues(
+                {first_url: first, second_url: second}, posts, dry_run=False
+            )
+
+        self.assertEqual(failed, [first_url])
+        self.assertEqual(mock_req.call_count, 2)
+
+    def test_main_exits_non_zero_after_trying_every_issue(self) -> None:
+        argv = [
+            "run.py",
+            "--org",
+            "HHS",
+            "--repo",
+            "simpler-grants-protocol",
+            "--label",
+            "co-planning",
+            "--issue-section",
+            "Summary",
+            "--platform",
+            "fider",
+            "--sync-direction",
+            "github-to-platform",
+        ]
+        for failed, expected in (([], 0), (["https://github.com/x/y/issues/1"], 1)):
+            with (
+                self.subTest(failed=failed),
+                patch.object(sys, "argv", argv),
+                patch("run.sync_github_to_fider", return_value=failed),
+            ):
+                self.assertEqual(run.main(), expected)
+
+
+class FiderToGitHubDuplicateTests(unittest.TestCase):
+    @patch.dict(os.environ, {"GITHUB_API_TOKEN": "gh-secret"}, clear=False)
+    def test_duplicate_posts_do_not_update_the_issue_fider_section(self) -> None:
+        dup_url, dup_issue = _make_issue(number=334)
+        live_url, live_issue = _make_issue(number=335)
+        posts = dict(
+            [
+                _make_post(number=6, issue_number=334, status="duplicate"),
+                _make_post(number=7, issue_number=335, status="started"),
+            ]
+        )
+
+        with (
+            patch("github.make_request", return_value={"number": 335}) as mock_req,
+            self.assertLogs(utils.logger, level="INFO") as logs,
+        ):
+            failed = github.update_github_issues(
+                {dup_url: dup_issue, live_url: live_issue}, posts, dry_run=False
+            )
+
+        self.assertEqual(failed, [])
+        mock_req.assert_called_once()
+        self.assertTrue(mock_req.call_args.args[0].endswith("/issues/335"))
+        self.assertIn("Fider post #6 is merged as a duplicate", "\n".join(logs.output))
 
 
 class RunRoutingTests(unittest.TestCase):

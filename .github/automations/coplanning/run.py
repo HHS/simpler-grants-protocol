@@ -108,7 +108,7 @@ def parse_args(argv: list[str] | None = None) -> CliArgs:
 # #######################################################
 
 
-def sync_github_to_fider(args: CliArgs) -> None:
+def sync_github_to_fider(args: CliArgs) -> list[str]:
     """Fetch GitHub issues and use them to populate a Fider board."""
     # Fetch GitHub issues (including Project Status when --project is provided)
     github_issues = github.fetch_github_issues(
@@ -126,7 +126,7 @@ def sync_github_to_fider(args: CliArgs) -> None:
     # Check which GitHub issues need to be added
     log("Checking which GitHub issues need to be added or updated in Fider")
     log(f"Update existing: {args.update_existing}")
-    fider.upsert_posts(
+    return fider.upsert_posts(
         github_issues=github_issues,
         fider_posts=fider_posts,
         issue_section=args.issue_section,
@@ -135,7 +135,7 @@ def sync_github_to_fider(args: CliArgs) -> None:
     )
 
 
-def sync_fider_to_github(args: CliArgs) -> None:
+def sync_fider_to_github(args: CliArgs) -> list[str]:
     """Fetch posts from Fider and use them to update issues in GitHub."""
     # Fetch Fider posts
     fider_posts = fider.fetch_posts()
@@ -151,7 +151,7 @@ def sync_fider_to_github(args: CliArgs) -> None:
 
     # Update GitHub issues based on Fider posts
     log("Updating GitHub issues based on Fider posts")
-    github.update_github_issues(
+    return github.update_github_issues(
         issues=github_issues,
         posts=fider_posts,
         dry_run=args.dry_run,
@@ -169,12 +169,14 @@ def main() -> int:
     if args.dry_run:
         log("Running in dry run mode")
 
+    failed: list[str] = []
     if args.sync_direction == "github-to-platform":
-        sync_github_to_fider(args)
+        failed = sync_github_to_fider(args)
     elif args.sync_direction == "platform-to-github":
-        sync_fider_to_github(args)
+        failed = sync_fider_to_github(args)
 
-    return 0  # success
+    # Every issue has been tried; fail the run so the workflow shows the errors.
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

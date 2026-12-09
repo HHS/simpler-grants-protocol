@@ -7,6 +7,8 @@ import re
 
 from github import GithubIssueData, PostData
 from utils import (
+    RequestError,
+    err,
     err_and_exit,
     format_post_description,
     format_title,
@@ -58,7 +60,10 @@ def fetch_posts() -> dict[str, PostData]:
     # newest-first (id DESC) ordering while honoring statuses=.
     statuses_param = ",".join(ALL_FIDER_STATUSES)
     url = f"{fider_url}/api/v1/posts?view=recent&limit=all&statuses={statuses_param}"
-    posts = make_request(url, _get_fider_headers())
+    try:
+        posts = make_request(url, _get_fider_headers())
+    except RequestError as e:
+        err_and_exit(f"Failed to fetch Fider posts: {e}")
     if not isinstance(posts, list):
         err_and_exit(f"Unexpected response format from Fider API: {type(posts)}")
 
@@ -322,94 +327,127 @@ def upsert_posts(
     *,
     update_existing: bool = False,
     dry_run: bool = False,
-) -> None:
-    """Insert new Fider posts, update existing ones, and sync statuses."""
+) -> list[str]:
+    """Insert new Fider posts, update existing ones, and sync statuses.
+
+    A failed Fider write for one issue is logged and the run moves on to the next
+    issue. Returns the URLs of issues whose writes failed, so the caller can exit
+    non-zero after every issue has been tried.
+    """
+    failed: list[str] = []
     for issue_url, issue_data in github_issues.items():
-        existing_post = fider_posts.get(issue_url)
-        issue_state = issue_data.state.upper()
-
-        # Closed issues never create new posts or overwrite titles/descriptions
-        if issue_state == "CLOSED":
-            if not existing_post:
-                log(f"Skipping {issue_url} - issue is closed and has no linked Fider post")
-                continue
-            _sync_post_status(existing_post, issue_data, issue_url, dry_run=dry_run)
-            continue
-
-        if issue_state != "OPEN":
-            log(f"Skipping {issue_url} - unexpected issue state '{issue_state}'")
-            continue
-
-        # Gate post creation and title/description sync on collaborator authorship
-        if not is_allowed_collaborator(issue_data):
-            log(
-                f"Skipping content sync for {issue_url} - "
-                f"author association '{issue_data.author_association}' "
-                f"is not an allowed collaborator"
-            )
-            if existing_post:
-                _sync_post_status(existing_post, issue_data, issue_url, dry_run=dry_run)
-            continue
-
-        if existing_post:
-            if existing_post.status in TERMINAL_FIDER_STATUSES:
-                log(
-                    f"Skipping content update for {issue_url} - "
-                    f"Fider post #{existing_post.number} is in terminal status "
-                    f"'{existing_post.status}'"
-                )
-            elif update_existing:
-                formatted_title = format_title(issue_data.title)
-                formatted_description = format_post_description(
-                    issue_url,
-                    issue_data.body,
-                    issue_section,
-                )
-                log(f"Updating existing Fider post {existing_post.url} for {issue_url}")
-                update_post(
-                    post_number=existing_post.number,
-                    title=formatted_title,
-                    description=formatted_description,
-                    dry_run=dry_run,
-                )
-            else:
-                log(
-                    f"Skipping content update for {issue_url} - "
-                    f"already exists in Fider and update_existing is disabled"
-                )
-            _sync_post_status(existing_post, issue_data, issue_url, dry_run=dry_run)
-            continue
-
-        # Open collaborator issue with no existing Fider post: create it
-        formatted_title = format_title(issue_data.title)
-        formatted_description = format_post_description(
-            issue_url,
-            issue_data.body,
-            issue_section,
-        )
-        log(f"Creating new Fider post for {issue_url}")
-        created_number = create_post(
-            title=formatted_title,
-            description=formatted_description,
-            dry_run=dry_run,
-        )
-        if created_number is not None:
-            new_post = PostData(
-                url=f"{get_fider_url()}/posts/{created_number}",
-                number=created_number,
-                vote_count=0,
-                github_url=issue_url,
-                status="open",
-            )
-            _sync_post_status(new_post, issue_data, issue_url, dry_run=dry_run)
-        elif dry_run:
-            target_status = resolve_target_status(
+        try:
+            _upsert_post(
+                issue_url,
                 issue_data,
-                current_status="open",
-                issue_url=issue_url,
+                fider_posts.get(issue_url),
+                issue_section,
+                update_existing=update_existing,
+                dry_run=dry_run,
             )
-            if target_status:
-                log(
-                    f"DRY RUN: Would also update newly created Fider post for "
-                    f"{issue_url} to status '{target_status}'"
-                )
+        except RequestError as e:
+            err(f"Failed to sync {issue_url} to Fider: {e}")
+            failed.append(issue_url)
+
+    if failed:
+        err(f"{len(failed)} issue(s) failed to sync to Fider: {', '.join(failed)}")
+    return failed
+
+
+def _upsert_post(
+    issue_url: str,
+    issue_data: GithubIssueData,
+    existing_post: PostData | None,
+    issue_section: str,
+    *,
+    update_existing: bool,
+    dry_run: bool,
+) -> None:
+    """Create, update, and status-sync the Fider post for one GitHub issue."""
+    issue_state = issue_data.state.upper()
+
+    # Closed issues never create new posts or overwrite titles/descriptions
+    if issue_state == "CLOSED":
+        if not existing_post:
+            log(f"Skipping {issue_url} - issue is closed and has no linked Fider post")
+            return
+        _sync_post_status(existing_post, issue_data, issue_url, dry_run=dry_run)
+        return
+
+    if issue_state != "OPEN":
+        log(f"Skipping {issue_url} - unexpected issue state '{issue_state}'")
+        return
+
+    # Gate post creation and title/description sync on collaborator authorship
+    if not is_allowed_collaborator(issue_data):
+        log(
+            f"Skipping content sync for {issue_url} - "
+            f"author association '{issue_data.author_association}' "
+            f"is not an allowed collaborator"
+        )
+        if existing_post:
+            _sync_post_status(existing_post, issue_data, issue_url, dry_run=dry_run)
+        return
+
+    if existing_post:
+        if existing_post.status in TERMINAL_FIDER_STATUSES:
+            log(
+                f"Skipping content update for {issue_url} - "
+                f"Fider post #{existing_post.number} is in terminal status "
+                f"'{existing_post.status}'"
+            )
+        elif update_existing:
+            formatted_title = format_title(issue_data.title)
+            formatted_description = format_post_description(
+                issue_url,
+                issue_data.body,
+                issue_section,
+            )
+            log(f"Updating existing Fider post {existing_post.url} for {issue_url}")
+            update_post(
+                post_number=existing_post.number,
+                title=formatted_title,
+                description=formatted_description,
+                dry_run=dry_run,
+            )
+        else:
+            log(
+                f"Skipping content update for {issue_url} - "
+                f"already exists in Fider and update_existing is disabled"
+            )
+        _sync_post_status(existing_post, issue_data, issue_url, dry_run=dry_run)
+        return
+
+    # Open collaborator issue with no existing Fider post: create it
+    formatted_title = format_title(issue_data.title)
+    formatted_description = format_post_description(
+        issue_url,
+        issue_data.body,
+        issue_section,
+    )
+    log(f"Creating new Fider post for {issue_url}")
+    created_number = create_post(
+        title=formatted_title,
+        description=formatted_description,
+        dry_run=dry_run,
+    )
+    if created_number is not None:
+        new_post = PostData(
+            url=f"{get_fider_url()}/posts/{created_number}",
+            number=created_number,
+            vote_count=0,
+            github_url=issue_url,
+            status="open",
+        )
+        _sync_post_status(new_post, issue_data, issue_url, dry_run=dry_run)
+    elif dry_run:
+        target_status = resolve_target_status(
+            issue_data,
+            current_status="open",
+            issue_url=issue_url,
+        )
+        if target_status:
+            log(
+                f"DRY RUN: Would also update newly created Fider post for "
+                f"{issue_url} to status '{target_status}'"
+            )

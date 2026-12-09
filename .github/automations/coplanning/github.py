@@ -8,6 +8,8 @@ import urllib.parse
 from dataclasses import dataclass, field
 
 from utils import (
+    RequestError,
+    err,
     err_and_exit,
     format_issue_body,
     get_env,
@@ -153,12 +155,15 @@ def make_graphql_request(query: str, variables: dict) -> dict:
     """Execute a GitHub GraphQL request and fail fast on GraphQL errors."""
     url = "https://api.github.com/graphql"
     headers = _get_github_headers(include_content_type=True)
-    response = make_request(
-        url,
-        headers,
-        method="POST",
-        data=json.dumps({"query": query, "variables": variables}),
-    )
+    try:
+        response = make_request(
+            url,
+            headers,
+            method="POST",
+            data=json.dumps({"query": query, "variables": variables}),
+        )
+    except RequestError as e:
+        err_and_exit(f"GitHub GraphQL request failed: {e}")
     if not isinstance(response, dict):
         err_and_exit(f"Unexpected GraphQL response format: {type(response)}")
     if response.get("errors"):
@@ -271,7 +276,10 @@ def fetch_github_issues(
         }
         query_string = urllib.parse.urlencode(params)
         full_url = f"{url}?{query_string}"
-        page_data = make_request(full_url, headers)
+        try:
+            page_data = make_request(full_url, headers)
+        except RequestError as e:
+            err_and_exit(f"Failed to fetch GitHub issues: {e}")
         if not isinstance(page_data, list):
             err_and_exit(f"Unexpected response format from GitHub API: {type(page_data)}")
         if not page_data:
@@ -321,19 +329,15 @@ def update_github_issue(
     issue_number: int,
     issue_body: str,
 ) -> None:
-    """Update a GitHub issue."""
+    """Update a GitHub issue. Raises RequestError if the PATCH fails."""
     log(f"Updating GitHub issue #{issue_number} in {org}/{repo}")
 
     headers = _get_github_headers(include_content_type=True)
     url = f"https://api.github.com/repos/{org}/{repo}/issues/{issue_number}"
     data = {"body": issue_body}
 
-    response = make_request(url, headers, method="PATCH", data=json.dumps(data))
-
-    if response:
-        log(f"Successfully updated GitHub issue #{issue_number}")
-    else:
-        log(f"Failed to update GitHub issue #{issue_number}")
+    make_request(url, headers, method="PATCH", data=json.dumps(data))
+    log(f"Successfully updated GitHub issue #{issue_number}")
 
 
 def update_github_issues(
@@ -341,11 +345,17 @@ def update_github_issues(
     posts: dict[str, PostData],
     *,
     dry_run: bool,
-) -> None:
-    """Update GitHub issues with data from Fider or FeatureBase posts."""
+) -> list[str]:
+    """Update GitHub issues with data from Fider or FeatureBase posts.
+
+    A failed update for one issue is logged and the run moves on to the next
+    issue. Returns the URLs of issues whose updates failed, so the caller can
+    exit non-zero after every issue has been tried.
+    """
+    failed: list[str] = []
     if not posts:
         log("No posts to update")
-        return
+        return failed
 
     log(f"Processing {len(posts)} posts (dry_run: {dry_run})")
 
@@ -353,6 +363,12 @@ def update_github_issues(
         issue = issues.get(issue_url)
         if not issue:
             log(f"Issue not found for post {issue_url}")
+            continue
+
+        # A duplicate post has been merged into another post (votes move to the
+        # original), so don't point the issue's Fider section at it.
+        if post.status == "duplicate":
+            log(f"Skipping {issue_url} - Fider post #{post.number} is merged as a duplicate")
             continue
 
         log(f"Processing issue https://github.com/{issue.org}/{issue.repo}/issues/{issue.number}")
@@ -368,11 +384,18 @@ def update_github_issues(
             log(f"[DRY RUN] Would update issue #{issue.number} with post URL: {post.url}")
             continue
 
-        update_github_issue(
-            org=issue.org,
-            repo=issue.repo,
-            issue_number=issue.number,
-            issue_body=issue_body,
-        )
+        try:
+            update_github_issue(
+                org=issue.org,
+                repo=issue.repo,
+                issue_number=issue.number,
+                issue_body=issue_body,
+            )
+        except RequestError as e:
+            err(f"Failed to update {issue_url}: {e}")
+            failed.append(issue_url)
 
+    if failed:
+        err(f"{len(failed)} GitHub issue(s) failed to update: {', '.join(failed)}")
     log("Finished processing all posts")
+    return failed
