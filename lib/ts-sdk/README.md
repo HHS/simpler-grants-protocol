@@ -127,7 +127,18 @@ The SDK is organized into modules, each available as a separate import path. The
 | [Constants](./src/schemas/README.md#constants) | `@common-grants/sdk/constants`  | Runtime enum constants                        |
 | [Extensions](./src/extensions/README.md)       | `@common-grants/sdk/extensions` | Custom field and plugin framework             |
 
-The package also ships experimental per-version opportunity schemas at `@common-grants/sdk/experimental/schemas/v0.4`, `v0.5`, and `v0.6`. Anything under `@common-grants/sdk/experimental/*` may change in any minor release; see [Experimental versioned opportunity schemas](./src/schemas/README.md#experimental-versioned-opportunity-schemas).
+The package also ships experimental modules. Anything under experimental may change in any minor release.
+
+- `@common-grants/sdk/experimental/schemas/v0.4`, `v0.5`, and `v0.6`: per-version opportunity schemas; see [Experimental versioned opportunity schemas](./src/schemas/README.md#experimental-versioned-opportunity-schemas).
+- `@common-grants/sdk/experimental/client`: `VersionedClient`, which reads opportunities at a chosen protocol version; see [Experimental versioned client](./src/client/README.md#experimental-versioned-client).
+
+```ts
+import { VersionedClient } from "@common-grants/sdk/experimental/client";
+
+const client = new VersionedClient({ baseUrl: "https://api.example.org", protocolVersion: "0.4" });
+const opps = await client.opportunities.list(); // items parsed with the v0.4 schema
+const latest = await client.forVersion("0.6").opportunities.list(); // same client, v0.6 schema
+```
 
 ### API Client
 

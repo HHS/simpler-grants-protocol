@@ -11,6 +11,7 @@ A Python SDK for interacting with the CommonGrants protocol, providing a type-sa
 - [Modules](#modules)
   - [API Client](#api-client)
   - [Schemas and Validation](#schemas-and-validation)
+  - [Experimental modules](#experimental-modules)
   - [Extensions and Plugins](#extensions-and-plugins)
 - [License](#license)
 
@@ -150,7 +151,20 @@ HTTP client with built-in authentication, auto-pagination, and environment varia
 
 [Pydantic v2](https://docs.pydantic.dev/) models for validating and parsing CommonGrants data, along with type-safe enum constants. See the [Schemas guide](https://github.com/HHS/simpler-grants-protocol/blob/main/lib/python-sdk/common_grants_sdk/schemas/README.md) for validation examples, type safety patterns, and the full API reference.
 
-Experimental per-version opportunity schemas for protocol versions `0.4.0`, `0.5.0` and `0.6.0` live in `common_grants_sdk.experimental.schemas` (`v0_4`, `v0_5`, `v0_6`). They may change in any minor release; see [Experimental versioned opportunity schemas](https://github.com/HHS/simpler-grants-protocol/blob/main/lib/python-sdk/common_grants_sdk/schemas/README.md#experimental-versioned-opportunity-schemas).
+### Experimental modules
+
+Anything under experimental may change in any minor release. Importing `common_grants_sdk.experimental` emits an `ExperimentalWarning`.
+
+- `common_grants_sdk.experimental.schemas` (`v0_4`, `v0_5`, `v0_6`): per-version opportunity schemas for protocol versions `0.4.0`, `0.5.0` and `0.6.0`; see [Experimental versioned opportunity schemas](https://github.com/HHS/simpler-grants-protocol/blob/main/lib/python-sdk/common_grants_sdk/schemas/README.md#experimental-versioned-opportunity-schemas).
+- `common_grants_sdk.experimental.client`: `VersionedClient`, which reads opportunities at a chosen protocol version; see [Experimental versioned client](https://github.com/HHS/simpler-grants-protocol/blob/main/lib/python-sdk/common_grants_sdk/client/README.md#experimental-versioned-client).
+
+```python
+from common_grants_sdk.experimental.client import VersionedClient
+
+with VersionedClient(protocol_version="0.4") as client:
+    result = client.opportunities.list()  # items are v0_4.OpportunityBase
+    latest = client.for_version("0.6").opportunities.list()  # same client, v0_6 models
+```
 
 ### Extensions and Plugins
 
