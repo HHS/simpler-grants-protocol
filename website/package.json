@@ -40,14 +40,14 @@
     "@astrojs/cloudflare": "^14.4.0",
     "@astrojs/react": "^6.0.6",
     "@astrojs/starlight": "^0.42.6",
-    "@jsonforms/core": "^3.8.0",
-    "@jsonforms/react": "^3.8.0",
-    "@jsonforms/vanilla-renderers": "^3.8.0",
+    "@jsonforms/core": "^3.9.0",
+    "@jsonforms/react": "^3.9.0",
+    "@jsonforms/vanilla-renderers": "^3.9.0",
     "@types/react": "^18.3.28",
     "@types/react-dom": "^18.3.7",
     "ajv": "^8.20.0",
     "astro": "~7.4.12",
-    "js-yaml": "^4.3.2",
+    "js-yaml": "^4.3.3",
     "json-schema-merge-allof": "^0.8.1",
     "openapi-sampler": "^1.7.11",
     "react": "^18.3.1",
@@ -87,6 +87,6 @@
     "starlight-links-validator": "^0.27.0",
     "typescript-eslint": "catalog:",
     "vitest": "catalog:website",
-    "wrangler": "^4.171.0"
+    "wrangler": "^4.171.1"
   }
 }
