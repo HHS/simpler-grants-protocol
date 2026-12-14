@@ -12,12 +12,20 @@ from uuid import UUID
 from ...client.auth import Auth
 from ...client.client import Client
 from ...client.config import Config
+from ...client.exceptions import VersionNegotiationError
 from ...client.opportunities import Opportunities
 from ...client.results import ListResult, SearchResult
 from ...extensions.types import OpportunityFilters
-from ...schemas.pydantic.models import OpportunityBase
+from ...schemas.pydantic.models import OpportunityBase, VersionDiscovery
 from ..schemas import v0_4, v0_6
-from .versions import VERSIONS, BaseT, DetailsT, VersionModels, resolve_version
+from .versions import (
+    SUPPORTED_VERSIONS,
+    VERSIONS,
+    BaseT,
+    DetailsT,
+    VersionModels,
+    resolve_version,
+)
 
 
 class VersionedOpportunities(Generic[BaseT, DetailsT]):
@@ -162,15 +170,15 @@ class VersionedClient(Generic[BaseT, DetailsT]):
 
         Args:
             config: Optional Config instance; copied, never modified.
-            auth: Optional Auth instance. If None, API key authentication is used.
+            auth: Optional Auth instance. If None, API key authentication is used
+                with the key from config, or no credentials when it has none.
             protocol_version: The protocol version to read, as ``"0.5"`` or
                 ``"0.5.0"``. Defaults to the latest supported version. Overrides
                 any ``version`` set on ``config``; ``CG_API_VERSION`` is not read.
 
         Raises:
             ValueError: If ``protocol_version`` isn't supported, or ``config`` is
-                None and the environment doesn't supply a valid base URL and API
-                key.
+                None and the environment doesn't supply a valid base URL.
         """
         resolved = resolve_version(protocol_version)
         if config is None:
@@ -229,6 +237,46 @@ class VersionedClient(Generic[BaseT, DetailsT]):
         view._bind(resolved, client, owns_http=False)
         return view
 
+    def get_versions(self) -> Optional[VersionDiscovery]:
+        """Get the protocol versions the API serves (GET ``/common-grants/versions``).
+
+        No ``CG-Version`` is sent.
+
+        Returns:
+            The discovery document, or None if the API doesn't publish one.
+
+        Raises:
+            APIError: If the API answers with a status other than 2xx or 404
+            ValidationError: If the response doesn't match the discovery model
+        """
+        return self._client.get_versions()
+
+    def negotiate(self) -> VersionedClient[Any, Any]:
+        """A view pinned to the newest version both the SDK and the API support.
+
+        Reads the discovery document and matches its versions against
+        ``SUPPORTED_VERSIONS`` on major.minor. The view shares this client's
+        config, auth and connection pool, like ``for_version``; this client is
+        left unchanged.
+
+        Raises:
+            VersionNegotiationError: ``discovery_not_found`` if the API has no
+                discovery document (404); ``no_supported_version`` if it lists no
+                version the SDK supports
+            APIError: If the discovery request fails
+        """
+        discovery = self.get_versions()
+        if discovery is None:
+            raise VersionNegotiationError("discovery_not_found", (), SUPPORTED_VERSIONS)
+        served = {_major_minor(v) for v in discovery.versions}
+        # SUPPORTED_VERSIONS is oldest first, so the last match is the newest
+        matches = [v for v in SUPPORTED_VERSIONS if _major_minor(v) in served]
+        if not matches:
+            raise VersionNegotiationError(
+                "no_supported_version", tuple(discovery.versions), SUPPORTED_VERSIONS
+            )
+        return self.for_version(matches[-1])
+
     def close(self) -> None:
         """Close the HTTP client and release resources.
 
@@ -245,3 +293,7 @@ class VersionedClient(Generic[BaseT, DetailsT]):
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:
         """Context manager exit; closes the HTTP client."""
         self.close()
+
+
+def _major_minor(version: str) -> str:
+    return ".".join(version.strip().split(".")[:2])

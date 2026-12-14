@@ -3,6 +3,7 @@
 import json
 from typing import Any, Optional, assert_type
 
+import httpx
 import pytest
 from pydantic import BaseModel, Field, ValidationError
 
@@ -558,6 +559,7 @@ def test_transformed_plugin_client_get_returns_details() -> None:
         },
     }
     response = Mock(status_code=200)
+    response.headers = httpx.Headers()
     response.json.return_value = {"status": 200, "message": "Success", "data": data}
     client.http = Mock(get=Mock(return_value=response))
 

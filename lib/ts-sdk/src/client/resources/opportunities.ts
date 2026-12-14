@@ -27,6 +27,7 @@ import type { CustomFilterType, PluginRoutes } from "../../extensions/types.js";
 import { parseBatch } from "../results.js";
 import type { ListResult, OnParseError, SearchResult } from "../results.js";
 import { Resource } from "./base.js";
+import { ApiError } from "../errors.js";
 
 // =============================================================================
 // Schema type constraint
@@ -219,7 +220,8 @@ export class Opportunities<
    * @param id - The opportunity ID
    * @param options - Optional settings; use `schema` for typed custom field access.
    * @returns The opportunity detail data, including related `awards` when published
-   * @throws {Error} If the request fails or the response does not parse
+   * @throws {ApiError} If the API answers with a non-2xx status
+   * @throws {ZodError} If the response does not parse
    *
    * @example
    * ```ts
@@ -243,7 +245,7 @@ export class Opportunities<
     const response = await this.client.get(`${this.basePath}/${encodeURIComponent(id)}`);
 
     if (!response.ok) {
-      throw new Error(`Failed to get opportunity ${id}: ${response.status} ${response.statusText}`);
+      throw await ApiError.fromResponse(response, `Failed to get opportunity ${id}`);
     }
 
     const json = await response.json();
@@ -265,7 +267,7 @@ export class Opportunities<
    * @param options - Pagination and schema options. If `page` is specified, fetches only that page.
    *                  Use `schema` for typed custom field access.
    * @returns Paginated list of opportunities plus per-row parse failures
-   * @throws {Error} If the request fails
+   * @throws {ApiError} If the API answers with a non-2xx status
    *
    * @example
    * ```ts
@@ -298,7 +300,7 @@ export class Opportunities<
       });
 
       if (!response.ok) {
-        throw new Error(`Failed to list opportunities: ${response.status} ${response.statusText}`);
+        throw await ApiError.fromResponse(response, `Failed to list opportunities`);
       }
 
       const json = await response.json();
@@ -338,7 +340,7 @@ export class Opportunities<
    * @param options - Search options including query text, status filters, pagination, and schema
    * @returns Filtered list of opportunities plus per-row parse failures
    * @throws {FilterError} If a filter value is invalid (before any request)
-   * @throws {Error} If the request fails
+   * @throws {ApiError} If the API answers with a non-2xx status
    *
    * @example
    * ```ts
@@ -470,7 +472,7 @@ export class Opportunities<
     const response = await this.client.post(`${this.basePath}/search`, requestBody, { signal });
 
     if (!response.ok) {
-      throw new Error(`Failed to search opportunities: ${response.status} ${response.statusText}`);
+      throw await ApiError.fromResponse(response, `Failed to search opportunities`);
     }
 
     const json = await response.json();

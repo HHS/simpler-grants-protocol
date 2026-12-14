@@ -37,6 +37,15 @@ class Auth:
         """
         return cls(headers={"Authorization": f"Bearer {token}"})
 
+    @classmethod
+    def none(cls) -> "Auth":
+        """Create auth that sends no credentials, for discovery and public APIs.
+
+        Returns:
+            Auth instance that sends only ``Accept: application/json``
+        """
+        return cls(headers={})
+
     def get_headers(self) -> dict[str, str]:
         """Get headers for API requests.
 

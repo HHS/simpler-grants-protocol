@@ -4,15 +4,30 @@
  */
 
 import { describe, it, expect, expectTypeOf, beforeAll, afterAll, afterEach } from "vitest";
-import { http, HttpResponse, setupServer, createPaginatedHandler } from "../utils/mock-fetch.js";
-import { Auth, VersionError, VersionMismatchError } from "@/client";
+import {
+  http,
+  HttpResponse,
+  setupConfirmingServer,
+  createPaginatedHandler,
+} from "../utils/mock-fetch.js";
+import {
+  Auth,
+  UnconfirmedVersionError,
+  VersionError,
+  VersionMismatchError,
+  VersionNegotiationError as RootVersionNegotiationError,
+  VersionUnsupportedError,
+} from "@/client";
 import {
   VersionedClient,
   SUPPORTED_VERSIONS,
   LATEST_VERSION,
+  VersionNegotiationError,
+  type AnyVersionedClient,
   type VersionedClientConfig,
 } from "@/experimental/client/index";
 import type * as V04 from "@/experimental/schemas/v0_4/index";
+import type * as V05 from "@/experimental/schemas/v0_5/index";
 import type * as V06 from "@/experimental/schemas/v0_6/index";
 import { FilterError } from "@/extensions";
 
@@ -41,7 +56,7 @@ const detailsOpportunity = {
   awards: [{ id: AWD_ID, title: "Example Award" }],
 };
 
-const server = setupServer();
+const server = setupConfirmingServer();
 
 const getUrl = `/common-grants/opportunities/${OPP_ID}`;
 const detailsEnvelope = { status: 200, message: "Success", data: detailsOpportunity };
@@ -357,6 +372,161 @@ describe("VersionedClient", () => {
       const client = new VersionedClient({ baseUrl: BASE_URL });
 
       await expect(client.opportunities.get(OPP_ID)).rejects.toThrow(VersionError);
+      await expect(client.opportunities.get(OPP_ID)).rejects.toThrow(VersionUnsupportedError);
+    });
+  });
+
+  describe("version policy passthrough", () => {
+    it("passes unconfirmedVersion to the base client and its views", async () => {
+      // Answer without CG-Version-Served, like a server that predates negotiation
+      server.use(
+        http.get(getUrl, () => {
+          const response = HttpResponse.json(detailsEnvelope);
+          response.headers.set("CG-Version-Served", "");
+          return response;
+        })
+      );
+
+      const strict = new VersionedClient({ baseUrl: BASE_URL, unconfirmedVersion: "error" });
+      const relaxed = new VersionedClient({ baseUrl: BASE_URL, unconfirmedVersion: "allow" });
+
+      await expect(strict.forVersion("0.5").opportunities.get(OPP_ID)).rejects.toThrow(
+        UnconfirmedVersionError
+      );
+      await expect(relaxed.opportunities.get(OPP_ID)).resolves.toMatchObject({ id: OPP_ID });
+    });
+
+    it("passes onVersionLifecycle to the base client and its views", async () => {
+      server.use(
+        http.get(getUrl, () =>
+          HttpResponse.json(detailsEnvelope, { headers: { Deprecation: "@1767225600" } })
+        )
+      );
+      const events: string[] = [];
+      const client = new VersionedClient({
+        baseUrl: BASE_URL,
+        onVersionLifecycle: e => events.push(e.requestedVersion ?? ""),
+      });
+
+      await client.opportunities.get(OPP_ID);
+      await client.forVersion("0.4").opportunities.get(OPP_ID);
+
+      expect(events).toEqual(["0.6.0", "0.4.0"]);
+    });
+  });
+
+  describe("discovery and negotiate", () => {
+    const discovery = (versions: string[]) =>
+      http.get("/common-grants/versions", () =>
+        HttpResponse.json({
+          status: 200,
+          message: "Success",
+          data: { versions, defaultVersion: versions[versions.length - 1] },
+        })
+      );
+
+    it("getVersions forwards to the base client without CG-Version", async () => {
+      let received: string | null = "unset";
+      server.use(
+        http.get("/common-grants/versions", ({ request }) => {
+          received = request.headers.get("CG-Version");
+          return HttpResponse.json({
+            status: 200,
+            message: "Success",
+            data: { versions: ["0.5.0"], defaultVersion: "0.5.0" },
+          });
+        })
+      );
+
+      const result = await new VersionedClient({ baseUrl: BASE_URL }).getVersions();
+
+      expect(result?.versions).toEqual(["0.5.0"]);
+      expect(received).toBeNull();
+    });
+
+    it("getVersions returns null on 404", async () => {
+      server.use(http.get("/common-grants/versions", () => HttpResponse.json({}, { status: 404 })));
+
+      await expect(new VersionedClient({ baseUrl: BASE_URL }).getVersions()).resolves.toBeNull();
+    });
+
+    it("picks the newest version both sides support", async () => {
+      server.use(discovery(["0.3.0", "0.4.0", "0.5.0"]));
+      const client = new VersionedClient({ baseUrl: BASE_URL, auth: Auth.bearer("t") });
+
+      const scoped = await client.negotiate();
+
+      expect(scoped.protocolVersion).toBe("0.5.0");
+      expect(client.protocolVersion).toBe("0.6.0");
+    });
+
+    it("matches on major and minor only", async () => {
+      server.use(discovery(["0.4.2", "0.6.3", "9.0.0"]));
+
+      const scoped = await new VersionedClient({ baseUrl: BASE_URL }).negotiate();
+
+      expect(scoped.protocolVersion).toBe("0.6.0");
+    });
+
+    it("returns a client that sends the negotiated version and keeps auth", async () => {
+      let headers: Headers | undefined;
+      server.use(
+        discovery(["0.4.0"]),
+        http.get(getUrl, ({ request }) => {
+          headers = request.headers;
+          return HttpResponse.json(detailsEnvelope);
+        })
+      );
+      const client = new VersionedClient({ baseUrl: BASE_URL, auth: Auth.bearer("token-9") });
+
+      const scoped = await client.negotiate();
+      await scoped.opportunities.get(OPP_ID);
+
+      expect(headers?.get("CG-Version")).toBe("0.4.0");
+      expect(headers?.get("Authorization")).toBe("Bearer token-9");
+    });
+
+    it("throws discovery_not_found on 404", async () => {
+      server.use(http.get("/common-grants/versions", () => HttpResponse.json({}, { status: 404 })));
+
+      const error = await new VersionedClient({ baseUrl: BASE_URL }).negotiate().catch(e => e);
+
+      expect(error).toBeInstanceOf(VersionNegotiationError);
+      expect(error).toBeInstanceOf(RootVersionNegotiationError);
+      expect(error.reason).toBe("discovery_not_found");
+      expect(error.serverVersions).toEqual([]);
+      expect(error.supportedVersions).toEqual(SUPPORTED_VERSIONS);
+      expect(error.message).toContain("forVersion");
+    });
+
+    it("throws no_supported_version when nothing overlaps", async () => {
+      server.use(discovery(["0.2.0", "1.0.0"]));
+
+      const error = await new VersionedClient({ baseUrl: BASE_URL }).negotiate().catch(e => e);
+
+      expect(error).toBeInstanceOf(VersionNegotiationError);
+      expect(error.reason).toBe("no_supported_version");
+      expect(error.serverVersions).toEqual(["0.2.0", "1.0.0"]);
+      expect(error.supportedVersions).toEqual(SUPPORTED_VERSIONS);
+      expect(error.message).toContain("0.2.0, 1.0.0");
+    });
+
+    it("narrows the negotiated client on protocolVersion", async () => {
+      server.use(
+        discovery(["0.5.0"]),
+        http.get(getUrl, () => HttpResponse.json(detailsEnvelope))
+      );
+
+      const scoped: AnyVersionedClient = await new VersionedClient({
+        baseUrl: BASE_URL,
+      }).negotiate();
+
+      if (scoped.protocolVersion === "0.5.0") {
+        const opp = await scoped.opportunities.get(OPP_ID);
+        expectTypeOf(opp).toEqualTypeOf<V05.OpportunityDetails>();
+      } else {
+        throw new Error("expected 0.5.0");
+      }
     });
   });
 });
