@@ -61,3 +61,10 @@ overrides:
   # @cloudflare/vite-plugin and miniflare pin ws 8.21.0, below 8.23.0 for
   # GHSA-37g9-w4hg-h9qr. Delete once neither pins ws <8.23.0.
   'ws@>=8 <8.23.0': '>=8.23.0 <9'
+  # GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, and GHSA-9j36-46c5-8qff are patched
+  # only in css-what >=8.1.0, so these cross the css-what 7 ranges of css-select
+  # and svgo on purpose. They are scoped to those parents so a new dependent on an
+  # older css-what shows up in the audit instead of silently jumping majors.
+  # Delete each entry once its parent resolves css-what >=8.1.0.
+  'css-select>css-what@<8.1.0': '>=8.1.0 <9'
+  'svgo>css-what@<8.1.0': '>=8.1.0 <9'
