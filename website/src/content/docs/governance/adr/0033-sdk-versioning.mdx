@@ -53,6 +53,7 @@ Translating data from one protocol version to another (migration plugins, chaine
 - **Negative consequences**
   - Package size grows with each bundled version until retired versions are pruned.
   - TypeScript `0.10.0` changes generated date fields from `Date` objects to strings, a breaking change for code that calls date methods on them.
+  - Standard models (including award and request models that previously rejected unknown properties) now strip unknown properties (`drop`), so misspelled optional keys in a request body are ignored rather than rejected.
   - Reaching a second version takes a `forVersion()` call rather than an inline option.
   - The unversioned import moves to each new protocol version on SDK releases; pinned code has to use the versioned paths.
   - Omitting `protocolVersion` defaults to the latest bundled version (`0.6.0` or later), so callers who never choose a version will fail against pre-negotiation servers (`UnconfirmedVersionError`) or older-baseline negotiating servers (`406 version.unsupported`) until they set `protocolVersion` or relax `unconfirmedVersion`.
@@ -376,8 +377,8 @@ Both Zod and Pydantic emitters build each version's model graph (`0.3.0` through
 
 Generated schemas enforce these shared cross-SDK contract rules:
 
-- **Unknown properties (`drop` by default, preserve where open).** Standard models ignore and strip unknown properties on read, matching `OpportunityBase` and Core's unsealed TypeSpec models so additive protocol evolution stays forward-compatible without breaking existing consumers. Models explicitly typed open with `...Record<unknown>` (`VersionDiscovery`, `VersionErrorDetail`, form schemas) preserve unknown properties, and mapping schemas keep unknown keys whose values are mappings.
-- **Optional-field `null`.** Declared nullability is preserved, plain optional fields in frozen `0.3.0`–`0.6.0` drop `null` on read and omit it on write, and required merge-patch fields strictly reject `null` (see _How are optional fields and `null` handled?_ below).
+- **Unknown properties (`drop` by default, preserve where open).** Standard models—including award models (`AwardBase`) and request or filter models that previously rejected unknown properties—ignore and strip unknown properties on both read and write (`drop`), matching Core's unsealed TypeSpec models so additive protocol evolution stays forward-compatible without breaking existing consumers. Models explicitly typed open with `...Record<unknown>` (`VersionDiscovery`, `VersionErrorDetail`, form schemas) preserve unknown properties, and mapping schemas keep unknown keys whose values are mappings.
+- **Optional-field `null`.** See _How are optional fields and `null` handled?_ below.
 - **Loose 32-hex UUIDs.** UUID fields accept any canonical 32-hex-digit UUID across all variants and versions, not only RFC 9562 ones.
 - **Strict Python scalar filters.** Python numeric filters reject `bool` where a number is expected, because `bool` is a subclass of `int`, and boolean filters reject numbers and strings.
 - **Spec-aligned defaults and enums.** Defaults and enum casing follow TypeSpec directly: places where hand-written `0.9.x` schemas drifted from the specification are corrected and listed in the `0.10.0` changelog.
@@ -387,7 +388,7 @@ Generated schemas enforce these shared cross-SDK contract rules:
 - **Declared nullability is always kept.** Where a version's projected contract makes a field nullable, both SDKs preserve `null` on both read and write. This covers explicit `| null` (`ApplicationBase.submittedAt`), `unknown` fields (`CustomField.value`), and fields `MergePatchUpdate` makes nullable in merge-patch payloads such as `OrgPatchData`, where `null` deletes a field ([RFC 7396](https://www.rfc-editor.org/rfc/rfc7396)).
 - **Plain optional fields in frozen `0.3.0`–`0.6.0` contracts (`drop`).** The published contracts declare them optional and non-nullable. On read, both SDKs treat `null` as an omitted field (`undefined` in TypeScript, unset in Python). On write, both SDKs omit unset optional fields and never write `null` for them; Python serializes with unset fields excluded.
 - **Merge-patch safety boundary (`reject`).** Fields that are required on the underlying model become optional—not nullable—in a `MergePatchUpdate` body (for example, `OrgPatchData.name`). Once merge-patch models are generated, those fields must strictly reject `null` (`reject`) rather than dropping it, so a payload such as `{"name": null}` fails validation instead of silently succeeding as a no-op.
-- **Scope relative to ADR 0024.** This rule applies only to the frozen `0.3.0`–`0.6.0` contracts and is recorded as a scoped exception to [ADR 0024](/governance/adr/0024-optional-field-nullability/). It does **not** supersede ADR 0024 for `0.7.0` and later.
+- **Scope relative to ADR 0024.** Applies only to frozen `0.3.0`–`0.6.0` contracts; see the ADR 0024 exception under Protocol conformance below.
 
 #### Where do TypeScript and Python intentionally differ?
 
