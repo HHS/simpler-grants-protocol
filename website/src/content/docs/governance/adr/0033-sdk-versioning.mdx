@@ -9,7 +9,7 @@ import { Tabs, TabItem } from "@astrojs/starlight/components";
 
 [ADR 0032](/governance/adr/0032-api-version-negotiation/) lets a CommonGrants API serve more than one protocol version: a client selects one with the `CG-Version` header, the server confirms it in `CG-Version-Served`, and `GET /common-grants/versions` lists what each route serves. It left SDK support as a separate decision. This ADR makes that decision for both `@common-grants/sdk` (TypeScript and Zod) and `common-grants-sdk` (Python and Pydantic).
 
-Today each SDK ships one unversioned set of schemas and a client with no version setting. That works while every server speaks the same version. It stops working when a consumer reads from several servers on different versions, or from one server whose routes serve different versions. Protocol versions are not interchangeable views of the same data:
+Today the SDKs ship one unversioned set of hand-maintained schemas, a client option that sends a single `CG-Version` header, and an experimental versioned client covering a subset of versions. This ADR settles the stable multi-version design that supersedes them when a consumer reads from several servers on different versions, or from one server whose routes serve different versions. Protocol versions are not interchangeable views of the same data:
 
 - `0.2.0 → 0.3.0` adds a required `opportunityId` to `ApplicationBase`, which a `0.2.0` payload can't supply.
 - `0.4.0 → 0.5.0` replaces `CompetitionBase.opportunityId` with a required `opportunity` reference that carries a `title`, and renames `FormBase.name` to `title`.
@@ -35,7 +35,7 @@ Translating data from one protocol version to another (migration plugins, chaine
 - **One client, version-scoped views.** A client has a default protocol version. `client.forVersion("0.5.0")` (Python: `client.for_version("0.5.0")`) returns an immutable view pinned to another version that shares the client's transport, auth, and configuration. There is no per-call version override.
 - **ADR 0032 negotiation built in.** The client sends `CG-Version` on `/common-grants/` routes only, checks `CG-Version-Served` on major and minor before parsing any response, and raises typed version errors. A missing `CG-Version-Served` warns for versions before `0.6.0` and fails for `0.6.0` and later, with an override. Discovery is an explicit call, and lifecycle headers reach an optional callback.
 - **Plugins bind one protocol version.** `definePlugin()` / `define_plugin()` take a top-level `protocolVersion` / `protocol_version` that selects the base schemas, the route filters, and the version `plugin.getClient()` uses.
-- **Generation, nullability, and unknown properties.** Both Zod and Pydantic emitters project each version (`0.3.0` through the latest) directly from TypeSpec with shared contract rules. Declared nullability (`| null`, `unknown`, and nullable `MergePatchUpdate` fields) is preserved on read and write; plain optional fields in frozen `0.3.0`–`0.6.0` contracts treat `null` as omitted on read and never write `null` (while required-on-model fields in merge-patch bodies strictly reject `null`); standard models strip unknown properties for forward compatibility while `...Record<unknown>` models preserve them; and UUIDs accept any 32-hex canonical form.
+- **Generation, nullability, and unknown properties.** Both Zod and Pydantic emitters project each version (`0.3.0` through the latest) directly from TypeSpec. Declared nullability is preserved; plain optional fields in frozen `0.3.0`–`0.6.0` contracts treat `null` as omitted on read and never write `null` (scoped ADR 0024 exception), while required merge-patch fields strictly reject `null`; standard models strip unknown properties and `...Record<unknown>` models preserve them; UUIDs accept any 32-hex canonical form.
 - **Window, layout, and retention.** The SDKs support `0.3.0` through the latest version, exported by major and minor (`schemas/v0.5`, `schemas.v0_5`), with unversioned imports aliasing the latest. Retired versions are dropped only in breaking SDK releases.
 - **Shared behavior, idiomatic syntax.** Both SDKs behave the same way. They differ deliberately in naming, in extension ergonomics, and in date types: TypeScript returns validated ISO 8601 strings, and Python returns native `date`, `time`, and `datetime`.
 
@@ -55,7 +55,7 @@ Translating data from one protocol version to another (migration plugins, chaine
   - TypeScript `0.10.0` changes generated date fields from `Date` objects to strings, a breaking change for code that calls date methods on them.
   - Reaching a second version takes a `forVersion()` call rather than an inline option.
   - The unversioned import moves to each new protocol version on SDK releases; pinned code has to use the versioned paths.
-  - Requesting `0.6.0` or later from a server that predates negotiation fails until the caller lowers the version or relaxes `unconfirmedVersion`.
+  - Omitting `protocolVersion` defaults to the latest bundled version (`0.6.0` or later), so callers who never choose a version will fail against pre-negotiation servers (`UnconfirmedVersionError`) or older-baseline negotiating servers (`406 version.unsupported`) until they set `protocolVersion` or relax `unconfirmedVersion`.
   - For frozen `0.3.0`–`0.6.0` contracts, reads treat `null` on plain optional fields as omitted, which tolerates a producer sending `null` where the contract forbids it and hides that drift from consumers (see the ADR 0024 exception under Protocol conformance).
   - Below `0.6.0`, an unconfirmed response is parsed as the requested version by default, with a warning; ADR 0032 treats such a response as unconfirmed (see the exception under Protocol conformance).
 
@@ -89,7 +89,7 @@ Translating data from one protocol version to another (migration plugins, chaine
 - **Version-correct types:** each response is typed and validated against the contract of the version that served it.
 - **Lossless by default:** no implicit conversion between versions whose models don't map one-to-one.
 - **Single-client ergonomics:** one client covers mixed versions without duplicating transport, auth, or configuration.
-- **Incremental adoption:** works against servers that predate negotiation and against clients that never choose a version.
+- **Incremental adoption:** works against servers that predate negotiation (when pinned below `0.6.0` or configured via `unconfirmedVersion`) and lets single-version callers operate without per-call version flags.
 - **Cross-SDK consistency:** the same architecture and behavior in both SDKs, with differences limited to justified language idioms.
 - **Bounded footprint:** install size and startup cost stay bounded as versions accumulate.
 - **Single source of truth:** every version's schemas come from TypeSpec, not from hand-maintained copies.
@@ -198,9 +198,10 @@ match scoped.protocol_version:
 </TabItem>
 </Tabs>
 
+- `protocolVersion` (`protocol_version`) supersedes the earlier single-version `version` configuration option and `CG_API_VERSION` environment fallback when the versioned client becomes the default.
 - Calling `forVersion()` on a plugin's client returns an unextended base view for that version on the same transport. Plugin custom fields apply only to the plugin's own version.
 - In Python, a view borrows the parent's connection pool and never closes it. Each bundled version has its own view class, so `protocol_version` passed to `Client(...)` or `for_version(...)` selects a view type that static checkers can see.
-- `negotiate()` reads discovery and returns the view for the newest version that both the SDK bundles and the server's baseline lists. It is the only call that picks a version for you. It raises an error when discovery returns 404 or when no bundled version appears in the server's baseline.
+- `negotiate()` reads discovery and returns the view for the newest version that both the SDK bundles and the server's baseline lists. It is the only call that picks a version for you. It raises `VersionNegotiationError` when discovery returns 404 or when no bundled version appears in the server's baseline.
 
 Interface sketch:
 
@@ -312,6 +313,7 @@ ApiError / APIError               status, headers, parsed error body when presen
         └── VersionRetiredError   406 version.retired; adds sunset
 VersionMismatchError              client-side: requested and served major.minor differ
 UnconfirmedVersionError           client-side: no CG-Version-Served on a 2xx response
+VersionNegotiationError           client-side: discovery 404 or no overlapping version
 ```
 
 `VersionRetiredError` subclasses `VersionUnsupportedError` because ADR 0032 tells clients to handle both the same way.
@@ -375,7 +377,7 @@ Both Zod and Pydantic emitters build each version's model graph (`0.3.0` through
 Generated schemas enforce these shared cross-SDK contract rules:
 
 - **Unknown properties (`drop` by default, preserve where open).** Standard models ignore and strip unknown properties on read, matching `OpportunityBase` and Core's unsealed TypeSpec models so additive protocol evolution stays forward-compatible without breaking existing consumers. Models explicitly typed open with `...Record<unknown>` (`VersionDiscovery`, `VersionErrorDetail`, form schemas) preserve unknown properties, and mapping schemas keep unknown keys whose values are mappings.
-- **Optional-field `null` (`drop` on plain optionals, `reject` on required merge-patch fields).** Plain optional fields in frozen `0.3.0`–`0.6.0` contracts treat `null` on read as omitted and never write `null`; declared nullable fields preserve `null`; and required-on-model fields in merge-patch payloads strictly reject `null` (detailed in the next section).
+- **Optional-field `null`.** Declared nullability is preserved, plain optional fields in frozen `0.3.0`–`0.6.0` drop `null` on read and omit it on write, and required merge-patch fields strictly reject `null` (see _How are optional fields and `null` handled?_ below).
 - **Loose 32-hex UUIDs.** UUID fields accept any canonical 32-hex-digit UUID across all variants and versions, not only RFC 9562 ones.
 - **Strict Python scalar filters.** Python numeric filters reject `bool` where a number is expected, because `bool` is a subclass of `int`, and boolean filters reject numbers and strings.
 - **Spec-aligned defaults and enums.** Defaults and enum casing follow TypeSpec directly: places where hand-written `0.9.x` schemas drifted from the specification are corrected and listed in the `0.10.0` changelog.
@@ -576,7 +578,7 @@ Option A is best if:
 
 - **Pros**
   - Requires no Core change and no change to published documents.
-  - Merge-patch semantics stay safe: nullable merge-patch fields preserve `null` as a delete, while required-on-model fields in merge-patch bodies (such as `OrgPatchData.name`) strictly reject `null` once generated so `{"name": null}` fails validation rather than silently dropping.
+  - Merge-patch semantics stay safe (see the merge-patch safety boundary above).
   - Writes always match the published contract.
 - **Cons**
   - Treats `null` and absent as the same on reads for plain optional fields in `0.3.0`–`0.6.0`, which diverges from ADR 0024 (recorded as a scoped exception below).
@@ -733,7 +735,7 @@ ISO strings in both SDKs are best if:
 
 - **Security:** `CG-Version` is validated against `MAJOR.MINOR.PATCH` before sending, which rules out header injection. Custom routes outside `/common-grants/` never receive it. Discovery works without credentials.
 - **Privacy:** lifecycle events and version errors carry routes, version strings, and dates, never grant or applicant data. The SDKs don't log raw error bodies automatically.
-- **Observability:** lifecycle warnings are deduplicated per base URL, served version, and kind of signal, so pagination doesn't flood logs. Mismatch and unconfirmed errors carry the requested and served versions.
+- **Observability:** lifecycle warnings are deduplicated per base URL, served version, and kind of signal, so pagination doesn't flood logs. Mismatch, unconfirmed, and negotiation errors carry the failure reason and requested, served, server, or supported versions.
 - **Reliability:** every page is checked against the requested version, which stays safe during rolling deployments. Responses that aren't JSON produce `ApiError`. Views never close the parent's connections.
 - **Performance:** side-effect-free subpaths keep tree-shaking, and lazily loaded Python submodules keep imports fast.
 - **Cost:** N/A — the SDKs run in consumers' environments, and package size is bounded by the retention policy.
