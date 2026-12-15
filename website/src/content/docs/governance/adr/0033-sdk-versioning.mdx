@@ -97,15 +97,15 @@ Translating data from one protocol version to another (migration plugins, chaine
 
 ### Options considered
 
-| Question                    | Options                                                                                                                                                                                       |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Schema storage              | **Per-version generated schemas, explicit translation elsewhere**; snapshots with no translation boundary; one latest schema with automatic up- and down-conversion; one schema per SDK major |
-| Client version tracking     | **Default plus version-scoped views**; default plus per-call override; separate pinned clients                                                                                                |
-| Missing `CG-Version-Served` | **Depends on the requested version**; always error; always warn                                                                                                                               |
-| Optional-field nullability  | **A: declared nullability kept, tolerant read and strict write (`0.3.0`–`0.6.0`)**; B: strict TypeSpec fidelity; C: nullable optionals in Core `0.7.0+`                                       |
-| Plugin boundary             | **Top-level `protocolVersion`**; metadata-only field; defer all plugin versioning                                                                                                             |
-| Supported window            | **`0.3.0` to latest**; `0.4.0` to latest; `0.1.0` to latest                                                                                                                                   |
-| TypeScript date output      | **Validated ISO strings**; keep `Date` transforms; ISO strings in both SDKs                                                                                                                   |
+| Decision                                                  | Chosen                                                                         | Alternatives rejected                                                                                                      |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| [Schema storage](#schema-storage)                         | Per-version generated schemas, explicit translation elsewhere                  | Snapshots with no translation boundary; one latest schema with automatic up- and down-conversion; one schema per SDK major |
+| [Client version tracking](#client-version-tracking)       | Default plus version-scoped views                                              | Default plus per-call override; separate pinned clients                                                                    |
+| [Missing `CG-Version-Served`](#missing-cg-version-served) | Warn below `0.6.0`, error from `0.6.0` on                                      | Always error; always warn                                                                                                  |
+| [Optional-field nullability](#optional-field-nullability) | A: declared nullability kept, tolerant read and strict write (`0.3.0`–`0.6.0`) | B: strict TypeSpec fidelity; C: nullable optionals in Core `0.7.0+`                                                        |
+| [Plugin boundary](#plugin-boundary)                       | Top-level `protocolVersion`                                                    | Metadata-only field; defer all plugin versioning                                                                           |
+| [Supported window](#supported-window-and-packaging)       | `0.3.0` to latest                                                              | `0.4.0` to latest; `0.1.0` to latest                                                                                       |
+| [TypeScript date output](#typescript-date-output)         | Validated ISO strings                                                          | Keep `Date` transforms; ISO strings in both SDKs                                                                           |
 
 ## Decision details
 
