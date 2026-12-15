@@ -108,30 +108,56 @@ export function withCustomFields<
 
   // Build typed schema for each spec; record key is the field name
   const typedFieldSchemas: Record<string, z.ZodType> = {};
+  const baseCustomFields = schemaShape.customFields;
+  const useDropNull = dropsNullOnOptional(baseCustomFields);
 
   for (const [key, spec] of Object.entries(specs)) {
-    typedFieldSchemas[key] = CustomFieldSchema.extend({
+    const descriptionSchema = useDropNull
+      ? spec.description !== undefined
+        ? z.codec(z.string().nullable().optional(), z.string(), {
+            decode: v => (v ?? spec.description) as never,
+            encode: v => v as never,
+          })
+        : dropNullOptional(z.string())
+      : spec.description !== undefined
+        ? z.string().nullish().default(spec.description)
+        : z.string().nullish();
+
+    const fieldOverrides: Record<string, z.ZodType> = {
       fieldType: z.literal(spec.fieldType),
       value: getValueSchema(spec),
       name: z.string().default(spec.name ?? key),
-      description:
-        spec.description !== undefined
-          ? z.string().nullish().default(spec.description)
-          : z.string().nullish(),
-    }).optional();
+      description: descriptionSchema,
+    };
+    if (useDropNull) {
+      fieldOverrides.schema = dropNullOptional(z.string());
+    }
+
+    typedFieldSchemas[key] = CustomFieldSchema.extend(fieldOverrides).optional();
   }
 
   // Keep unregistered fields extensible, but validate them with the same
   // CustomField contract as the base record rather than accepting arbitrary
-  // values. Preserve the base schema's null/undefined policy: Opportunity's
-  // customFields is nullish, while AwdRecipientIndividual's is optional only.
-  let customFieldsSchema: z.ZodType = z.object(typedFieldSchemas).catchall(CustomFieldSchema);
+  // values. Preserve the base schema's null/undefined policy: generated schemas
+  // use a drop-null codec (`null` on read -> `undefined`, omitted on write),
+  // while hand-written schemas keep plain `.optional()` or `.nullish()`.
+  const unregisteredFieldSchema = useDropNull
+    ? CustomFieldSchema.extend({
+        schema: dropNullOptional(z.string()),
+        description: dropNullOptional(z.string()),
+      })
+    : CustomFieldSchema;
+  let customFieldsSchema: z.ZodType = z.object(typedFieldSchemas).catchall(unregisteredFieldSchema);
 
-  if (schemaShape.customFields.isNullable()) {
-    customFieldsSchema = customFieldsSchema.nullable();
-  }
-  if (schemaShape.customFields.isOptional()) {
-    customFieldsSchema = customFieldsSchema.optional();
+  if (useDropNull) {
+    customFieldsSchema = dropNullOptional(customFieldsSchema);
+  } else {
+    if (baseCustomFields.isNullable()) {
+      customFieldsSchema = customFieldsSchema.nullable();
+    }
+    if (baseCustomFields.isOptional()) {
+      customFieldsSchema = customFieldsSchema.optional();
+    }
   }
 
   // Extend base schema with new customFields
@@ -165,6 +191,24 @@ const DEFAULT_VALUE_SCHEMAS: Record<CustomFieldType, z.ZodType> = {
  */
 function getValueSchema(spec: CustomFieldSpec): z.ZodType {
   return spec.value ?? DEFAULT_VALUE_SCHEMAS[spec.fieldType];
+}
+
+/** Wraps a schema so optional `null` inputs decode to `undefined` and omit on write. */
+function dropNullOptional<T extends z.ZodType>(inner: T): z.ZodType {
+  return z.codec(inner.nullable().optional(), inner.optional(), {
+    decode: v => (v ?? undefined) as never,
+    encode: v => v as never,
+  });
+}
+
+/** Returns true when a schema is a pipe/codec that accepts `null` on input and drops it on output. */
+function dropsNullOnOptional(schema: z.ZodType): boolean {
+  if (schema.def.type !== "pipe") return false;
+  const { in: inSchema, out: outSchema } = schema.def as unknown as {
+    in: z.ZodType;
+    out: z.ZodType;
+  };
+  return inSchema.isNullable() && !outSchema.isNullable() && outSchema.isOptional();
 }
 
 // ############################################################################

@@ -1,10 +1,10 @@
 /**
- * Tests for the experimental versioned opportunity schemas
- * (`@common-grants/sdk/experimental/schemas/v0.4`, `v0.5`, `v0.6`).
+ * Tests for the experimental versioned schemas
+ * (`@common-grants/sdk/experimental/schemas/v0.3`, `v0.4`, `v0.5`, `v0.6`).
  *
  * Covers the ISO-string date contract, per-version field boundaries, validation
  * of parsed output against the published OpenAPI spec for each version,
- * declared-property parity with that spec, the unchanged unversioned schemas,
+ * declared-property parity with that spec, default unversioned v0.6 alignment,
  * and the rule that stable SDK code never imports from `experimental/`.
  */
 
@@ -16,10 +16,10 @@ import * as yaml from "js-yaml";
 import * as fs from "fs";
 import * as path from "path";
 
+import * as V03 from "@/experimental/schemas/v0_3/index";
 import * as V04 from "@/experimental/schemas/v0_4/index";
 import * as V05 from "@/experimental/schemas/v0_5/index";
 import * as V06 from "@/experimental/schemas/v0_6/index";
-import * as Shared from "@/experimental/schemas/_shared/index";
 import { OpportunityBaseSchema as UnversionedOpportunityBaseSchema } from "@/schemas";
 import { withCustomFields } from "@/extensions";
 import { CustomFieldType } from "@/constants";
@@ -105,6 +105,7 @@ const v05Opportunity = { ...v04Opportunity, ...v05Additions };
 const competitions = [{ id: OPP_ID, title: "Round one" }];
 
 const versions = [
+  { label: "v0.3", spec: "0.3.0", schemas: V03, hasV05Fields: false },
   { label: "v0.4", spec: "0.4.0", schemas: V04, hasV05Fields: false },
   { label: "v0.5", spec: "0.5.0", schemas: V05, hasV05Fields: true },
   { label: "v0.6", spec: "0.6.0", schemas: V06, hasV05Fields: true },
@@ -205,57 +206,74 @@ function zodProperties(schema: z.ZodType): string[] {
 // ############################################################################
 
 describe("experimental ISO string scalars", () => {
-  it("ISODateSchema accepts calendar dates and outputs strings", () => {
-    expect(Shared.ISODateSchema.parse("2025-01-15")).toBe("2025-01-15");
-    expect(Shared.ISODateSchema.safeParse("2025-13-01").success).toBe(false);
-    expect(Shared.ISODateSchema.safeParse("2025-01-15T00:00:00Z").success).toBe(false);
-    expect(Shared.ISODateSchema.safeParse(new Date()).success).toBe(false);
+  it("IsoDateSchema accepts calendar dates and outputs strings", () => {
+    expect(V06.IsoDateSchema.parse("2025-01-15")).toBe("2025-01-15");
+    expect(V06.IsoDateSchema.safeParse("2025-13-01").success).toBe(false);
+    expect(V06.IsoDateSchema.safeParse("2025-01-15T00:00:00Z").success).toBe(false);
+    expect(V06.IsoDateSchema.safeParse(new Date()).success).toBe(false);
   });
 
-  it("ISOTimeSchema accepts plain clock times and rejects UTC offsets", () => {
-    expect(Shared.ISOTimeSchema.parse("17:00:00")).toBe("17:00:00");
-    expect(Shared.ISOTimeSchema.parse("17:00:00.123")).toBe("17:00:00.123");
-    expect(Shared.ISOTimeSchema.safeParse("17:00:00Z").success).toBe(false);
-    expect(Shared.ISOTimeSchema.safeParse("17:00:00+05:00").success).toBe(false);
-    expect(Shared.ISOTimeSchema.safeParse("25:00:00").success).toBe(false);
+  it("IsoTimeSchema accepts clock times without an offset and outputs strings verbatim", () => {
+    for (const schemas of [V03, V04, V05, V06]) {
+      expect(schemas.IsoTimeSchema.parse("17:00:00")).toBe("17:00:00");
+      expect(schemas.IsoTimeSchema.parse("17:00:00.123")).toBe("17:00:00.123");
+      expect(schemas.IsoTimeSchema.safeParse("17:00:00Z").success).toBe(false);
+      expect(schemas.IsoTimeSchema.safeParse("17:00:00+05:00").success).toBe(false);
+      expect(schemas.IsoTimeSchema.safeParse("25:00:00").success).toBe(false);
+    }
   });
 
-  it("UTCDateTimeSchema requires an offset and outputs strings", () => {
-    expect(Shared.UTCDateTimeSchema.parse("2025-01-01T17:01:01Z")).toBe("2025-01-01T17:01:01Z");
-    expect(Shared.UTCDateTimeSchema.parse("2025-01-01T17:01:01+05:00")).toBe(
-      "2025-01-01T17:01:01+05:00"
+  it("event times reject a UTC offset", () => {
+    const event = { name: "Close", eventType: "singleDate", date: "2025-01-15" } as const;
+    expect(V06.SingleDateEventSchema.parse({ ...event, time: "17:00:00" }).time).toBe("17:00:00");
+    expect(V06.SingleDateEventSchema.safeParse({ ...event, time: "17:00:00Z" }).success).toBe(
+      false
     );
-    expect(Shared.UTCDateTimeSchema.safeParse("2025-01-01T17:01:01").success).toBe(false);
-    expect(Shared.UTCDateTimeSchema.safeParse(new Date()).success).toBe(false);
-  });
-
-  // RFC 3339 also allows a lowercase `t`/`z` and a space separator, but
-  // `z.iso.datetime()` requires the uppercase ISO 8601 form. Kept visible here
-  // in case the team later wants that tolerance from `typespec-sdkgen-zod`.
-  it("UTCDateTimeSchema rejects lowercase and space-separated RFC 3339 forms", () => {
-    expect(Shared.UTCDateTimeSchema.safeParse("2025-01-01t17:01:01z").success).toBe(false);
-    expect(Shared.UTCDateTimeSchema.safeParse("2025-01-01 17:01:01Z").success).toBe(false);
-  });
-
-  it("event schemas use plain times and the timeline is sealed", () => {
+    const range = {
+      name: "Window",
+      eventType: "dateRange",
+      startDate: "2025-01-01",
+      endDate: "2025-01-31",
+    } as const;
     expect(
-      Shared.EventSchema.parse({
+      V06.DateRangeEventSchema.safeParse({ ...range, startTime: "09:00:00+05:00" }).success
+    ).toBe(false);
+    expect(V06.DateRangeEventSchema.safeParse({ ...range, endTime: "17:00:00Z" }).success).toBe(
+      false
+    );
+  });
+
+  it("SystemMetadataSchema requires an offset and outputs strings verbatim", () => {
+    const parsed = V06.SystemMetadataSchema.parse({
+      createdAt: "2025-01-01T17:01:01Z",
+      lastModifiedAt: "2025-01-01T17:01:01+05:00",
+    });
+    expect(parsed.createdAt).toBe("2025-01-01T17:01:01Z");
+    expect(parsed.lastModifiedAt).toBe("2025-01-01T17:01:01+05:00");
+    expect(
+      V06.SystemMetadataSchema.safeParse({
+        createdAt: "2025-01-01T17:01:01",
+        lastModifiedAt: "2025-01-01T17:01:01Z",
+      }).success
+    ).toBe(false);
+    expect(
+      V06.SystemMetadataSchema.safeParse({
+        createdAt: new Date(),
+        lastModifiedAt: "2025-01-01T17:01:01Z",
+      }).success
+    ).toBe(false);
+  });
+
+  it("event schemas validate plain times and timeline strips unknown keys", () => {
+    expect(
+      V06.EventSchema.parse({
         name: "Deadline",
         eventType: "singleDate",
         date: "2025-03-15",
         time: "17:00:00",
       })
     ).toEqual({ name: "Deadline", eventType: "singleDate", date: "2025-03-15", time: "17:00:00" });
-    expect(
-      Shared.DateRangeEventSchema.safeParse({
-        name: "Window",
-        eventType: "dateRange",
-        startDate: "2025-01-01",
-        startTime: "09:00:00Z",
-        endDate: "2025-01-31",
-      }).success
-    ).toBe(false);
-    expect(Shared.OppTimelineSchema.safeParse({ extra: true }).success).toBe(false);
+    expect(V06.OppTimelineSchema.parse({ extra: true })).toEqual({});
   });
 });
 
@@ -300,10 +318,10 @@ describe.each(versions)("$label opportunity schemas", ({ schemas, hasV05Fields }
   it("handles OppRef identifiers per version", () => {
     const ref = { id: OPP_ID, title: "Ref" };
     expect(schemas.OppRefSchema.parse(ref)).toEqual(ref);
-    const withIds = schemas.OppRefSchema.safeParse({ ...ref, identifiers: oppIds });
-    expect(withIds.success).toBe(hasV05Fields);
-    if (hasV05Fields) expect(withIds.data).toEqual({ ...ref, identifiers: oppIds });
-    expect(schemas.OppRefSchema.safeParse({ ...ref, unknown: 1 }).success).toBe(false);
+    const withIds = schemas.OppRefSchema.parse({ ...ref, identifiers: oppIds });
+    expect("identifiers" in withIds).toBe(hasV05Fields);
+    if (hasV05Fields) expect(withIds).toEqual({ ...ref, identifiers: oppIds });
+    expect(schemas.OppRefSchema.parse({ ...ref, unknown: 1 })).toEqual(ref);
   });
 
   it("handles opportunity identifiers and funders per version", () => {
@@ -329,13 +347,13 @@ describe.each(versions)("$label opportunity schemas", ({ schemas, hasV05Fields }
     expect(result.success).toBe(!hasV05Fields);
   });
 
-  it("handles opportunity details awards per version", () => {
+  it("handles opportunity details awards per version and strips excluded competitions", () => {
     const parsed = schemas.OpportunityDetailsSchema.parse({
       ...v05Opportunity,
       awards,
       competitions,
     });
-    expect(parsed.competitions).toEqual(competitions);
+    expect("competitions" in parsed).toBe(false);
     expect("awards" in parsed).toBe(hasV05Fields);
     if (hasV05Fields) expect((parsed as V05.OpportunityDetails).awards).toEqual(awards);
 
@@ -355,25 +373,58 @@ describe.each(versions)("$label opportunity schemas", ({ schemas, hasV05Fields }
     expect(typeof parsed.createdAt).toBe("string");
     expect("funders" in parsed).toBe(hasV05Fields);
   });
+  it("supports drop-null customFields extensions without leaking null optionals", () => {
+    const Extended = withCustomFields(V05.OpportunityBaseSchema, {
+      legacyId: { fieldType: CustomFieldType.integer, value: z.number().int() },
+    } as const);
+    const parsed = Extended.parse({
+      ...v05Opportunity,
+      funding: null,
+      customFields: {
+        legacyId: { name: "legacyId", fieldType: "integer", value: 42, description: null },
+        extraNote: {
+          name: "extraNote",
+          fieldType: "string",
+          value: "hi",
+          schema: null,
+          description: null,
+        },
+      },
+    });
+    expect(parsed.funding).toBeUndefined();
+    expect("funding" in JSON.parse(JSON.stringify(parsed))).toBe(false);
+    expect(parsed.customFields?.legacyId).toEqual({
+      name: "legacyId",
+      fieldType: "integer",
+      value: 42,
+    });
+    expect("description" in JSON.parse(JSON.stringify(parsed)).customFields.legacyId).toBe(false);
+    expect(parsed.customFields?.extraNote).toEqual({
+      name: "extraNote",
+      fieldType: "string",
+      value: "hi",
+    });
+    expect("schema" in JSON.parse(JSON.stringify(parsed)).customFields.extraNote).toBe(false);
+
+    const cleared = Extended.parse({ ...v05Opportunity, customFields: null });
+    expect(cleared.customFields).toBeUndefined();
+    expect("customFields" in JSON.parse(JSON.stringify(cleared))).toBe(false);
+  });
 });
 
 describe("version module relationships", () => {
-  it("v0.6 re-exports the v0.5 schemas unchanged", () => {
-    expect(V06.OpportunityBaseSchema).toBe(V05.OpportunityBaseSchema);
-    expect(V06.OpportunityDetailsSchema).toBe(V05.OpportunityDetailsSchema);
-    expect(V06.OppRefSchema).toBe(V05.OppRefSchema);
-    expect(Object.keys(V06).sort()).toEqual(Object.keys(V05).sort());
+  it("each version module exposes its own VERSION tag", () => {
+    expect(V03.VERSION).toBe("0.3.0");
+    expect(V04.VERSION).toBe("0.4.0");
+    expect(V05.VERSION).toBe("0.5.0");
+    expect(V06.VERSION).toBe("0.6.0");
   });
 
-  it("v0.5 exports every v0.4 name", () => {
-    const v05Names = new Set(Object.keys(V05));
-    expect(Object.keys(V04).filter(name => !v05Names.has(name))).toEqual([]);
-  });
-
-  it("shares date-free sub-schemas across versions", () => {
-    expect(V04.MoneySchema).toBe(V05.MoneySchema);
-    expect(V04.OppTimelineSchema).toBe(V05.OppTimelineSchema);
-    expect(V04.SystemMetadataSchema).toBe(V05.SystemMetadataSchema);
+  it("awards appear starting in v0.4 and version discovery starts in v0.6", () => {
+    expect("AwardBaseSchema" in V03).toBe(false);
+    expect("AwardBaseSchema" in V04).toBe(true);
+    expect("VersionDiscoverySchema" in V05).toBe(false);
+    expect("VersionDiscoverySchema" in V06).toBe(true);
   });
 });
 
@@ -382,15 +433,16 @@ describe("version module relationships", () => {
 // ############################################################################
 
 describe("experimental types", () => {
-  it("v0.4 omits v0.5 fields and uses string dates", () => {
+  it("v0.3 and v0.4 omit v0.5 fields and use string dates", () => {
+    expectTypeOf<V03.OpportunityBase>().not.toHaveProperty("funders");
+    expectTypeOf<V03.OpportunityBase>().not.toHaveProperty("identifiers");
     expectTypeOf<V04.OpportunityBase>().not.toHaveProperty("funders");
     expectTypeOf<V04.OpportunityBase>().not.toHaveProperty("identifiers");
     expectTypeOf<V04.OpportunityDetails>().not.toHaveProperty("awards");
     expectTypeOf<V04.OppRef>().not.toHaveProperty("identifiers");
     expectTypeOf<V04.OpportunityBase["createdAt"]>().toEqualTypeOf<string>();
-    expectTypeOf<V04.ISODate>().toEqualTypeOf<string>();
-    expectTypeOf<V04.ISOTime>().toEqualTypeOf<string>();
-    expectTypeOf<V04.UTCDateTime>().toEqualTypeOf<string>();
+    expectTypeOf<V04.IsoDate>().toEqualTypeOf<string>();
+    expectTypeOf<V04.IsoTime>().toEqualTypeOf<string>();
     expectTypeOf<V04.SingleDateEvent["date"]>().toEqualTypeOf<string>();
   });
 
@@ -403,7 +455,6 @@ describe("experimental types", () => {
     expectTypeOf<V06.OpportunityBase>().toEqualTypeOf<V05.OpportunityBase>();
     expectTypeOf<V06.OpportunityDetails>().toEqualTypeOf<V05.OpportunityDetails>();
   });
-
   it("withCustomFields infers string dates and version-appropriate fields", () => {
     const specs = {
       legacyId: { fieldType: CustomFieldType.integer, value: z.number().int() },
@@ -448,10 +499,11 @@ describe.each(versions)("$label against openapi.$spec.yaml", ({ spec: version, s
     expect(validate(parsed), JSON.stringify(validate.errors)).toBe(true);
   });
 
-  it("validates parsed OppRef output", () => {
+  it("validates parsed OppRef output when OppRef is in the published OpenAPI spec", () => {
+    if (!(MODEL("OppRef") in spec.components.schemas)) return;
     const validate = validatorFor(strict, id, "OppRef");
     const input =
-      schemas === V04
+      schemas === V03 || schemas === V04
         ? { id: OPP_ID, title: "Ref" }
         : { id: OPP_ID, title: "Ref", identifiers: oppIds };
     const parsed = schemas.OppRefSchema.parse(input);
@@ -481,18 +533,25 @@ describe.each(versions)("$label against openapi.$spec.yaml", ({ spec: version, s
     expect(aligned(withTime), JSON.stringify(aligned.errors)).toBe(true);
   });
 
-  it("declares exactly the spec's properties", () => {
-    expect(zodProperties(schemas.OppRefSchema)).toEqual(declaredProperties(spec, MODEL("OppRef")));
+  it("declares the spec's properties (excluding competitions per sdkgen.tsp)", () => {
+    if (MODEL("OppRef") in spec.components.schemas) {
+      expect(zodProperties(schemas.OppRefSchema)).toEqual(
+        declaredProperties(spec, MODEL("OppRef"))
+      );
+    }
     expect(zodProperties(schemas.OpportunityBaseSchema)).toEqual(
       declaredProperties(spec, MODEL("OpportunityBase"))
     );
     expect(zodProperties(schemas.OpportunityDetailsSchema)).toEqual(
-      declaredProperties(spec, MODEL("OpportunityDetails"))
+      declaredProperties(spec, MODEL("OpportunityDetails")).filter(p => p !== "competitions")
     );
   });
 
   it("requires exactly the spec's required properties", () => {
-    for (const name of ["OppRef", "OpportunityBase"] as const) {
+    const names = (["OppRef", "OpportunityBase"] as const).filter(
+      name => MODEL(name) in spec.components.schemas
+    );
+    for (const name of names) {
       const schema = schemas[`${name}Schema` as "OppRefSchema" | "OpportunityBaseSchema"];
       const required = Object.entries(schema.shape)
         .filter(([, field]) => !(field as z.ZodType).safeParse(undefined).success)
@@ -507,16 +566,14 @@ describe.each(versions)("$label against openapi.$spec.yaml", ({ spec: version, s
 // Unversioned compatibility and import boundary
 // ############################################################################
 
-describe("unversioned schemas are unchanged", () => {
-  it("still output Date objects and keep v0.5 fields", () => {
-    // The unversioned UTCDateTimeSchema accepts only a `Z` offset today.
+describe("unversioned schemas stay independent of experimental generated v0.6.0", () => {
+  it("preserves Date instances and distinct schema reference on default exports", () => {
+    expect(UnversionedOpportunityBaseSchema).not.toBe(V06.OpportunityBaseSchema);
     const parsed = UnversionedOpportunityBaseSchema.parse({
       ...v05Opportunity,
       lastModifiedAt: "2025-01-02T07:00:00Z",
     });
     expect(parsed.createdAt).toBeInstanceOf(Date);
-    const postDate = parsed.keyDates?.postDate;
-    expect(postDate?.eventType === "singleDate" && postDate.date).toBeInstanceOf(Date);
     expect(parsed.funders).toEqual(funders);
     expect(parsed.identifiers).toEqual(oppIds);
   });

@@ -375,6 +375,12 @@ importers:
       typescript-eslint:
         specifier: 'catalog:'
         version: 8.70.1(eslint@10.11.0(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3)
+      typespec-sdkgen:
+        specifier: 0.1.0-alpha.0
+        version: 0.1.0-alpha.0(@typespec/compiler@1.18.1(@types/node@22.20.4))(@typespec/http@1.17.0(@typespec/compiler@1.18.1(@types/node@22.20.4)))(@typespec/versioning@0.87.0(@typespec/compiler@1.18.1(@types/node@22.20.4)))
+      typespec-sdkgen-zod:
+        specifier: 0.1.0-alpha.0
+        version: 0.1.0-alpha.0(@alloy-js/csharp@0.25.0)(@alloy-js/python@0.6.0)(@typespec/compiler@1.18.1(@types/node@22.20.4))(typespec-sdkgen@0.1.0-alpha.0(@typespec/compiler@1.18.1(@types/node@22.20.4))(@typespec/http@1.17.0(@typespec/compiler@1.18.1(@types/node@22.20.4)))(@typespec/versioning@0.87.0(@typespec/compiler@1.18.1(@types/node@22.20.4))))
       vitest:
         specifier: 'catalog:'
         version: 4.1.12(@types/node@22.20.4)(@vitest/coverage-v8@4.1.12)(vite@8.3.8(@types/node@22.20.4)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))
@@ -534,6 +540,21 @@ importers:
         version: 4.171.0(@types/node@22.20.4)(vitest@4.1.12)
 
 packages:
+
+  '@alloy-js/core@0.25.0':
+    resolution: {integrity: sha512-VVC5/uuPKrIZ9BkHZ+UJCwA/l2lMsTVJ7ZQC5UdfU8F+db0fwINAdPkyMcpnxv5ibHQU9eVSVdirFfoW8byLsg==}
+
+  '@alloy-js/csharp@0.25.0':
+    resolution: {integrity: sha512-AqCe6HXlZPWC5I1nQPU6rbSqM57HFVoxc9eO9LUvpnPA42kRQ9ZfWvdPCF4T3WAQ+tIUFEOE47MrlOuj7q4pBA==}
+
+  '@alloy-js/msbuild@0.25.0':
+    resolution: {integrity: sha512-D97pJ9vMdIosJ9J4SAgRg/R7ZV6zbAMwp5YECq2sQCKdkpeOHl3NGFw+vsI2Xjoo9S1+Xn9D4G3u5QxPjN01Pg==}
+
+  '@alloy-js/python@0.6.0':
+    resolution: {integrity: sha512-Q+1bIJeafNcqeD/6Y1CfFoUJD2a9bG8RS0HCuhnU/dcYqHA1KZqyR6yvXBSCbTCF591VKUOapk5ea64QEGJbbA==}
+
+  '@alloy-js/typescript@0.25.0':
+    resolution: {integrity: sha512-ilsMG/BNjNCV6YvWrN9fZwKv+auZbJJ4VGVG5tAWvEUUdIs0EZux6BYWNhYSmkNRKFhTRTeQYQjYGXiuGmO85w==}
 
   '@apidevtools/json-schema-ref-parser@11.7.2':
     resolution: {integrity: sha512-4gY54eEGEstClvEkGnwVkTkrx0sqwemEFG5OSRRn3tD91XH0+Q8XIkYIfo7IwEWPpJZwILb9GUXeShtplRc/eA==}
@@ -1042,6 +1063,10 @@ packages:
     peerDependenciesMeta:
       vitest:
         optional: true
+
+  '@colors/colors@1.5.0':
+    resolution: {integrity: sha512-ooWCrlZP11i8GImSjTHYHLkvFDP48nS4+204nGb1RiX/WXYHmJA2III9/e2DWVabCESdW7hBAEzHRqUn9OUVvQ==}
+    engines: {node: '>=0.1.90'}
 
   '@common-grants/cg-grants-gov@0.4.0':
     resolution: {integrity: sha512-qIYrL15ItC22NYVwooqEzRtTbxRDau9MistX6BsBdtYWbrJAeDh1hBQxn9qrR4QxVhGpDOcfISSjGId2QRffKQ==}
@@ -2602,6 +2627,9 @@ packages:
   '@types/unist@3.0.3':
     resolution: {integrity: sha512-ko/gIFJRv177XgZsZcBwnqJN5x/Gien8qNOn0D5bQU/zAzVf9Zt3BlcUiLqhV9y4ARk0GbT3tnUiPNgnTXzc/Q==}
 
+  '@types/ws@8.18.2':
+    resolution: {integrity: sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w==}
+
   '@types/yargs-parser@21.0.3':
     resolution: {integrity: sha512-I4q9QU9MQv4oEOz4tAHJtNz1cwuLxn2F3xcc2iV5WdqLPpUnj30aUuxt1mAxYTG+oe8CZMV/+6rU4S4gRDzqtQ==}
 
@@ -2726,6 +2754,15 @@ packages:
     resolution: {integrity: sha512-AaUZHly46lO1EsHDB6hWDRi5mwsd1JiX3BzXaTB3w5g1w2S3HjiGx7oH/ZxiIlrOaWpR4z4VJ4Jk7RVYRxtIcA==}
     engines: {node: '>=22.0.0'}
     hasBin: true
+
+  '@typespec/emitter-framework@0.22.0':
+    resolution: {integrity: sha512-2B+CFiYAhD5LbVyQDhRASMdj1zlmZVmvw/jkoxKZntUopyBaXUhgH7rIED+eEKg54c8p7SVqJ2zVdJfF0nO/Zg==}
+    peerDependencies:
+      '@alloy-js/core': ^0.25.0
+      '@alloy-js/csharp': ^0.25.0
+      '@alloy-js/python': ^0.6.0
+      '@alloy-js/typescript': ^0.25.0
+      '@typespec/compiler': ^1.18.0
 
   '@typespec/http@1.17.0':
     resolution: {integrity: sha512-XLwL+NvkQ4hWhnIwZms2CNoxCULFt/jMa+QGaKg4hDwPFLvrXsUm7JWPHi1QOcwzGFG8Z1NglqRPzKl2der2ww==}
@@ -2898,6 +2935,12 @@ packages:
 
   '@vscode/l10n@0.0.18':
     resolution: {integrity: sha512-KYSIHVmslkaCDyw013pphY+d7x1qV8IZupYfeIfzNA+nsaWHbn5uPuQRvdRFsa9zFzGeudPuoGoZ1Op4jrJXIQ==}
+
+  '@vue/reactivity@3.5.47':
+    resolution: {integrity: sha512-6iuspHOyn9yenqhwELQiOeBa+JX3bpLVadwg8cwNkslqcOJZHuSUsbF7EUw92nV4ifKjZzF78EQnLThHwOnfAA==}
+
+  '@vue/shared@3.5.47':
+    resolution: {integrity: sha512-MrIBiAoWPEs9NBg2ZElTghaUMDfpVL+Zbogw31saY9vmHXShBncOAUzuYkAVASRWB3AsDhgCcn8L9LDG7Lez2Q==}
 
   abort-controller@3.0.0:
     resolution: {integrity: sha512-h8lQ8tacZYnR3vNQTgibj+tODHI5/+l06Au2Pcriv/Gmet0eaj4TwWH41sO9wnHDiQsEj19q0drzdWdeAHtweg==}
@@ -3194,6 +3237,10 @@ packages:
   cli-spinners@2.9.2:
     resolution: {integrity: sha512-ywqV+5MmyL4E7ybXgKys4DugZbX0FC6LnwrhjuykIjnK9k8OQacQ7axGKnjDXWNhns0xot3bZI5h55H8yo9cJg==}
     engines: {node: '>=6'}
+
+  cli-table3@0.6.5:
+    resolution: {integrity: sha512-+W/5efTR7y5HRD7gACw9yQjqMVvEMLBHmboM/kPWam+H+Hmyrgjh6YncVKK122YZkXrLudzTuAukUw9FnMf7IQ==}
+    engines: {node: 10.* || >= 12.*}
 
   cli-width@4.1.0:
     resolution: {integrity: sha512-ouuZd4/dm2Sw5Gmqy6bGyNNNe1qt9RpmxveLSO7KcgsTnU7RXfsw+/bukWGo1abgBiMAic068rclZsO4IWmmxQ==}
@@ -4262,6 +4309,11 @@ packages:
   make-error@1.3.6:
     resolution: {integrity: sha512-s8UhlNe7vPKomQhC1qFelMokr/Sc3AgNbso3n74mVPA5LTZwkB9NlXf4XPamLxJE8h0gh73rM94xvwRT2CVInw==}
 
+  marked@18.4.1:
+    resolution: {integrity: sha512-t0LCLuEv9HH38OZDnLhwUQZ/bwCeg0tK8eY3ssZHKEtiYW0nS5CKWqwETSt/pP6OC46Zwa26S1m5bwbjKTJgPA==}
+    engines: {node: '>= 20'}
+    hasBin: true
+
   math-intrinsics@1.1.0:
     resolution: {integrity: sha512-/IXtbwEk5HTPyEwyKX6hGkYXxM9nbj64B+ilVJnC/R6B0pH5G4V3b0pVbL7DBj4tkhBAppbQUlf6F6Xl9LHu1g==}
     engines: {node: '>= 0.4'}
@@ -5162,6 +5214,13 @@ packages:
       '@typespec/compiler': '>=1.17.0 <2.0.0'
       typespec-sdkgen: ^0.1.0-alpha.0
 
+  typespec-sdkgen-zod@0.1.0-alpha.0:
+    resolution: {integrity: sha512-ZNid9Fx2iowJEYrtB2lG3RZznKduPOaJJKInrzRZsPOVjIKQ54cqTA4YQ2Qx38zOV9aTshmY5K9mV6NSYc86dA==}
+    engines: {node: '>=22.0.0'}
+    peerDependencies:
+      '@typespec/compiler': '>=1.18.0 <2.0.0'
+      typespec-sdkgen: ^0.1.0-alpha.0
+
   typespec-sdkgen@0.1.0-alpha.0:
     resolution: {integrity: sha512-N29UuTCXSE77T5MHe3lz2wwrAtGCIXFgP67DvY+eKNB5pZ//V5/KteyjTmvMHEf8w67c8WOP1xMogHXYBx7vLw==}
     engines: {node: '>=22.0.0'}
@@ -5772,6 +5831,58 @@ packages:
 
 snapshots:
 
+  '@alloy-js/core@0.25.0':
+    dependencies:
+      '@types/ws': 8.18.2
+      '@vue/reactivity': 3.5.47
+      cli-table3: 0.6.5
+      devalue: 5.9.4
+      pathe: 2.0.3
+      picocolors: 1.1.1
+      ws: 8.23.1
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+
+  '@alloy-js/csharp@0.25.0':
+    dependencies:
+      '@alloy-js/core': 0.25.0
+      '@alloy-js/msbuild': 0.25.0
+      change-case: 5.4.4
+      marked: 18.4.1
+      pathe: 2.0.3
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+
+  '@alloy-js/msbuild@0.25.0':
+    dependencies:
+      '@alloy-js/core': 0.25.0
+      change-case: 5.4.4
+      marked: 18.4.1
+      pathe: 2.0.3
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+
+  '@alloy-js/python@0.6.0':
+    dependencies:
+      '@alloy-js/core': 0.25.0
+      change-case: 5.4.4
+      pathe: 2.0.3
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+
+  '@alloy-js/typescript@0.25.0':
+    dependencies:
+      '@alloy-js/core': 0.25.0
+      change-case: 5.4.4
+      pathe: 2.0.3
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+
   '@apidevtools/json-schema-ref-parser@11.7.2':
     dependencies:
       '@jsdevtools/ono': 7.1.3
@@ -6356,6 +6467,9 @@ snapshots:
       undici: 7.30.2
     optionalDependencies:
       vitest: 4.1.12(@types/node@22.20.4)(@vitest/coverage-v8@4.1.12)(vite@8.3.8(@types/node@22.20.4)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))
+
+  '@colors/colors@1.5.0':
+    optional: true
 
   '@common-grants/cg-grants-gov@0.4.0(@common-grants/sdk@0.9.1)':
     dependencies:
@@ -7631,7 +7745,7 @@ snapshots:
 
   '@types/sax@1.2.7':
     dependencies:
-      '@types/node': 26.6.4
+      '@types/node': 26.6.11
 
   '@types/semver@7.8.0': {}
 
@@ -7681,6 +7795,10 @@ snapshots:
   '@types/unist@2.0.11': {}
 
   '@types/unist@3.0.3': {}
+
+  '@types/ws@8.18.2':
+    dependencies:
+      '@types/node': 26.6.11
 
   '@types/yargs-parser@21.0.3': {}
 
@@ -7870,6 +7988,14 @@ snapshots:
     transitivePeerDependencies:
       - '@types/node'
 
+  '@typespec/emitter-framework@0.22.0(@alloy-js/core@0.25.0)(@alloy-js/csharp@0.25.0)(@alloy-js/python@0.6.0)(@alloy-js/typescript@0.25.0)(@typespec/compiler@1.18.1(@types/node@22.20.4))':
+    dependencies:
+      '@alloy-js/core': 0.25.0
+      '@alloy-js/csharp': 0.25.0
+      '@alloy-js/python': 0.6.0
+      '@alloy-js/typescript': 0.25.0
+      '@typespec/compiler': 1.18.1(@types/node@22.20.4)
+
   '@typespec/http@1.17.0(@typespec/compiler@1.18.1(@types/node@22.20.4))':
     dependencies:
       '@typespec/compiler': 1.18.1(@types/node@22.20.4)
@@ -8049,6 +8175,12 @@ snapshots:
       vscode-uri: 3.2.0
 
   '@vscode/l10n@0.0.18': {}
+
+  '@vue/reactivity@3.5.47':
+    dependencies:
+      '@vue/shared': 3.5.47
+
+  '@vue/shared@3.5.47': {}
 
   abort-controller@3.0.0:
     dependencies:
@@ -8418,6 +8550,12 @@ snapshots:
       restore-cursor: 3.1.0
 
   cli-spinners@2.9.2: {}
+
+  cli-table3@0.6.5:
+    dependencies:
+      string-width: 4.2.3
+    optionalDependencies:
+      '@colors/colors': 1.5.0
 
   cli-width@4.1.0: {}
 
@@ -9576,6 +9714,8 @@ snapshots:
 
   make-error@1.3.6: {}
 
+  marked@18.4.1: {}
+
   math-intrinsics@1.1.0: {}
 
   mdast-util-directive@3.1.1(supports-color@10.2.2):
@@ -10729,6 +10869,19 @@ snapshots:
     dependencies:
       '@typespec/compiler': 1.18.1(@types/node@22.20.4)
       typespec-sdkgen: 0.1.0-alpha.0(@typespec/compiler@1.18.1(@types/node@22.20.4))(@typespec/http@1.17.0(@typespec/compiler@1.18.1(@types/node@22.20.4)))(@typespec/versioning@0.87.0(@typespec/compiler@1.18.1(@types/node@22.20.4)))
+
+  typespec-sdkgen-zod@0.1.0-alpha.0(@alloy-js/csharp@0.25.0)(@alloy-js/python@0.6.0)(@typespec/compiler@1.18.1(@types/node@22.20.4))(typespec-sdkgen@0.1.0-alpha.0(@typespec/compiler@1.18.1(@types/node@22.20.4))(@typespec/http@1.17.0(@typespec/compiler@1.18.1(@types/node@22.20.4)))(@typespec/versioning@0.87.0(@typespec/compiler@1.18.1(@types/node@22.20.4)))):
+    dependencies:
+      '@alloy-js/core': 0.25.0
+      '@alloy-js/typescript': 0.25.0
+      '@typespec/compiler': 1.18.1(@types/node@22.20.4)
+      '@typespec/emitter-framework': 0.22.0(@alloy-js/core@0.25.0)(@alloy-js/csharp@0.25.0)(@alloy-js/python@0.6.0)(@alloy-js/typescript@0.25.0)(@typespec/compiler@1.18.1(@types/node@22.20.4))
+      typespec-sdkgen: 0.1.0-alpha.0(@typespec/compiler@1.18.1(@types/node@22.20.4))(@typespec/http@1.17.0(@typespec/compiler@1.18.1(@types/node@22.20.4)))(@typespec/versioning@0.87.0(@typespec/compiler@1.18.1(@types/node@22.20.4)))
+    transitivePeerDependencies:
+      - '@alloy-js/csharp'
+      - '@alloy-js/python'
+      - bufferutil
+      - utf-8-validate
 
   typespec-sdkgen@0.1.0-alpha.0(@typespec/compiler@1.18.1(@types/node@22.20.4))(@typespec/http@1.17.0(@typespec/compiler@1.18.1(@types/node@22.20.4)))(@typespec/versioning@0.87.0(@typespec/compiler@1.18.1(@types/node@22.20.4))):
     dependencies:

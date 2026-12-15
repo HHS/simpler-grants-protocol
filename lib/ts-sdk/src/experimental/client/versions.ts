@@ -4,6 +4,7 @@
  */
 
 import type { z } from "zod";
+import * as V03 from "../schemas/v0_3/index.js";
 import * as V04 from "../schemas/v0_4/index.js";
 import * as V05 from "../schemas/v0_5/index.js";
 import * as V06 from "../schemas/v0_6/index.js";
@@ -14,6 +15,10 @@ import * as V06 from "../schemas/v0_6/index.js";
  * @experimental May change in any minor release.
  */
 export const VERSION_SCHEMAS = {
+  "0.3.0": {
+    OpportunityBaseSchema: V03.OpportunityBaseSchema,
+    OpportunityDetailsSchema: V03.OpportunityDetailsSchema,
+  },
   "0.4.0": {
     OpportunityBaseSchema: V04.OpportunityBaseSchema,
     OpportunityDetailsSchema: V04.OpportunityDetailsSchema,
