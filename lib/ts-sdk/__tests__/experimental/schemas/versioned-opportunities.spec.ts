@@ -374,7 +374,7 @@ describe.each(versions)("$label opportunity schemas", ({ schemas, hasV05Fields }
     expect("funders" in parsed).toBe(hasV05Fields);
   });
   it("supports drop-null customFields extensions without leaking null optionals", () => {
-    const Extended = withCustomFields(V05.OpportunityBaseSchema, {
+    const Extended = withCustomFields(schemas.OpportunityBaseSchema, {
       legacyId: {
         fieldType: CustomFieldType.integer,
         value: z.number().int(),
@@ -395,6 +395,8 @@ describe.each(versions)("$label opportunity schemas", ({ schemas, hasV05Fields }
         },
       },
     });
+    const asBase: z.infer<typeof schemas.OpportunityBaseSchema> = parsed;
+    expect(asBase.id).toBe(parsed.id);
     expect(parsed.funding).toBeUndefined();
     expect("funding" in JSON.parse(JSON.stringify(parsed))).toBe(false);
     expect(parsed.customFields?.legacyId).toEqual({
@@ -413,6 +415,25 @@ describe.each(versions)("$label opportunity schemas", ({ schemas, hasV05Fields }
     const encoded = Extended.encode(parsed);
     expect(encoded.funding).toBeUndefined();
     expect("funding" in JSON.parse(JSON.stringify(encoded))).toBe(false);
+
+    const constructed: z.output<typeof Extended> = {
+      id: v05Opportunity.id,
+      title: v05Opportunity.title,
+      description: v05Opportunity.description,
+      status: { value: "open" },
+      createdAt: v05Opportunity.createdAt,
+      lastModifiedAt: v05Opportunity.lastModifiedAt,
+      customFields: {
+        legacyId: { name: "legacyId", fieldType: "integer", value: 42 },
+      },
+    };
+    const encodedDirect = Extended.safeEncode(constructed);
+    expect(encodedDirect.success).toBe(true);
+    if (encodedDirect.success) {
+      expect(
+        "description" in JSON.parse(JSON.stringify(encodedDirect.data)).customFields.legacyId
+      ).toBe(false);
+    }
 
     expect(
       Extended.safeParse({
