@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Optional, Any, Type, TypeVar
 from pydantic import BaseModel, Field, create_model, ConfigDict
 from ..schemas.pydantic.fields import CustomField, CustomFieldType
 from ..schemas.pydantic._contract import NonNullOptionals
-from ..schemas.pydantic.base import CommonGrantsBaseModel
+from ..schemas.pydantic.base import CommonGrantsBaseModel, _generated_version
 from common_grants_sdk.utils.json import snake
 
 if TYPE_CHECKING:
@@ -24,6 +24,10 @@ FIELD_TYPE_MAP: dict[CustomFieldType, type] = {
 }
 
 
+def _is_none(value: Any) -> bool:
+    return value is None
+
+
 def add_custom_fields(
     cls: Type[T], model_name: str, fields: dict[str, CustomFieldSpec]
 ) -> Type[T]:
@@ -38,9 +42,18 @@ def add_custom_fields(
         A new model class extending cls with the custom field
     """
     name = model_name or f"{cls.__name__}WithCustomFields"
+    is_generated = _generated_version(cls) is not None
 
     # Accumulate all field definitions
-    field_defs: dict[str, Any] = create_custom_field_schema(name=name, fields=fields)
+    field_defs: dict[str, Any] = create_custom_field_schema(
+        name=name, fields=fields, exclude_none_fields=is_generated
+    )
+
+    container_config = (
+        ConfigDict(populate_by_name=True, serialize_by_alias=True, extra="allow")
+        if is_generated
+        else ConfigDict(populate_by_name=True, extra="allow")
+    )
 
     class _CustomFieldsBase(NonNullOptionals, CommonGrantsBaseModel):
         """Unregistered entries are kept in model_extra, validated as CustomField.
@@ -48,7 +61,7 @@ def add_custom_fields(
         A registered entry's null reads as omitted.
         """
 
-        model_config = ConfigDict(populate_by_name=True, extra="allow")
+        model_config = container_config
 
         __pydantic_extra__: dict[str, CustomField] = Field(init=False)
 
@@ -64,19 +77,28 @@ def add_custom_fields(
     # Built at runtime, so pyright can't read it as a static type form.
     custom_fields_type: Any = Optional[CustomFieldsContainer]
 
+    custom_fields_def = (
+        Field(default=None, exclude_if=_is_none)
+        if is_generated
+        else Field(default=None)
+    )
+
     # Extended opportunity model
     return create_model(
         name,
         __base__=cls,
         custom_fields=(
             custom_fields_type,
-            Field(default=None),
+            custom_fields_def,
         ),
     )
 
 
 def create_custom_field_schema(
-    name: str, fields: dict[str, CustomFieldSpec]
+    name: str,
+    fields: dict[str, CustomFieldSpec],
+    *,
+    exclude_none_fields: bool = False,
 ) -> dict[str, Any]:
     """Generates the needed pydantic classes from a dict of their specs that will get added to a new container.
 
@@ -158,7 +180,14 @@ def create_custom_field_schema(
             ),
             # pin name and description from spec
             name=(str, Field(default=field.name or key)),
-            description=(Optional[str], Field(default=field.description or None)),
+            description=(
+                Optional[str],
+                (
+                    Field(default=field.description or None, exclude_if=_is_none)
+                    if exclude_none_fields
+                    else Field(default=field.description or None)
+                ),
+            ),
             # typed value (Optional[...] to allow missing)
             value=(optional_value_type, None),
         )
@@ -166,7 +195,11 @@ def create_custom_field_schema(
         # Add this field's definition to the accumulator
         field_defs[py_attr] = (
             Optional[CustomFieldForAttr],
-            Field(default=None, alias=key),
+            (
+                Field(default=None, alias=key, exclude_if=_is_none)
+                if exclude_none_fields
+                else Field(default=None, alias=key)
+            ),
         )
 
     return field_defs

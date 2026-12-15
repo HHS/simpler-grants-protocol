@@ -273,11 +273,12 @@ for award_ref in detail.awards or []:
 
 | Module | Protocol version | `OppRef` | `OpportunityBase` | `OpportunityDetails` |
 |---|---|---|---|---|
-| `v0_4` | `0.4.0` | `id`, `title`; rejects `identifiers` | no `identifiers` or `funders` | no `awards` |
+| `v0_3` | `0.3.0` | `id`, `title`; ignores unknown keys | no `identifiers` or `funders` | no `awards` |
+| `v0_4` | `0.4.0` | `id`, `title`; ignores unknown keys | no `identifiers` or `funders` | no `awards` |
 | `v0_5` | `0.5.0` | adds optional `identifiers` | adds optional `identifiers`, `funders` | adds optional `awards` |
 | `v0_6` | `0.6.0` | same as `v0_5` | same as `v0_5` | same as `v0_5` |
 
-Core `0.6.0` made no opportunity model changes, so `v0_6` re-exports `v0_5`'s models, and `v0_5` re-exports the unversioned models in `common_grants_sdk.schemas.pydantic`, which already match `0.5.0`. Each module also exports the sub-models and scalar types its opportunity models use (`OppStatus`, `OppTimeline`, `Event`, `Money`, `CustomField`, `ISODate`, and so on; `v0_5` adds the identifier and reference models such as `OppIds`, `OrgRefCollection` and `AwdRef`).
+Each version module is generated from Core TypeSpec (`0.3.0`–`0.6.0`). Each module also exports the sub-models and scalar types its opportunity models use (`OppStatus`, `OppTimeline`, `Event`, `Money`, `CustomField`, `ISODate`, and so on; `v0_5` and `v0_6` add the identifier and reference models such as `OppIds`, `OrgRefCollection` and `AwdRef`).
 
 ```python
 from common_grants_sdk.experimental.schemas import v0_4, v0_5
@@ -300,7 +301,7 @@ print(new.funders.primary.name)  # "HRSA"
 Behavior shared with the unversioned models:
 
 - The version modules load lazily, on first access, so importing `common_grants_sdk.experimental.schemas` does not import every version.
-- `OpportunityBase` and `OpportunityDetails` ignore unknown properties; `OppRef` is closed and rejects them. A `0.5.0` record read through `v0_4` therefore drops `identifiers`, `funders` and `awards`, while a `0.5.0` reference with `identifiers` fails `v0_4.OppRef`.
+- `OpportunityBase`, `OpportunityDetails` and `OppRef` ignore unknown properties (`extra="ignore"`). A `0.5.0` record or reference read through `v0_4` therefore drops `identifiers`, `funders` and `awards` instead of raising a `ValidationError`.
 - `OpportunityBase[MyFields]`, `with_custom_fields()` and `get_custom_field_value()` work the same way in every version.
 - Dates stay native Python types: `date`, an offset-free `time`, and a UTC-aware `datetime`.
 - `competitions` on `OpportunityDetails` is not modeled and is ignored.
