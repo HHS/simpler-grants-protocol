@@ -72,11 +72,9 @@ def build() -> TypedOpportunity:
         status=OppStatus(value=OppStatusOptions.OPEN),
         created_at=datetime(2026, 3, 1, tzinfo=UTC),
         last_modified_at=datetime(2026, 3, 1, tzinfo=UTC),
-        identifiers=OppIds.model_validate(
-            {
-                "opp:us:fon": OppIdFon(id="HHS-2026-001"),
-                "opp:us:aln": OppIdAln(id="93.575"),
-            }
+        identifiers=OppIds(
+            opp_us_fon=OppIdFon(id="HHS-2026-001"),
+            opp_us_aln=OppIdAln(id="93.575"),
         ),
         funders=OrgRefCollection(
             primary=OrgRef(

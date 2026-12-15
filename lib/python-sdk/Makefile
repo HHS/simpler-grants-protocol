@@ -13,23 +13,30 @@ lint:
 test:
 	$(RUNTIME_PREFIX) pytest
 
-# Generates the Pydantic schemas from `@common-grants/core/sdkgen` into
-# common_grants_sdk/schemas/generated/, clearing it first so removed files don't
-# linger. The emitter is a dev dependency of lib/core (this package isn't in the
-# pnpm workspace), so it shares Core's typespec-sdkgen.
-SDKGEN_PYDANTIC ?= $(abspath ../core/node_modules/typespec-sdkgen-pydantic)
+# Generates the Pydantic schemas from `@common-grants/core/sdkgen` into a temp
+# directory and swaps them into common_grants_sdk/schemas/generated/ only after
+# compilation succeeds so a failed emit never leaves the tree empty.
 sdkgen:
-	rm -rf common_grants_sdk/schemas/generated
-	cd ../core && ./node_modules/.bin/tsp compile lib/sdkgen.tsp \
-		--config ../python-sdk/tspconfig.sdkgen.yaml --emit $(SDKGEN_PYDANTIC)
+	@dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
+	(cd ../core && ./node_modules/.bin/tsp compile lib/sdkgen.tsp \
+		--config ../python-sdk/tspconfig.sdkgen.yaml \
+		--emit typespec-sdkgen-pydantic \
+		--option typespec-sdkgen-pydantic.emitter-output-dir="$$dir") && \
+	rm -rf common_grants_sdk/schemas/generated && \
+	cp -R "$$dir" common_grants_sdk/schemas/generated
 
-# Fails if the committed generated schemas differ from a fresh `make sdkgen`,
-# including new or deleted files.
-check-sdkgen: sdkgen
-	@changes=$$(git status --porcelain -- common_grants_sdk/schemas/generated); \
-	if [ -n "$$changes" ]; then \
+# Fails if the committed generated schemas differ from a fresh emit, without
+# mutating the working tree.
+check-sdkgen:
+	@dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
+	(cd ../core && ./node_modules/.bin/tsp compile lib/sdkgen.tsp \
+		--config ../python-sdk/tspconfig.sdkgen.yaml \
+		--emit typespec-sdkgen-pydantic \
+		--option typespec-sdkgen-pydantic.emitter-output-dir="$$dir") && \
+	diffs=$$(diff -ru --exclude=__pycache__ common_grants_sdk/schemas/generated "$$dir" || true); \
+	if [ -n "$$diffs" ]; then \
 		echo "common_grants_sdk/schemas/generated is out of date with Core or the emitter:"; \
-		echo "$$changes"; \
+		echo "$$diffs"; \
 		echo "Run 'make sdkgen' in lib/python-sdk and commit the result."; \
 		exit 1; \
 	fi; \
@@ -98,7 +105,7 @@ check-discovery-schema:
 	node scripts/check-award-fixtures.mjs --schemas $(SCHEMA_DIR) --fixtures "$$cases"
 
 # Validates JSON the experimental versioned opportunity models
-# (common_grants_sdk.experimental.schemas.v0_4 .. v0_6) serialize against each
+# (common_grants_sdk.experimental.schemas.v0_3 .. v0_6) serialize against each
 # protocol version's published OpenAPI document, with the TS SDK's locked AJV.
 OPENAPI_DIR ?= ../../website/public/openapi
 check-versioned-opportunity-schema:

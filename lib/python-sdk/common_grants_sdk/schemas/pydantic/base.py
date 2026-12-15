@@ -33,8 +33,15 @@ if TYPE_CHECKING:
 _V = TypeVar("_V")  # Unbound to support both BaseModel subclasses and primitives
 
 _GENERATED_VERSION_PREFIX = "common_grants_sdk.schemas.generated.v"
+# Attribute-name list of utcDateTime properties across v0.3.0-v0.6.0.
+# `typespec-sdkgen-pydantic` maps both `utcDateTime` and `offsetDateTime`
+# to `OffsetDateTime`; update this list if Core adds a new `utcDateTime` field.
 _UTC_DATETIME_ATTRS = frozenset(
     {"created_at", "last_modified_at", "date", "deprecation", "sunset"}
+)
+_CROSS_VERSION_ERROR = (
+    "If converting a record from another protocol version, go through the wire "
+    'with model_dump(mode="json", by_alias=True, exclude_unset=True).'
 )
 
 # Generated (not field-level) aliases keep snake_case construction type-checking:
@@ -77,8 +84,6 @@ def _annotation_contains(annotation: Any, target: Any) -> bool:
 @functools.cache
 def _temporal_fields(cls: type[BaseModel]) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Return ``(time_attrs, utc_datetime_attrs)`` for generated models."""
-    if _generated_version(cls) is None:
-        return (), ()
     time_attrs: list[str] = []
     utc_attrs: list[str] = []
     for attr, field_info in cls.model_fields.items():
@@ -102,75 +107,6 @@ class CommonGrantsBaseModel(BaseModel):
         populate_by_name=True,
         alias_generator=CAMEL_ALIASES,
     )
-
-    @model_validator(mode="wrap")
-    @classmethod
-    def _cg_check_model_instance(
-        cls, data: Any, handler: ModelWrapValidatorHandler[Self]
-    ) -> Self:
-        """Enforce protocol-version boundaries and clean same-version promotion.
-
-        - Cross-version generated model instances are rejected rather than read
-          through ``from_attributes=True`` (which would silently turn unset
-          optional fields into ``None`` or drop version-specific fields).
-        - Same-version model instances (e.g. promoting ``OpportunityBase`` to
-          ``OpportunityDetails`` or re-validating with a typed custom-fields
-          container) are round-tripped through the wire representation so unset
-          optional fields remain unset.
-        """
-        if isinstance(data, CommonGrantsBaseModel) and not isinstance(data, cls):
-            target_ver = _generated_version(cls)
-            if target_ver is not None:
-                source_ver = _generated_version(type(data))
-                if source_ver is not None:
-                    if target_ver != source_ver:
-                        raise ValueError(
-                            f"Cannot validate {type(data).__module__}.{type(data).__qualname__} "
-                            f"as {cls.__module__}.{cls.__qualname__}. "
-                            "If converting a record from another protocol version, go through the wire "
-                            'with model_dump(mode="json", by_alias=True, exclude_unset=True).'
-                        )
-                elif not (
-                    cls.__name__ == "CustomField"
-                    and any(
-                        b.__module__
-                        == "common_grants_sdk.schemas.pydantic.fields.custom"
-                        and b.__name__ == "CustomField"
-                        for b in type(data).__mro__
-                    )
-                ):
-                    raise ValueError(
-                        f"Cannot validate {type(data).__module__}.{type(data).__qualname__} "
-                        f"as {cls.__module__}.{cls.__qualname__}. "
-                        "If converting a record from another protocol version, go through the wire "
-                        'with model_dump(mode="json", by_alias=True, exclude_unset=True).'
-                    )
-                data = data.model_dump(mode="json", by_alias=True, exclude_unset=True)
-        return handler(data)
-
-    @model_validator(mode="after")
-    def _cg_normalize_temporal_fields(self) -> Self:
-        """Enforce ADR 0033 plain-time and UTC timestamp rules on generated models.
-
-        - ``isoTime`` (``PlainTime``) is a plain clock time without a UTC offset;
-          reject aware ``datetime.time`` values rather than dropping their offset.
-        - ``utcDateTime`` fields normalize offset-aware datetimes to UTC so wire
-          serialization always emits ``Z``.
-        """
-        time_attrs, utc_attrs = _temporal_fields(type(self))
-        for attr in time_attrs:
-            val = getattr(self, attr)
-            if isinstance(val, _dt.time) and val.tzinfo is not None:
-                raise ValueError("Time must be a plain clock time without a UTC offset")
-        for attr in utc_attrs:
-            val = getattr(self, attr)
-            if (
-                isinstance(val, _dt.datetime)
-                and val.tzinfo is not None
-                and val.utcoffset() != _dt.timedelta(0)
-            ):
-                object.__setattr__(self, attr, val.astimezone(_dt.timezone.utc))
-        return self
 
     def dump(self) -> dict:
         """Convert model to dictionary (alias for model_dump for backward compatibility)."""
@@ -207,6 +143,75 @@ class CommonGrantsBaseModel(BaseModel):
         """Validate model with mapping."""
         new_data = transform_from_mapping(data, mapping)
         return cls.model_validate(new_data)
+
+
+class GeneratedCommonGrantsBase(CommonGrantsBaseModel):
+    """Base model for TypeSpec-generated schemas.
+
+    Keeps cross-version boundary checks and temporal normalization off
+    ``CommonGrantsBaseModel`` so unversioned models incur no extra validation cost.
+    """
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _cg_check_model_instance(
+        cls, data: Any, handler: ModelWrapValidatorHandler[Self]
+    ) -> Self:
+        """Enforce protocol-version boundaries and clean same-version promotion.
+
+        - Cross-version generated model instances are rejected rather than read
+          through ``from_attributes=True`` (which would silently turn unset
+          optional fields into ``None`` or drop version-specific fields).
+        - Same-version model instances (e.g. promoting ``OpportunityBase`` to
+          ``OpportunityDetails`` or re-validating with a typed custom-fields
+          container) are round-tripped through the wire representation so unset
+          optional fields remain unset.
+        """
+        if isinstance(data, CommonGrantsBaseModel) and not isinstance(data, cls):
+            target_ver = _generated_version(cls)
+            if target_ver is not None:
+                from common_grants_sdk.schemas.pydantic.fields.custom import (
+                    CustomField as _HandwrittenCustomField,
+                )
+
+                source_ver = _generated_version(type(data))
+                is_allowed_custom_field = cls.__name__ == "CustomField" and isinstance(
+                    data, _HandwrittenCustomField
+                )
+                if (source_ver is not None and target_ver != source_ver) or (
+                    source_ver is None and not is_allowed_custom_field
+                ):
+                    raise ValueError(
+                        f"Cannot validate {type(data).__module__}.{type(data).__qualname__} "
+                        f"as {cls.__module__}.{cls.__qualname__}. "
+                        f"{_CROSS_VERSION_ERROR}"
+                    )
+                data = data.model_dump(mode="json", by_alias=True, exclude_unset=True)
+        return handler(data)
+
+    @model_validator(mode="after")
+    def _cg_normalize_temporal_fields(self) -> Self:
+        """Enforce ADR 0033 plain-time and UTC timestamp rules on generated models.
+
+        - ``isoTime`` (``PlainTime``) is a plain clock time without a UTC offset;
+          reject aware ``datetime.time`` values rather than dropping their offset.
+        - ``utcDateTime`` fields normalize offset-aware datetimes to UTC so wire
+          serialization always emits ``Z``.
+        """
+        time_attrs, utc_attrs = _temporal_fields(type(self))
+        for attr in time_attrs:
+            val = getattr(self, attr)
+            if isinstance(val, _dt.time) and val.tzinfo is not None:
+                raise ValueError("Time must be a plain clock time without a UTC offset")
+        for attr in utc_attrs:
+            val = getattr(self, attr)
+            if (
+                isinstance(val, _dt.datetime)
+                and val.tzinfo is not None
+                and val.utcoffset() != _dt.timedelta(0)
+            ):
+                object.__setattr__(self, attr, val.astimezone(_dt.timezone.utc))
+        return self
 
 
 class ExtensibleMixin:

@@ -1,4 +1,4 @@
-"""Experimental per-version opportunity schemas (Core 0.4.0, 0.5.0 and 0.6.0).
+"""Experimental per-version opportunity schemas (Core 0.3.0, 0.4.0, 0.5.0 and 0.6.0).
 
 Covers the experimental package's warning and lazy loading, each version's model
 boundaries, declared-property parity with the published OpenAPI documents, and
@@ -232,9 +232,13 @@ class TestModuleSurface:
     @pytest.mark.parametrize("module", [v0_3, v0_4, v0_5, v0_6])
     def test_version_modules_have_distinct_generated_models(self, module: ModuleType):
         from common_grants_sdk.schemas import pydantic as stable
+        from common_grants_sdk.schemas.pydantic.base import GeneratedCommonGrantsBase
 
+        assert not issubclass(stable.OpportunityBase, GeneratedCommonGrantsBase)
         for name in ("OppRef", "OpportunityBase", "OpportunityDetails"):
-            assert getattr(module, name) is not getattr(stable, name), name
+            model = getattr(module, name)
+            assert model is not getattr(stable, name), name
+            assert issubclass(model, GeneratedCommonGrantsBase), name
 
         others = [m for m in (v0_3, v0_4, v0_5, v0_6) if m is not module]
         for other in others:
@@ -530,6 +534,20 @@ class TestCustomFields:
                 "value": None,
             }
         }
+
+        full_dump = opp.model_dump(mode="json", by_alias=True)
+        assert full_dump["customFields"] == {
+            "priorityScore": {
+                "name": "priorityScore",
+                "fieldType": "integer",
+                "value": None,
+            }
+        }
+
+        ser_schema = model.model_json_schema(by_alias=True, mode="serialization")
+        cf_prop = ser_schema["properties"]["customFields"]
+        assert cf_prop.get("type") != "null"
+        assert {"type": "null"} not in cf_prop.get("anyOf", [])
 
 
 class TestCrossVersionRejection:

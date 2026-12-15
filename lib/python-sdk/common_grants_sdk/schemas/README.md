@@ -278,7 +278,7 @@ for award_ref in detail.awards or []:
 | `v0_5` | `0.5.0` | adds optional `identifiers` | adds optional `identifiers`, `funders` | adds optional `awards` |
 | `v0_6` | `0.6.0` | same as `v0_5` | same as `v0_5` | same as `v0_5` |
 
-Each version module is generated from Core TypeSpec (`0.3.0`–`0.6.0`). Each module also exports the sub-models and scalar types its opportunity models use (`OppStatus`, `OppTimeline`, `Event`, `Money`, `CustomField`, `ISODate`, and so on; `v0_5` and `v0_6` add the identifier and reference models such as `OppIds`, `OrgRefCollection` and `AwdRef`).
+Each version module is generated from Core TypeSpec (`0.3.0`–`0.6.0`). Each module also exports the sub-models and scalar types its opportunity models use (`OppStatus`, `OppTimeline`, `Event`, `Money`, `ISODate`, and so on; `v0_5` and `v0_6` add the identifier and reference models such as `OppIds`, `OrgRefCollection` and `AwdRef`). For `CustomField`, each module re-exports the generic hand-written `CustomField[V]` (which uses `.schema_url`) so `v0_N.CustomField[int]` and `with_custom_fields()` keep working; untyped `custom_fields` entries parsed on a generated `OpportunityBase` are instances of `common_grants_sdk.schemas.generated.v0_N_0.CustomField` (which uses `.schema_`).
 
 ```python
 from common_grants_sdk.experimental.schemas import v0_4, v0_5
@@ -306,6 +306,12 @@ Behavior shared with the unversioned models:
 - Dates stay native Python types: `date`, an offset-free `time`, and a UTC-aware `datetime`.
 - `competitions` on `OpportunityDetails` is not modeled and is ignored.
 - The modules don't translate between versions: passing a model instance from another version raises `ValidationError`. To read a record from one version's model into another's, go through the wire: `v0_4.OpportunityBase.model_validate(opp.model_dump(mode="json", by_alias=True, exclude_unset=True))`.
+
+Differences from the unversioned hand-written models:
+
+- `ApplicantTypeOptions` members use `UPPER_SNAKE` (`INDIVIDUAL`, `ORGANIZATION`, `CUSTOM`, and so on).
+- Passing an unversioned `common_grants_sdk.schemas` model instance directly to a versioned model raises `ValidationError`; convert through `model_dump(mode="json", by_alias=True, exclude_unset=True)` first.
+- Identifier scalars (`DecimalString`, `Duns`, `EmployerTaxId`, `SamUEI`) use Pydantic `StrictStr`.
 
 Importing `common_grants_sdk.experimental`, or any module beneath it, emits an `ExperimentalWarning` (a `UserWarning` subclass, so it shows by default). Silence it once you accept the risk:
 
