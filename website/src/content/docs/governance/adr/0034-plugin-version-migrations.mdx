@@ -7,7 +7,6 @@ tableOfContents:
 
 import { Tabs, TabItem } from "@astrojs/starlight/components";
 
-
 [ADR 0033](/governance/adr/0033-sdk-versioning/) ships per-version schemas in both SDKs, binds each plugin to one protocol version, and never converts data between versions implicitly. It left translation to "an explicit, separate step" and to a separate ADR. This ADR decides that step: how a record moves from one CommonGrants protocol version to another, how steps chain across several versions, and how a step reports what it could not carry.
 
 Translation is needed because adjacent versions are not interchangeable:
@@ -27,13 +26,13 @@ This ADR covers translating records between CommonGrants versions inside the SDK
 
 :::note[At a glance]
 
-- **A migration step is a plugin.** A step uses the [ADR 0022](/governance/adr/0022-plugin-framework/) plugin shape: per object, the source schema is the older version and the common schema is the newer one. `toCommon` upgrades and `fromCommon` downgrades. `defineMigration()` / `define_migration()` lets authors write `from` and `to` instead of source and common.
+- **A migration step uses the plugin's transform shape.** A step reuses the [ADR 0022](/governance/adr/0022-plugin-framework/) plugin's `meta` and `schemas` shape, without a client, routes, or custom fields: per object, the source schema is the older version and the common schema is the newer one. `toCommon` upgrades and `fromCommon` downgrades. `defineMigration()` / `define_migration()` lets authors write `from` and `to` instead of source and common.
 - **One adjacent pair per step, chained explicitly.** Each step covers `vN ↔ vN+1`. `chainMigrations(a, b)` / `chain_migrations(a, b)` composes steps into a migration with the same shape, and fails at compose time if the steps are not adjacent. The SDK never searches for a path.
 - **Both directions, with losses reported.** Every step upgrades and downgrades. A field a step can't carry becomes a `TransformError` with a `code` (`migration.dropped`, `migration.unresolved`, or `migration.narrowed`) in `TransformResult.errors`. Steps never throw for lost data and never drop it silently, except reference previews (see below).
 - **Missing data comes from resolvers.** When a newer version requires data the older one lacks, such as an opportunity's `title`, a step reads it from an optional `MigrationContext`. Without a resolver it fills what it can and reports `migration.unresolved`.
 - **Models only, custom fields pass through.** Steps translate models, not response envelopes. `customFields` pass through unchanged wherever both versions have them.
-- **Steps ship in the SDKs.** First-party steps are subpaths such as `@common-grants/sdk/migrations/v0.4-v0.5` and `common_grants_sdk.migrations.v0_4_v0_5`. For the demonstration they validate against hand-written schemas private to each step, because the generated per-version schemas from #1499 (TypeScript) and #1449 (Python) won't be ready in time; a follow-up ticket per SDK swaps them for the generated schemas later.
-- **The demonstration chain is `0.3.0 → 0.4.0 → 0.5.0`.** Organization runs the whole chain and breaks at the first step; Competition, with its nested forms, breaks at the second. The first-party steps in #585 cover only those objects; the other objects that change in the window are follow-up work once the generated schemas land.
+- **Steps ship in the SDKs.** First-party steps are subpaths such as `@common-grants/sdk/migrations/v0.4-v0.5` and `common_grants_sdk.migrations.v0_4_v0_5`. Until the generated per-version schemas (ADR 0033) cover the models the steps translate, the steps validate against hand-written schemas private to each step, swapped for the generated schemas later.
+- **The demonstration chain is `0.3.0 → 0.4.0 → 0.5.0`.** Organization runs the whole chain and breaks at the first step; Competition, with its nested forms, breaks at the second. The first-party steps cover only those objects at first; the other objects that change in the window are follow-up work once the generated schemas land.
 
 :::
 
@@ -41,7 +40,7 @@ This ADR covers translating records between CommonGrants versions inside the SDK
 
 - **Positive consequences**
   - Once every adjacent pair has a step, a consumer can bring records from any version in the SDK's window to any other, in either direction, with one call.
-  - Plugin authors and consumers learn one concept: a migration step is a plugin, and a chain is a migration.
+  - Plugin authors and consumers learn one transform shape: a migration step uses the plugin's, and a chain is a migration.
   - Each step is small and reviewed against one diff between two versions.
   - Every lost or unfilled field is reported with its path, so strict consumers can reject the record and lenient ones can log it.
   - Aggregators can bring several servers on different versions into one version before merging them.
@@ -50,8 +49,8 @@ This ADR covers translating records between CommonGrants versions inside the SDK
   - A long jump runs every step in between, so its cost grows with the distance.
   - Downgrades are lossy by nature, and consumers must decide how strict to be.
   - `TransformError` gains an optional `code` field, and migration transforms take an optional `context` argument. ADR 0022 transforms keep their one-argument signature, but plugin authors see both additions.
-  - Plugin schema slots must be widened to `Organization` and `Competition` before the demonstration steps can ship; Form travels nested inside Competition and needs no slot of its own.
-  - Each SDK carries a temporary hand-written copy of part of the contract, private to the steps, until a follow-up swap to the generated schemas from #1499 and #1449, which first need to emit `OrganizationBase` and the Competition and Form models.
+  - Plugin schema slots must be widened to `Organization` and `Competition` so source plugins can declare them; Form travels nested inside Competition and needs no slot of its own.
+  - Unless the generated schemas emit `OrganizationBase` and the Competition and Form models before step work starts, each SDK carries a temporary hand-written copy of part of the contract, private to the steps, until a follow-up swap to the generated schemas.
   - The first-party steps cover only the demonstration objects. Opportunity and `OpportunityDetails` at `0.4.0 ↔ 0.5.0`, Application at `0.3.0 ↔ 0.4.0`, Form served on its own at `/forms`, and an Award `0.5.0 ↔ 0.6.0` step are follow-up work once the generated schemas land, so until then first-party chains don't expose those objects, and first-party chains reach only `0.5.0`.
 
 ### Questions
@@ -61,7 +60,7 @@ This ADR covers translating records between CommonGrants versions inside the SDK
 - How do I move a record from one protocol version to another?
 - What happens to data that can't survive a step?
 - How do I supply data an older version doesn't have?
-- How do I combine a source plugin pinned to one version with a chain to another?
+- How do I combine a source plugin pinned to one version with a chain to another, older or newer?
 
 **Plugin authors**
 
@@ -69,7 +68,7 @@ This ADR covers translating records between CommonGrants versions inside the SDK
 - How do steps chain?
 - What does a step cover, and what passes through?
 
-**Packaging and the #585 demonstration**
+**Packaging and the demonstration**
 
 - Where do migration steps ship, and which schemas do they validate against?
 - Which chain demonstrates chained breaking changes?
@@ -79,7 +78,7 @@ This ADR covers translating records between CommonGrants versions inside the SDK
 - **An aggregator** holds organizations and competitions from one server on `0.3.0` and another on `0.5.0`, and presents them together in `0.5.0`. Opportunities join this once their follow-up step ships.
 - **An adopter pinned to an older version** reads a newer server and needs `0.4.0` records it can store without changing its own code.
 - **A plugin author** publishes one step, `0.5.0 ↔ 0.6.0`, without touching earlier steps.
-- **A source plugin author** pins their plugin to `0.3.0` (ADR 0033) and wants consumers on `0.5.0` to use it without a second plugin.
+- **A source plugin author** pins their plugin to `0.3.0` (ADR 0033) and wants consumers on `0.5.0` to use it without a second plugin, or pins it to `0.5.0` and wants consumers on `0.3.0` to use it.
 
 ### Criteria
 
@@ -96,18 +95,18 @@ This ADR covers translating records between CommonGrants versions inside the SDK
 
 ### Options considered
 
-| Question             | Options                                                                                                         |
-| -------------------- | --------------------------------------------------------------------------------------------------------------- |
-| Unit of translation  | **Plugin shape with a `defineMigration()` helper**; a new migration primitive; built-in SDK converter functions |
-| Topology             | **Adjacent steps, chained**; hub and spoke through the latest version; one converter per version pair           |
-| Direction            | **Upgrade and downgrade**; upgrade only                                                                         |
-| Chain API            | **Explicit `chainMigrations()`**; registry with path finding                                                    |
-| Loss reporting       | **`TransformError` with a `code`**; throw on loss; drop silently                                                |
-| Missing data         | **Optional resolvers, else report**; required resolvers; default values                                         |
-| Scope                | **Models only**; models and response envelopes                                                                  |
-| Custom fields        | **Pass through unchanged**; declared per step                                                                   |
-| Publishing           | **SDK subpaths**; separate packages per step                                                                    |
-| Schemas for the demo | **Step-private hand-written schemas, swapped later**; wait for generated schemas; public hand-written schemas   |
+| Decision                                                        | Proposed                                         | Alternatives rejected                                                    |
+| --------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------ |
+| [Unit of translation](#unit-of-translation)                     | Plugin shape with a `defineMigration()` helper   | New migration primitive; built-in SDK converter functions                |
+| [Topology](#topology)                                           | Adjacent steps, chained                          | Hub and spoke through the latest version; one converter per version pair |
+| [Direction](#direction)                                         | Upgrade and downgrade                            | Upgrade only                                                             |
+| [Chain API](#chain-api)                                         | Explicit `chainMigrations()`                     | Registry with path finding                                               |
+| [Loss reporting](#loss-reporting)                               | `TransformError` with a `code`                   | Throw on loss; drop silently                                             |
+| [Missing data](#missing-data)                                   | Optional resolvers, else report                  | Required resolvers; default values                                       |
+| [Scope](#scope)                                                 | Models only                                      | Models and response envelopes                                            |
+| [Custom fields](#custom-fields)                                 | Pass through unchanged                           | Declared per step                                                        |
+| [Publishing](#publishing)                                       | SDK subpaths                                     | Separate packages per step                                               |
+| [Schemas for the demonstration](#schemas-for-the-demonstration) | Step-private hand-written schemas, swapped later | Wait for generated schemas; public hand-written schemas                  |
 
 ## Decision details
 
@@ -153,7 +152,7 @@ to_v0_5.to_version  # "0.5.0"
 
 # org is a 0.3.0 OrganizationBase, such as a proposal's primary organization
 up = to_v0_5.schemas.Organization.to_common(org)
-up.result.identifiers["org:us:ein"].id  # the 0.3.0 `ein`
+up.result.identifiers.org_us_ein.id  # the 0.3.0 `ein`
 up.errors  # [] when nothing was lost
 
 down = to_v0_5.schemas.Organization.from_common(up.result)
@@ -168,7 +167,7 @@ A chain exposes every object that at least one of its steps declares. A step tha
 
 #### What happens to data that can't survive a step?
 
-A step never throws because data was lost, and never drops it silently. It adds a `TransformError` to `errors` for each field it couldn't carry, with `sourceValue`, one of three codes, and a `path` that names the field in the version where it exists: the source version for `migration.dropped` and `migration.narrowed`, and the target version for `migration.unresolved`. Paths use ADR 0022's dot notation, with keys that contain dots or colons in brackets, such as `identifiers["org:us:ein"].allIds`.
+A step never throws because data was lost, and never drops it silently. It adds a `TransformError` to `errors` for each field it couldn't carry, with `sourceValue`, one of three codes, and a `path` that names the field in the version where it exists: the source version for `migration.dropped` and `migration.narrowed`, and the target version for `migration.unresolved`. This ADR introduces a path format: dot notation, with keys that contain dots or colons in brackets, such as `identifiers["org:us:ein"].allIds`. Paths use wire names in both SDKs. The migration validation wrapper formats its validation paths the same way, so one `errors` array never mixes formats. ADR 0022 transforms keep their current formatting.
 
 One exception: fields of a reference that only preview the referenced record, such as `CompetitionBase.opportunity.title`, aren't reported when a downgrade replaces the reference with an ID, because the ID still points to the same record.
 
@@ -229,7 +228,12 @@ A chain passes the same context to every step. A resolver that raises, or return
 
 #### How do I combine a source plugin pinned to one version with a chain to another?
 
-`withMigration(plugin, chain)` / `with_migration(plugin, chain)` returns translation functions, not a new plugin. Per object, its `toCommon` runs the plugin's own `toCommon` and then the chain, and its `fromCommon` runs the chain down and then the plugin's `fromCommon`. Errors from both are concatenated. It throws `MigrationChainError` if `plugin.protocolVersion` isn't the chain's `from` version.
+`withMigration(plugin, chain)` / `with_migration(plugin, chain)` returns translation functions, not a new plugin. The plugin can sit at either end of the chain, and the target version is the other end:
+
+- **Plugin at the chain's `from` (target is newer).** Per object, `toCommon` runs the plugin's `toCommon` and then the chain's `toCommon`; `fromCommon` runs the chain's `fromCommon` and then the plugin's `fromCommon`.
+- **Plugin at the chain's `to` (target is older).** Per object, `toCommon` runs the plugin's `toCommon` and then the chain's `fromCommon`; `fromCommon` runs the chain's `toCommon` and then the plugin's `fromCommon`.
+
+So `toCommon` always means "from the source system to the target version", whichever way the chain points. Errors from both are concatenated. It throws `MigrationChainError` if `plugin.protocolVersion` is neither the chain's `from` nor its `to` version. The result exposes only objects that both the plugin and the chain declare; an object the plugin declares but no step in the chain declares is left out rather than passed through in the wrong version.
 
 Because the result isn't a plugin, ADR 0033's rule that a plugin binds one protocol version still holds:
 
@@ -241,7 +245,7 @@ Because the result isn't a plugin, ADR 0033's rule that a plugin binds one proto
 
 #### How do I write a migration step?
 
-Declare the pair and, per object, the schema on each side and the two directions. `defineMigration()` compiles this into an ADR 0022 plugin: per object, `fromSchema` becomes `sourceSchema`, `toSchema` becomes `commonSchema`, `upgrade` becomes `toCommon`, and `downgrade` becomes `fromCommon`. The step's `protocolVersion` is its `to` version, and its `from` version is recorded on `meta` as `migratesFrom` (`migrates_from`) for the adjacency check. When `meta` is omitted, it defaults to a `name` such as `commongrants-migration-v0.4-v0.5` and a `sourceSystem` of `commongrants`. A compiled step works anywhere a plugin does.
+Declare the pair and, per object, the schema on each side and the two directions. `defineMigration()` compiles this into a `Migration`: it has a plugin's `meta` and `schemas` shape, but no `getClient()`, routes, filters, or custom fields, and its `schemas` holds only the objects the step declares. Per object, `fromSchema` becomes `sourceSchema`, `toSchema` becomes `commonSchema`, `upgrade` becomes `toCommon`, and `downgrade` becomes `fromCommon`. The step's `protocolVersion` is its `to` version, and its `from` version is recorded on `meta` as `migratesFrom` (`migrates_from`) for the adjacency check. When `meta` is omitted, it defaults to a `name` such as `commongrants-migration-v0.4-v0.5` and a `sourceSystem` of `commongrants`. A compiled step works anywhere code reads a plugin's per-object transforms, and is published and listed in the plugin catalog like a plugin, but it isn't a `Plugin` and can't be passed where a client is expected.
 
 Interface sketch:
 
@@ -281,12 +285,13 @@ interface MigrationObjectInput<From extends z.ZodType, To extends z.ZodType> {
   ) => TransformResult<z.infer<From>>;
 }
 
+// Shares Plugin's `meta` and `schemas` shape; not assignable to Plugin
 interface Migration<F extends ProtocolVersion, T extends ProtocolVersion, S> {
   readonly from: F;
   readonly to: T;
   readonly protocolVersion: T;
   readonly meta: PluginMeta & { migratesFrom: F };
-  readonly schemas: S; // per object: sourceSchema, commonSchema, toCommon, fromCommon
+  readonly schemas: S; // declared objects only: sourceSchema, commonSchema, toCommon, fromCommon
 }
 
 declare function defineMigration<
@@ -308,7 +313,7 @@ declare function chainMigrations<
 declare function withMigration<
   P extends Plugin,
   M extends Migration<ProtocolVersion, ProtocolVersion, unknown>,
->(plugin: P, migration: M): MigratedTransforms<P, M>; // per object: toCommon, fromCommon; not a Plugin
+>(plugin: P, migration: M): MigratedTransforms<P, M>; // plugin at either end; objects both declare; not a Plugin
 
 declare class MigrationChainError extends Error {
   readonly reason: "not-adjacent" | "empty" | "version-mismatch";
@@ -342,21 +347,26 @@ class Resolvers:
 class MigrationContext:
     resolvers: Resolvers = field(default_factory=Resolvers)
 
+class MigrationTransform(Protocol[InT, OutT]):  # context is optional at every call site
+    def __call__(
+        self, record: InT, context: MigrationContext | None = None
+    ) -> TransformResult[OutT]: ...
+
 @dataclass(frozen=True)
 class MigrationObjectInput(Generic[FromT, ToT]):
     from_schema: type[FromT]
     to_schema: type[ToT]
-    upgrade: Callable[[FromT, MigrationContext | None], TransformResult[ToT]]
-    downgrade: Callable[[ToT, MigrationContext | None], TransformResult[FromT]]
+    upgrade: MigrationTransform[FromT, ToT]
+    downgrade: MigrationTransform[ToT, FromT]
 
 class MigrationMeta(PluginMeta):
     migrates_from: ProtocolVersion
 
-class Migration(Plugin, Generic[SchemasT]):
+class Migration(Generic[SchemasT]):  # shares Plugin's meta and schemas shape; not a Plugin subclass
     from_version: ProtocolVersion
     to_version: ProtocolVersion  # also protocol_version
     meta: MigrationMeta
-    schemas: SchemasT  # per object: source_schema, common_schema, to_common, from_common
+    schemas: SchemasT  # declared objects only: source_schema, common_schema, to_common, from_common
 
 def define_migration(
     *,
@@ -368,7 +378,7 @@ def define_migration(
 
 def chain_migrations(*steps: Migration[Any]) -> Migration[Any]: ...  # raises MigrationChainError
 
-def with_migration(plugin: Plugin, migration: Migration[Any]) -> MigratedTransforms: ...  # not a Plugin
+def with_migration(plugin: Plugin, migration: Migration[Any]) -> MigratedTransforms: ...  # plugin at either end; not a Plugin
 
 class MigrationChainError(ValueError):
     reason: Literal["not-adjacent", "empty", "version-mismatch"]
@@ -381,15 +391,16 @@ Step rules:
 
 - **Declare every object that changes.** A step must declare each object whose contract differs between its two versions. Undeclared objects pass through unchanged. Round-trip fixtures in each step's tests catch an object that changed but wasn't declared.
 - **Declare nested objects once and reuse them.** `FormBase` is served on its own at `/forms` and nested in competitions at `forms.forms.<key>`, so a full `0.4.0 ↔ 0.5.0` step declares `Form` as its own entry and `Competition` reuses it for nested forms. For the demonstration, the step translates forms only where they are nested in `Competition`; the standalone `/forms` entry is follow-up work.
-- **Parse the input, then copy what you don't translate.** A step first parses its input with the source version's schema, which applies ADR 0033: standard models drop properties outside the contract without a report, and models opened with `...Record<unknown>` keep them. It then builds its output from the parsed input and rewrites only the fields that change, so contract fields it doesn't touch are never lost.
-- **Validate every output.** A step validates its result against the target version's schema even when it has already reported losses, and adds any failures to `errors`. Validation checks the output and never replaces it, so it can't strip fields. Today's ADR 0022 wrapper returns the parsed copy and skips validation once a transform reports errors, so migration steps use their own wrapper.
+- **Parse the input, then copy what you don't translate.** A step first parses its input with the source version's schema, which applies ADR 0033: standard models drop properties outside the contract without a report, and models opened with `...Record<unknown>` keep them. It then builds its output from the parsed input and rewrites only the fields that change, so contract fields it doesn't touch are never lost. If the input fails to parse, each failure becomes a `TransformError` without a `code` and the step continues on the unparsed input rather than throwing.
+- **Tolerate partial input.** A step translates the fields that are present and doesn't report a field only because it is absent from its input; that absence was already reported, by the input parse or by an earlier step.
+- **Validate every output.** A step validates its result against the target version's schema even when it has already reported losses, and adds any failures to `errors`, except failures at or below a path the step already reported, so `opportunity.title` gets one `migration.unresolved` entry, not a second validation error. On success, `result` is the validated target model. On failure, `result` is the step's output, not validated, as a plain object (a `dict` in Python), as ADR 0022's `validate_into` does, so validation never strips fields. Today's ADR 0022 wrapper returns the parsed copy and skips validation once a transform reports errors, so migration steps use their own wrapper.
 - **Write steps by hand or with mappings.** `upgrade` and `downgrade` can be plain functions or built from [ADR 0017](/governance/adr/0017-mapping-format/) mappings with `buildTransforms()`. Loss codes still have to be emitted, so most steps will be hand-written.
-- **Every adjacent pair ships a step.** A pair with only additive changes still ships a step, so chains stay uniform and downgrades report what they drop. For example, a `0.5.0 ↔ 0.6.0` step declares only `AwardBase`: its upgrade changes nothing, and its downgrade reports `migration.dropped` for `customFields`, which awards gain in `0.6.0`. That step is outside the #585 demonstration and ships with the follow-up coverage.
-- **The first deliverable is deliberately partial.** The #585 steps declare only the demonstration objects, so they don't yet meet the two rules above for every object. A chain exposes only objects at least one of its steps declares, so an object no step declares is unavailable rather than passed through incorrectly. The rules hold for every object once the follow-up coverage ships.
+- **Every adjacent pair ships a step.** A pair with only additive changes still ships a step, so chains stay uniform and downgrades report what they drop. For example, a `0.5.0 ↔ 0.6.0` step declares only `AwardBase`: its upgrade changes nothing, and its downgrade reports `migration.dropped` for `customFields`, which awards gain in `0.6.0`. That step is outside the demonstration and ships with the follow-up coverage.
+- **The first deliverable is deliberately partial.** The demonstration steps declare only the demonstration objects, so they don't yet meet the two rules above for every object. A chain exposes only objects at least one of its steps declares, so an object no step declares is unavailable rather than passed through incorrectly. The rules hold for every object once the follow-up coverage ships.
 
 #### How do steps chain?
 
-`chainMigrations()` checks, when the chain is built, that each step's `to` is the next step's `from`, and records the chain's `from` and `to`. A chain is a migration, so chains can be chained. Chains only go one way; to move down, call `fromCommon` on the same chain. Each object's transform runs the steps that declare it in order and threads the same context through each. A step whose output fails validation still passes its partial result on, so a consumer sees every error from one call rather than only the first.
+`chainMigrations()` checks, when the chain is built, that each step's `to` is the next step's `from`, and records the chain's `from` and `to`. A chain is a migration, so chains can be chained. Chains only go one way; to move down, call `fromCommon` on the same chain. Each object's transform runs the steps that declare it in order and threads the same context through each. A step whose output fails validation still passes its partial result on, so a consumer sees every error from one call rather than only the first. Inside a chain, a step doesn't re-parse the previous step's output, which that step already validated or reported; it only parses the input when it is the first step that declares the object.
 
 #### What does a step cover, and what passes through?
 
@@ -397,35 +408,27 @@ Step rules:
 - **Custom fields pass through.** Where both versions have `customFields`, it has the same shape, and a step never owns another plugin's field specs, so the step copies it unchanged in both directions. Where only the newer version has it, as on `AwardBase` before `0.6.0`, the downgrade reports `migration.dropped`.
 - **Unknown properties follow ADR 0033.** Fields the step doesn't translate are copied, and properties outside the contract follow the step rules above.
 
-### Packaging and the #585 demonstration
+### Packaging and the demonstration
 
 #### Where do migration steps ship?
 
-First-party steps ship inside the SDKs as subpaths, one per adjacent pair: `@common-grants/sdk/migrations/v0.3-v0.4` in TypeScript and `common_grants_sdk.migrations.v0_3_v0_4` in Python, with `chainMigrations` / `chain_migrations` and `withMigration` / `with_migration` exported from `migrations`. A step imports two versions' schemas, which only the SDK ships, and the set of steps is bounded by the SDK's supported window (ADR 0033), so steps are added and retired with the versions they connect. The plugin catalog lists each step. Third parties can still publish their own steps as plugin packages, since a step is a plugin.
+First-party steps ship inside the SDKs as subpaths, one per adjacent pair: `@common-grants/sdk/migrations/v0.3-v0.4` in TypeScript and `common_grants_sdk.migrations.v0_3_v0_4` in Python, with `chainMigrations` / `chain_migrations` and `withMigration` / `with_migration` exported from `migrations`. A step imports two versions' schemas, which only the SDK ships, and the set of steps is bounded by the SDK's supported window (ADR 0033), so steps are added and retired with the versions they connect. The plugin catalog lists each step. Third parties can still publish their own steps as plugin packages, since a step has a plugin's `meta` and transform shape.
 
 #### Which schemas does a step validate against?
 
-ADR 0033 decides that the SDKs ship schemas generated from TypeSpec for every version. #1499 tracks the TypeScript schemas and #1449 the Python models, both built with `typespec-sdkgen`. Neither is expected to land before the steps are built, so the demonstration doesn't wait for them.
+ADR 0033 decides that the SDKs ship schemas generated from TypeSpec for every version. Generated schemas for `0.3.0` through `0.6.0` are in progress in both SDKs but don't yet emit the organization, Competition, and Form models the steps translate. If they emit them before step work starts, the steps import the generated schemas directly and skip the step-private copy below.
 
-Each demonstration step validates against hand-written schemas private to that step, in both SDKs:
+Otherwise, each demonstration step validates against hand-written schemas private to that step, in both SDKs:
 
 - they describe the fields the step translates and keep the rest, so until the swap, properties outside the contract pass through instead of being dropped, and round-trip fixtures use only fields the spec declares;
 - they cover `OrganizationBase` at `0.3.0`, `0.4.0`, and `0.5.0`, and `CompetitionBase` with its nested `FormBase` at `0.4.0` and `0.5.0`;
 - they aren't exported, so no public schema surface ships ahead of SDK `0.10.0`.
 
-A follow-up ticket per SDK, filed now and blocked on #1499 (TypeScript) or #1449 (Python), replaces them: it switches each step's imports to the generated schemas, keeps the round-trip fixtures unchanged as the regression check, and deletes the private schemas. After the swap, steps drop properties outside the contract on parse, as ADR 0033 intends, which the fixtures don't exercise because they use only declared fields.
-
-For that swap to be possible, the generation settings proposed in #1463 (`lib/core/lib/sdkgen.tsp`), which currently leave out the organization, Competition, and Form models, need this scope, requested on #1499 and #1449:
-
-- emit `OrganizationBase` and every model it references, including `OrgIds` and its identifier models, `OrgRef`, `OrgStatus`, `OrgSocialLinks`, and the `OrgRelationship*` models;
-- stop excluding the Competition and Form models, including the models `FormBase` references: `FormJsonSchema`, `FormUISchema`, `MappingSchema`, and the mapping function models;
-- export each version from `0.3.0` through `0.5.0` so a step can import two versions side by side.
-
-The Application and form response models stay excluded until the follow-up coverage needs them.
+Once the generated schemas include `OrganizationBase` and the models it references, and the Competition and Form models, for each version from `0.3.0` through `0.5.0`, a swap per SDK replaces them: it switches each step's imports to the generated schemas, keeps the round-trip fixtures unchanged as the regression check, and deletes the private schemas. After the swap, steps drop properties outside the contract on parse, as ADR 0033 intends, which the fixtures don't exercise because they use only declared fields.
 
 #### Which chain demonstrates chained breaking changes?
 
-[#585](https://github.com/HHS/simpler-grants-protocol/issues/585) asks for two published steps covering sequential transitions with breaking changes, and gives `0.4.0 → 0.5.0 → 0.6.0` as an example. That example doesn't work for Opportunity: `OpportunityBase` is the same in `0.3.0` and `0.4.0`, changes only additively in `0.5.0`, and doesn't change in `0.6.0`. No model in the window breaks at two consecutive transitions, so the demonstration uses one object that runs the whole chain and breaks at the first step, and a second object that breaks at the second step. The scope below was agreed with Billy on December 15 to keep the versioned models tight, pending confirmation at the December 16 review.
+The migration tooling work ([#585](https://github.com/HHS/simpler-grants-protocol/issues/585)) asks for two published steps covering sequential transitions with breaking changes, and gives `0.4.0 → 0.5.0 → 0.6.0` as an example. That example doesn't work for Opportunity: `OpportunityBase` is the same in `0.3.0` and `0.4.0`, changes only additively in `0.5.0`, and doesn't change in `0.6.0`. No model in the window breaks at two consecutive transitions, so the demonstration uses one object that runs the whole chain and breaks at the first step, and a second object that breaks at the second step.
 
 | Step            | Objects                                                        | What makes it breaking                                                                                                                                                                                           |
 | --------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -443,22 +446,13 @@ How the second step handles the opportunity reference:
 - **Downgrade** sets `opportunityId` from `opportunity.id`. The reference's `title` and `identifiers` are a preview of the opportunity that `opportunityId` still points to, not data the competition owns, so dropping them isn't reported. Any other loss in the competition is.
 - **Nested forms.** `FormBase.title` is required in `0.5.0`, so the upgrade renames each nested form's `name` to `title` and the downgrade renames it back; a `0.5.0` competition with forms isn't valid without it.
 
-The worked examples are one organization taken from `0.3.0` to `0.5.0` and back through both steps, and one competition taken through the second step with and without a resolver. The SDK client has no routes for organizations or competitions today; steps are model-only, so the demonstration runs on fixtures, and client route support for those models is out of scope. This meets #585's criteria as written. We propose changing its example text from "e.g. v0.4 to v0.5, then v0.5 to v0.6" to "v0.3 to v0.4, then v0.4 to v0.5; v0.5 to v0.6 only adds optional fields".
+The worked examples are one organization taken from `0.3.0` to `0.5.0` and back through both steps, and one competition taken through the second step with and without a resolver. The SDK client has no routes for organizations or competitions today; steps are model-only, so the demonstration runs on fixtures, and client route support for those models is out of scope.
 
-The demonstration depends on this prerequisite SDK work:
+The demonstration also needs plugin schema slots widened to Organization and Competition, so source plugins can declare those objects and `withMigration` can attach the demonstration chain to them.
 
-| Work                                                                                      | Depends on                                                 | Size                     |
-| ----------------------------------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------ |
-| Step-private schemas for the demonstration models, per SDK                                | This ADR                                                   | Two to three days        |
-| Widen plugin schema slots to Organization and Competition (transform-only)                | ADR 0022 framework                                         | Two to four days         |
-| `defineMigration`, `chainMigrations`, `withMigration`, `MigrationContext`, and loss codes | This ADR                                                   | Medium, per SDK          |
-| The two steps in both directions, with round-trip fixtures                                | Step-private schemas, slot widening, and the migration API | Small to medium, per SDK |
-| Docs page, catalog entries, and published subpaths                                        | The steps                                                  | Small                    |
-| Swap step-private schemas for generated ones, per SDK (filed now)                         | #1499 or #1449, with the scope above                       | One to two days each     |
+**Follow-up coverage.** The first demonstration steps declare only the objects above. The remaining changes in the window are follow-up work once the generated schemas land, each as its own ticket: Opportunity and `OpportunityDetails` at `0.4.0 ↔ 0.5.0` (downgrade drops `identifiers`, `funders`, and `awards`); Application at `0.3.0 ↔ 0.4.0` (`title` was `name`, and a `custom` form response status has no `0.3.0` value, so a downgrade reports `migration.unresolved`), which also needs the four form response models; Form served on its own at `/forms`; `OpportunityDetails.competitions`, which the generated schemas need un-excluded once Opportunity is covered; and an Award `0.5.0 ↔ 0.6.0` step whose downgrade drops `customFields`.
 
-**Follow-up coverage.** The first-party steps in #585 declare only the objects above. The remaining changes in the window are follow-up work once the generated schemas land, each as its own ticket: Opportunity and `OpportunityDetails` at `0.4.0 ↔ 0.5.0` (downgrade drops `identifiers`, `funders`, and `awards`); Application at `0.3.0 ↔ 0.4.0` (`title` was `name`, and a `custom` form response status has no `0.3.0` value, so a downgrade reports `migration.unresolved`), which also needs the four form response models; Form served on its own at `/forms`; `OpportunityDetails.competitions`, which the generated schemas need un-excluded once Opportunity is covered; and an Award `0.5.0 ↔ 0.6.0` step whose downgrade drops `customFields`.
-
-**Last resort, not taken.** Without wider plugin slots, the demonstration would have fallen back to `0.4.0 → 0.5.0 → 0.6.0` on `OpportunityDetails`, which reuses the existing `Opportunity` slot and today's experimental opportunity schemas but shows only one breaking step, through nested `competitions`. Widening the slots to Organization and Competition was agreed with Billy on December 15, so this option isn't needed unless the review reverses that.
+**Fallback if slots aren't widened.** The demonstration would fall back to `0.4.0 → 0.5.0 → 0.6.0` on `OpportunityDetails`, which reuses the existing `Opportunity` slot and today's experimental opportunity schemas but shows only one breaking step, through nested `competitions`. This ADR proposes widening the slots instead.
 
 ## Evaluation
 
@@ -482,7 +476,7 @@ Tables use:
 :::note[Bottom line]
 Reusing the plugin shape is best if:
 
-- we want steps to work anywhere a plugin does and to be publishable like one
+- we want steps to reuse the plugin's transform shape and to be publishable and cataloged like plugins
 - but can compromise on "source" and "common" reading oddly for two CommonGrants versions, which the helper hides from authors
   :::
 
@@ -501,7 +495,7 @@ A separate primitive is best if:
 Built-in functions are best if:
 
 - we want the smallest API and only first-party conversions
-- but can compromise on third parties being unable to publish steps, which #585 asks for
+- but can compromise on third parties being unable to publish steps, which the migration tooling work asks for
   :::
 
 ### Topology
@@ -555,7 +549,7 @@ Pairwise converters are best if:
 :::note[Bottom line]
 Both directions are best if:
 
-- we want adopters pinned to an older version to read newer servers, which #585 requires
+- we want adopters pinned to an older version to read newer servers, which the migration tooling work requires
 - but can compromise on writing every step twice and on downgrades being lossy
   :::
 
@@ -565,7 +559,7 @@ Both directions are best if:
 Upgrade only is best if:
 
 - we want half the authoring work
-- but can compromise on older targets, which #585 requires
+- but can compromise on older targets, which the migration tooling work requires
   :::
 
 ### Chain API
@@ -754,7 +748,7 @@ Separate packages are best if:
 Step-private schemas are best if:
 
 - we want the demonstration built now, in both SDKs, without publishing schemas that ADR 0033 replaces
-- but can compromise on a temporary copy of part of the contract in each SDK and a swap ticket per SDK once #1499 and #1449 land with the scope the swap needs
+- but can compromise on a temporary copy of part of the contract in each SDK and a swap per SDK once the generated schemas cover the demonstration models
   :::
 
 #### Wait for generated schemas: Rejected
@@ -763,7 +757,7 @@ Step-private schemas are best if:
 Waiting is best if:
 
 - we want no hand-written schemas at all
-- but can compromise on blocking #585 on #1499, #1449, and their own blockers, ADR 0033 and the `typespec-sdkgen` alpha, with no date for any of them
+- but can compromise on blocking the demonstration until the generated schemas emit the organization, Competition, and Form models
   :::
 
 #### Public hand-written schemas: Rejected
@@ -801,10 +795,6 @@ This ADR needs no exceptions.
 - [Cadwyn](https://docs.cadwyn.dev/): the same pattern for FastAPI, with version changes declared per release and applied in both directions. It shows the pattern working in Python.
 - [Kubernetes CRD versioning](https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definition-versioning/): conversion webhooks convert between any two versions through a hub (storage) version. The hub bounds conversions to two hops, at the cost of converters that change with each release.
 
-## Open questions
-
-None. Widening plugin schema slots to Organization and Competition, and the narrowed demonstration scope, were agreed with Billy on December 15, pending confirmation at the December 16 review, so the last-resort chain isn't needed. Follow-up coverage for the remaining objects is listed under [Which chain demonstrates chained breaking changes?](#which-chain-demonstrates-chained-breaking-changes).
-
 ## Appendix A: Breaking-change inventory
 
 Taken from the TypeSpec versioning decorators in `lib/core/lib` and the versioned OpenAPI documents. The unversioned JSON Schema output merges all versions and can't show renames or type changes.
@@ -823,7 +813,7 @@ Taken from the TypeSpec versioning decorators in `lib/core/lib` and the versione
 | `0.4.0 → 0.5.0` | `OppRef`                    | `identifiers`                               | `@added(v0_5)`                      | Additive               |
 | `0.4.0 → 0.5.0` | `OpportunityDetails`        | `awards`                                    | `@added(v0_5)`                      | Additive               |
 | `0.4.0 → 0.5.0` | `OrganizationBase`          | `status`, `aliases`, `relationships`        | `@added(v0_5)`                      | Additive               |
-| `0.5.0 → 0.6.0` | Pagination                  | `page`, `pageSize`, results info counts     | `@typeChangedFrom(v0_6, int32)`     | Type change (widening) |
+| `0.5.0 → 0.6.0` | Pagination                  | query/body `page`/`pageSize`, info `page`   | `@typeChangedFrom(v0_6, int32)`     | Type change (widening) |
 | `0.5.0 → 0.6.0` | Search routes               | response `SearchResultsT` (was `FilteredT`) | `@returnTypeChangedFrom(v0_6, ...)` | Envelope               |
 | `0.5.0 → 0.6.0` | `AwardBase`                 | `customFields`                              | `@added(v0_6)`                      | Additive               |
 
@@ -841,6 +831,7 @@ Taken from the TypeSpec versioning decorators in `lib/core/lib` and the versione
 | Upgrade a `0.4.0` competition without a resolver   | `v0_4ToV0_5`, `toCommon`                                  | `opportunity.id` set; `migration.unresolved` at `opportunity.title`                                      |
 | Downgrade a `0.5.0` competition                    | `v0_4ToV0_5`, `fromCommon`                                | `opportunityId` set from `opportunity.id`; nested forms have `name`; no errors for the reference preview |
 | Chain steps out of order                           | `chainMigrations(v0_4ToV0_5, v0_3ToV0_4)`                 | Throws `MigrationChainError` (`not-adjacent`) when the chain is built                                    |
+| Read a `0.5.0` plugin's organizations as `0.3.0`   | `withMigration(plugin0_5, chainFrom0_3)`, `toCommon`      | Plugin's `toCommon`, then the chain's `fromCommon`; `0.3.0` record with any `migration.dropped` entries  |
 | Attach a `0.3.0 → 0.5.0` chain to a `0.4.0` plugin | `withMigration(plugin, chainFrom0_3)`                     | Throws `MigrationChainError` (`version-mismatch`)                                                        |
 
 Scenarios for the follow-up coverage, such as downgrading an application with a `custom` form response status, a `0.5.0` opportunity with `funders`, or a `0.6.0` award with `customFields`, are specified with those steps.
