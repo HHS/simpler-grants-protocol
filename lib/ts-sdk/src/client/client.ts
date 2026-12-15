@@ -36,7 +36,8 @@ function isVersionedPath(path: string): boolean {
 
 const VersionDiscoveryResponseSchema = OkSchema(VersionDiscoverySchema);
 
-function majorMinor(version: string): string {
+/** @internal */
+export function majorMinor(version: string): string {
   return version.trim().split(".").slice(0, 2).join(".");
 }
 

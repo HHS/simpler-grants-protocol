@@ -926,6 +926,29 @@ describe("Client version negotiation", () => {
       expect(events[0].requestedVersion).toBeUndefined();
     });
 
+    it("keeps an out-of-range Deprecation timestamp as raw without throwing under default logging", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      server.use(
+        http.get("/common-grants/opportunities", () =>
+          HttpResponse.json({}, { headers: { Deprecation: "@99999999999999" } })
+        )
+      );
+      const events: VersionLifecycleEvent[] = [];
+      const defaultClient = new Client({ baseUrl: freshUrl() });
+      const callbackClient = new Client({
+        baseUrl: freshUrl(),
+        onVersionLifecycle: e => events.push(e),
+      });
+
+      await expect(defaultClient.get("/common-grants/opportunities")).resolves.toBeDefined();
+      await callbackClient.get("/common-grants/opportunities");
+
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toContain("(@99999999999999)");
+      expect(events[0].deprecation).toEqual({ raw: "@99999999999999" });
+      warn.mockRestore();
+    });
+
     it("ignores unrelated Link relations", async () => {
       server.use(
         http.get("/common-grants/opportunities", () =>

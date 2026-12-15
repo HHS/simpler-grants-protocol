@@ -2,7 +2,7 @@
  * Experimental client that reads opportunities at one protocol version.
  */
 
-import { Client } from "../../client/client.js";
+import { Client, majorMinor } from "../../client/client.js";
 import type { AuthMethod } from "../../client/auth.js";
 import type { ClientConfig } from "../../client/config.js";
 import { VersionNegotiationError } from "../../client/errors.js";
@@ -172,8 +172,4 @@ export class VersionedClient<V extends ProtocolVersionInput = typeof LATEST_VERS
     }
     return this.forVersion(newest) as AnyVersionedClient;
   }
-}
-
-function majorMinor(version: string): string {
-  return version.trim().split(".").slice(0, 2).join(".");
 }

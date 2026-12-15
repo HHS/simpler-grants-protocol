@@ -51,7 +51,10 @@ const LINK_RELATIONS: readonly VersionLifecycleSignal[] = [
 function parseDeprecation(raw: string): VersionLifecycleDate {
   const value = raw.trim();
   const match = /^@(-?\d+)$/.exec(value);
-  if (match) return { raw, date: new Date(Number(match[1]) * 1000) };
+  if (match) {
+    const date = new Date(Number(match[1]) * 1000);
+    return Number.isNaN(date.getTime()) ? { raw } : { raw, date };
+  }
   return parseHttpDate(raw);
 }
 

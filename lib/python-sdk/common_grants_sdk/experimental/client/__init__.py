@@ -13,10 +13,15 @@ This client is experimental and may change in any minor release.
 """
 
 from ...client.exceptions import VersionNegotiationError
-from .versioned_client import VersionedClient, VersionedOpportunities
+from .versioned_client import (
+    AnyVersionedClient,
+    VersionedClient,
+    VersionedOpportunities,
+)
 from .versions import LATEST_VERSION, SUPPORTED_VERSIONS
 
 __all__ = [
+    "AnyVersionedClient",
     "LATEST_VERSION",
     "SUPPORTED_VERSIONS",
     "VersionNegotiationError",

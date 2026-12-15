@@ -20,7 +20,7 @@ const ENV_PAGE_SIZE = "CG_API_PAGE_SIZE";
 const ENV_MAX_ITEMS = "CG_API_LIST_ITEMS_LIMIT";
 const ENV_VERSION = "CG_API_VERSION";
 
-const UNCONFIRMED_POLICIES: readonly string[] = ["error", "warn", "allow"];
+const UNCONFIRMED_POLICIES = ["error", "warn", "allow"] as const;
 
 // =============================================================================
 // Types
@@ -70,7 +70,7 @@ export interface ClientConfig {
 }
 
 /** How the client treats a successful response with no `CG-Version-Served`. */
-export type UnconfirmedVersionPolicy = "error" | "warn" | "allow";
+export type UnconfirmedVersionPolicy = (typeof UNCONFIRMED_POLICIES)[number];
 
 /**
  * Resolved configuration with all defaults applied.

@@ -6,11 +6,11 @@ Experimental: this client may change in any minor release.
 from __future__ import annotations
 
 import copy
-from typing import Any, Generic, Literal, Optional, cast, overload
+from typing import Any, Generic, Literal, Optional, Union, cast, overload
 from uuid import UUID
 
 from ...client.auth import Auth
-from ...client.client import Client
+from ...client.client import Client, _major_minor
 from ...client.config import Config
 from ...client.exceptions import VersionNegotiationError
 from ...client.opportunities import Opportunities
@@ -251,7 +251,7 @@ class VersionedClient(Generic[BaseT, DetailsT]):
         """
         return self._client.get_versions()
 
-    def negotiate(self) -> VersionedClient[Any, Any]:
+    def negotiate(self) -> AnyVersionedClient:
         """A view pinned to the newest version both the SDK and the API support.
 
         Reads the discovery document and matches its versions against
@@ -275,7 +275,7 @@ class VersionedClient(Generic[BaseT, DetailsT]):
             raise VersionNegotiationError(
                 "no_supported_version", tuple(discovery.versions), SUPPORTED_VERSIONS
             )
-        return self.for_version(matches[-1])
+        return cast(AnyVersionedClient, self.for_version(matches[-1]))
 
     def close(self) -> None:
         """Close the HTTP client and release resources.
@@ -295,5 +295,7 @@ class VersionedClient(Generic[BaseT, DetailsT]):
         self.close()
 
 
-def _major_minor(version: str) -> str:
-    return ".".join(version.strip().split(".")[:2])
+AnyVersionedClient = Union[
+    VersionedClient[v0_4.OpportunityBase[Any], v0_4.OpportunityDetails[Any]],
+    VersionedClient[v0_6.OpportunityBase[Any], v0_6.OpportunityDetails[Any]],
+]
