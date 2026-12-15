@@ -68,7 +68,7 @@
     "@typespec/openapi3": ">=1.17.0 <2",
     "@typespec/rest": ">=0.87.0 <1",
     "@typespec/versioning": ">=0.87.0 <1",
-    "typespec-sdkgen": "*"
+    "typespec-sdkgen": "^0.1.0-alpha.0"
   },
   "peerDependenciesMeta": {
     "typespec-sdkgen": {

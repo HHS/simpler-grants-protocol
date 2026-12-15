@@ -10,18 +10,17 @@ import "typespec-sdkgen";
 // Unknown properties, null and UUID handling
 // #########################################################
 
-// Unknown properties and UUIDs are handled as today's hand-written SDKs mostly do. `null`
-// follows the spec.
-
 // Ignore properties a model doesn't declare. This matches Python's base model, and Core
 // doesn't seal its models. It's the built-in default, written out so the choice is
 // visible. Today's SDKs are stricter on some models: TS's `.strict()` objects and
 // Python's `extra="forbid"` classes reject them.
 @@SdkGen.unknownProps(CommonGrants, "drop");
 
-// `null` on an optional property means the property is unset. JSON Merge Patch bodies
-// don't need an exception: TypeSpec's merge-patch transform already types the
-// properties a patch can clear as `T | null`.
+// Scoped ADR 0024 exception for frozen 0.3.0-0.6.0 contracts (ADR 0033): read `null` on a
+// plain optional property as unset rather than rejecting or serializing it. JSON Merge Patch
+// models (`CommonGrants.Patch` / `OrgPatchData`) are currently excluded; when Organizations
+// are enabled, required-on-model patch fields (such as `OrgPatchData.name`) need a
+// property-level `"reject"` override.
 @@SdkGen.nullOnOptionalProps(CommonGrants, "drop");
 
 // Accept any 8-4-4-4-12 hex string, as both SDKs do today (TS `z.regexes.guid`, Python
@@ -85,12 +84,8 @@ import "typespec-sdkgen";
 @@SdkGen.exclude(CommonGrants.Models.OrganizationBase);
 @@SdkGen.exclude(CommonGrants.Models.OrgStatus);
 @@SdkGen.exclude(CommonGrants.Models.OrgStatusOptions);
-@@SdkGen.exclude(CommonGrants.Models.OrgIdEin);
-@@SdkGen.exclude(CommonGrants.Models.OrgIdUei);
-@@SdkGen.exclude(CommonGrants.Models.OrgIdDuns);
-@@SdkGen.exclude(CommonGrants.Models.OrgIds);
+// Keep unused OrgRef out of v0.3.0 (`@added(v0_4)` awards pull OrgIds/OrgRefCollection into 0.4.0+)
 @@SdkGen.exclude(CommonGrants.Models.OrgRef);
-@@SdkGen.exclude(CommonGrants.Models.OrgRefCollection);
 @@SdkGen.exclude(CommonGrants.Models.OrgSocialLinks);
 @@SdkGen.exclude(CommonGrants.Models.OrgRelationshipStatus);
 @@SdkGen.exclude(CommonGrants.Models.OrgHierarchyKindOptions);
