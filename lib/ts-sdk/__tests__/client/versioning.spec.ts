@@ -239,6 +239,23 @@ describe("Client version negotiation", () => {
       expect(response.status).toBe(200);
     });
 
+    it.each(["0.6", "0.6.0, 0.5.0"])(
+      "rejects malformed or folded CG-Version-Served header %s",
+      async served => {
+        server.use(
+          http.get("/common-grants/opportunities", () =>
+            HttpResponse.json({}, servedHeaders(served))
+          )
+        );
+
+        const client = new Client({ baseUrl: BASE_URL, version: "0.6.0" });
+        const error = await client.get("/common-grants/opportunities").catch(e => e);
+
+        expect(error).toBeInstanceOf(VersionMismatchError);
+        expect(error.served).toBe(served);
+      }
+    );
+
     it("resolves when no version is configured", async () => {
       server.use(
         http.get("/common-grants/opportunities", () =>
@@ -388,11 +405,20 @@ describe("Client version negotiation", () => {
 
         expect(error).toBeInstanceOf(type);
         expect(error).toBeInstanceOf(VersionError);
-        expect(error).toBeInstanceOf(ApiError);
+        expect(error).toBeInstanceOf(Error);
         expect(error.name).toBe(name);
+        expect(error.code).toBe(code);
+        expect(error.status).toBe(status);
         expect(error.headers.get("X-Request-Id")).toBe("req-9");
         expect(error.error).toEqual(body);
         expect(error.detail).toEqual(body.errors[0]);
+        expect(error.supported).toEqual(["0.5.0", "0.6.0"]);
+        expect(error.defaultVersion).toBe("0.6.0");
+        expect(error.discovery).toBe("https://api.example.org/common-grants/versions");
+        expect(error.message).toContain("Version 0.4.0 is not supported");
+        expect(error.requested).toBe(extra.requested);
+        expect(error.scope).toBe(extra.scope);
+        expect(error.sunset).toBe(extra.sunset);
       }
     );
 
@@ -431,29 +457,6 @@ describe("Client version negotiation", () => {
 
       expect(error).toBeInstanceOf(VersionConflictError);
       expect("requested" in error).toBe(false);
-    });
-
-    it.each(cases)("rejects with VersionError for $code", async ({ code, status, extra }) => {
-      server.use(
-        http.get("/common-grants/opportunities", () =>
-          HttpResponse.json(envelope(status, { code, ...extra }), { status })
-        )
-      );
-
-      const client = new Client({ baseUrl: BASE_URL, version: "0.4.0" });
-      const error = await client.get("/common-grants/opportunities").catch(e => e);
-
-      expect(error).toBeInstanceOf(VersionError);
-      expect(error).toBeInstanceOf(Error);
-      expect(error.code).toBe(code);
-      expect(error.status).toBe(status);
-      expect(error.supported).toEqual(["0.5.0", "0.6.0"]);
-      expect(error.defaultVersion).toBe("0.6.0");
-      expect(error.discovery).toBe("https://api.example.org/common-grants/versions");
-      expect(error.message).toContain("Version 0.4.0 is not supported");
-      expect(error.requested).toBe(extra.requested);
-      expect(error.scope).toBe(extra.scope);
-      expect(error.sunset).toBe(extra.sunset);
     });
 
     it("does not throw on an unrecognized 400 body", async () => {
@@ -1042,6 +1045,30 @@ describe("Client version negotiation", () => {
 
       expect(events[0].status).toBe(404);
       expect(events[0].signals).toEqual(["sunset"]);
+    });
+
+    it("logs callback exceptions without failing a successful response", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      server.use(
+        http.get("/common-grants/opportunities", () =>
+          HttpResponse.json({}, { headers: deprecated })
+        )
+      );
+      const client = new Client({
+        baseUrl: freshUrl(),
+        version: "0.5.0",
+        onVersionLifecycle: () => {
+          throw new Error("cb boom");
+        },
+      });
+
+      const response = await client.get("/common-grants/opportunities");
+
+      expect(response.status).toBe(200);
+      expect(warn).toHaveBeenCalledWith(
+        "[@common-grants/sdk] onVersionLifecycle callback failed:",
+        expect.any(Error)
+      );
     });
   });
 });

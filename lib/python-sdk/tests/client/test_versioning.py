@@ -194,6 +194,14 @@ class TestServedVersionCheck:
         with pytest.raises(UnconfirmedVersionError):
             client.get("/common-grants/opportunities")
 
+    @pytest.mark.parametrize("value", ["0.6", "0.6.0, 0.5.0"])
+    def test_malformed_or_folded_served_version_raises(self, make_client, value):
+        """Short or proxy-folded CG-Version-Served values raise VersionMismatchError."""
+        client, _ = make_client(_served(value), version="0.6.0")
+        with pytest.raises(VersionMismatchError) as exc_info:
+            client.get("/common-grants/opportunities")
+        assert exc_info.value.served == value
+
     def test_no_version_configured_passes(self, make_client):
         """Nothing is checked when no version was requested."""
         client, _ = make_client(_served("0.5.0"))
@@ -755,6 +763,34 @@ class TestVersionLifecycle:
         client.get("/common-grants/opportunities")
         assert events[0].status == 404
         assert events[0].signals == ("sunset",)
+
+    def test_empty_rel_link_parameter_is_ignored(self, make_client):
+        """A Link header with rel=\"\" doesn't raise AttributeError."""
+        events: list[VersionLifecycleEvent] = []
+        client, _ = make_client(
+            lambda r: httpx.Response(
+                200,
+                json=_empty_page(),
+                headers={"Link": '<https://example.com>; rel=""'},
+            ),
+            on_version_lifecycle=events.append,
+        )
+        assert client.get("/common-grants/opportunities").status_code == 200
+        assert events == []
+
+    def test_throwing_lifecycle_callback_is_logged_without_failing_request(
+        self, make_client, caplog
+    ):
+        """A buggy callback doesn't turn a 200 response into a request failure."""
+
+        def boom(_event: VersionLifecycleEvent) -> None:
+            raise RuntimeError("cb boom")
+
+        client, _ = make_client(_deprecated, version="0.5.0", on_version_lifecycle=boom)
+        with caplog.at_level(logging.ERROR, logger="common_grants_sdk.client"):
+            response = client.get("/common-grants/opportunities")
+        assert response.status_code == 200
+        assert any("on_version_lifecycle" in r.message for r in caplog.records)
 
 
 class TestUnauthenticatedDiscovery:

@@ -164,7 +164,6 @@ class TestOpportunityGet:
         sample_opportunity_response["data"]["id"] = str(opp_id)
 
         mock_response = Mock()
-
         mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(sample_opportunity_response)
@@ -193,7 +192,6 @@ class TestOpportunityGet:
         sample_opportunity_response["data"]["id"] = opp_id_str
 
         mock_response = Mock()
-
         mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(sample_opportunity_response)
@@ -387,7 +385,6 @@ class TestOpportunityList:
         }
 
         mock_response = Mock()
-
         mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(sample_response)
@@ -708,7 +705,6 @@ class TestOpportunityList:
         }
 
         mock_response = Mock()
-
         mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(empty_response)
@@ -1097,7 +1093,6 @@ class TestOpportunitySearch:
         }
 
         mock_response = Mock()
-
         mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(sample_response)
@@ -1415,7 +1410,6 @@ class TestOpportunitySearch:
         }
 
         mock_response = Mock()
-
         mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(empty_response)

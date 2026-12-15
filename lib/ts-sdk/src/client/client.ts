@@ -29,8 +29,12 @@ const VERSION_SERVED_HEADER = "CG-Version-Served";
 const PROTOCOL_PREFIX = "/common-grants/";
 const DISCOVERY_PATH = "/common-grants/versions";
 
+function normalizePathname(path: string): string {
+  return `/${path.split("?")[0].replace(/^\/+|\/+$/g, "")}`;
+}
+
 function isVersionedPath(path: string): boolean {
-  const pathname = `/${path.split("?")[0].replace(/^\/+|\/+$/g, "")}`;
+  const pathname = normalizePathname(path);
   return pathname.startsWith(PROTOCOL_PREFIX) && pathname !== DISCOVERY_PATH;
 }
 
@@ -150,13 +154,13 @@ export class Client {
    * Sends `CG-Version` on protocol routes when a version is configured. A
    * `CG-Version` in `init.headers` replaces it, in any letter case. Version
    * checks run only when the request carries `CG-Version`; every other error
-   * response is returned unchanged.
+   * response is returned unchanged. Responses on protocol routes that carry
+   * `Deprecation`, `Sunset`, or a lifecycle `Link` relation are passed to
+   * `onVersionLifecycle`.
    *
    * @param path - API path (will be appended to baseUrl)
    * @param init - Fetch init options
    * @returns Fetch Response
-   * Responses on protocol routes that carry `Deprecation`, `Sunset`, or a
-   * lifecycle `Link` relation are passed to `onVersionLifecycle`.
    *
    * @throws {VersionError} If the API rejects the requested protocol version
    *   (as `VersionMalformedError`, `VersionConflictError`,
@@ -228,13 +232,13 @@ export class Client {
     }
   }
 
-  /** Throws when the served version's major or minor differs from the one sent. */
+  /** Throws when `CG-Version-Served` isn't a single `MAJOR.MINOR.PATCH` version or its major/minor differs. */
   private checkServedVersion(response: Response, requested: string): void {
-    const served = response.headers.get(VERSION_SERVED_HEADER);
+    const served = response.headers.get(VERSION_SERVED_HEADER)?.trim();
     // No (or a blank) header means an unconfirmed response, not a mismatch
-    if (!served?.trim()) return;
-    if (majorMinor(served) !== majorMinor(requested)) {
-      throw new VersionMismatchError(requested, served.trim());
+    if (!served) return;
+    if (!/^\d+\.\d+\.\d+$/.test(served) || majorMinor(served) !== majorMinor(requested)) {
+      throw new VersionMismatchError(requested, served);
     }
   }
 
@@ -263,12 +267,16 @@ export class Client {
     if (onVersionLifecycle === null) return;
     const event = readLifecycle(response.headers, {
       baseUrl: this.config.baseUrl,
-      path: `/${path.split("?")[0].replace(/^\/+/, "")}`,
+      path: normalizePathname(path),
       status: response.status,
       requestedVersion,
     });
     if (!event) return;
-    (onVersionLifecycle ?? logLifecycle)(event);
+    try {
+      (onVersionLifecycle ?? logLifecycle)(event);
+    } catch (error) {
+      console.warn("[@common-grants/sdk] onVersionLifecycle callback failed:", error);
+    }
   }
 
   // =============================================================================

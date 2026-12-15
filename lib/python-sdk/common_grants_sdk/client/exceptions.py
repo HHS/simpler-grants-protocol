@@ -168,7 +168,7 @@ def version_error_for(
     headers: Optional[httpx.Headers] = None,
 ) -> VersionError:
     """Build the ``VersionError`` subclass matching ``detail.code``."""
-    cls = _VERSION_ERROR_CLASSES.get(detail.code, VersionError)
+    cls = _VERSION_ERROR_CLASSES[detail.code]
     return cls(error, detail, status, headers)
 
 

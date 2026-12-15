@@ -112,7 +112,10 @@ def _parse_links(header: str) -> dict[str, str]:
         if not match:
             continue
         rel = _REL_PARAM.search(match.group(2))
-        relations = ((rel.group(1) or rel.group(2)) if rel else "").lower().split()
+        raw_rel = (
+            (rel.group(1) if rel.group(1) is not None else rel.group(2)) if rel else ""
+        )
+        relations = raw_rel.lower().split()
         for relation in relations:
             if relation in _SIGNALS and relation not in links:
                 links[relation] = match.group(1)

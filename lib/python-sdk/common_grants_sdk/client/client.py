@@ -31,7 +31,7 @@ from .exceptions import (
     raise_api_error,
     version_error_for,
 )
-from .lifecycle import log_lifecycle, read_lifecycle, warn_unconfirmed
+from .lifecycle import log_lifecycle, logger, read_lifecycle, warn_unconfirmed
 from .opportunities import Opportunities
 from .pagination import pagination
 from .types import ItemsT
@@ -106,13 +106,16 @@ def _raise_for_version_error(response: httpx.Response) -> None:
 
 
 def _check_served_version(response: httpx.Response, requested: str) -> None:
-    """Raise when the served version's major or minor differs from the one sent."""
-    served = response.headers.get(VERSION_SERVED_HEADER)
+    """Raise when ``CG-Version-Served`` isn't a single ``MAJOR.MINOR.PATCH`` or differs in major/minor."""
+    raw = response.headers.get(VERSION_SERVED_HEADER)
+    served = raw.strip() if raw is not None else ""
     # No header means an API older than v0.6.0 or an unconfirmed response;
     # a blank one is treated the same, matching the TypeScript client
-    if served is None or not served.strip():
+    if not served:
         return
-    if _major_minor(served) != _major_minor(requested):
+    if not re.fullmatch(r"\d+\.\d+\.\d+", served) or _major_minor(
+        served
+    ) != _major_minor(requested):
         raise VersionMismatchError(requested, served)
 
 
@@ -258,7 +261,10 @@ class BaseClient:
             requested_version=requested,
         )
         if event is not None:
-            (handler or log_lifecycle)(event)
+            try:
+                (handler or log_lifecycle)(event)
+            except Exception:
+                logger.exception("on_version_lifecycle callback failed")
 
     def get_item(
         self,
