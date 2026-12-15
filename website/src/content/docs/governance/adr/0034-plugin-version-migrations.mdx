@@ -7,9 +7,6 @@ tableOfContents:
 
 import { Tabs, TabItem } from "@astrojs/starlight/components";
 
-:::caution[Status: Proposed]
-This ADR is a draft for team review on December 16, 2026. Each decision below is proposed and can change at review.
-:::
 
 [ADR 0033](/governance/adr/0033-sdk-versioning/) ships per-version schemas in both SDKs, binds each plugin to one protocol version, and never converts data between versions implicitly. It left translation to "an explicit, separate step" and to a separate ADR. This ADR decides that step: how a record moves from one CommonGrants protocol version to another, how steps chain across several versions, and how a step reports what it could not carry.
 
