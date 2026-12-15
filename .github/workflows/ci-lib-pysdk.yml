@@ -57,30 +57,21 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: make test
 
-      # The generated schemas come from Core through a Node emitter, which is one of
-      # Core's dev dependencies.
-      - name: Install Core's dev dependencies
-        id: core-tooling
-        if: ${{ !cancelled() }}
-        working-directory: .
-        run: pnpm --filter @common-grants/core install --frozen-lockfile
-
-      - name: Check the generated schemas are up to date
-        if: ${{ !cancelled() && steps.core-tooling.outcome == 'success' }}
-        run: make check-sdkgen
-
-      # The schema oracle needs the TS SDK's AJV dependencies; the award check also
-      # needs its generated route bundle. A missing piece fails the step rather
-      # than skipping it.
+      # Installs Core (including typespec-sdkgen-pydantic) and TS SDK AJV tooling;
+      # a missing piece fails dependent checks rather than skipping them.
       - name: Install schema tooling
         id: schema-tooling
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        if: ${{ !cancelled() }}
         working-directory: .
         run: pnpm --filter "@common-grants/sdk..." install --frozen-lockfile
 
+      - name: Check the generated schemas are up to date
+        if: ${{ !cancelled() && steps.schema-tooling.outcome == 'success' }}
+        run: make check-sdkgen
+
       - name: Generate award route schemas
         id: route-schemas
-        if: ${{ !cancelled() && steps.schema-tooling.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.schema-tooling.outcome == 'success' }}
         working-directory: .
         run: |
           pnpm --filter @common-grants/core run build
@@ -91,15 +82,15 @@ jobs:
         run: make check-award-schema
 
       - name: Check opportunity fixtures against emitted schemas
-        if: ${{ !cancelled() && steps.schema-tooling.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.schema-tooling.outcome == 'success' }}
         run: make check-opportunity-schema
 
       - name: Check discovery fixtures against emitted schemas
-        if: ${{ !cancelled() && steps.schema-tooling.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.schema-tooling.outcome == 'success' }}
         run: make check-discovery-schema
 
       - name: Check versioned opportunity fixtures against published OpenAPI
-        if: ${{ !cancelled() && steps.schema-tooling.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.schema-tooling.outcome == 'success' }}
         run: make check-versioned-opportunity-schema
 
       - name: Build package

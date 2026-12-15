@@ -301,7 +301,7 @@ print(new.funders.primary.name)  # "HRSA"
 Behavior shared with the unversioned models:
 
 - The version modules load lazily, on first access, so importing `common_grants_sdk.experimental.schemas` does not import every version.
-- `OpportunityBase`, `OpportunityDetails` and `OppRef` ignore unknown properties (`extra="ignore"`). A `0.5.0` record or reference read through `v0_4` therefore drops `identifiers`, `funders` and `awards` instead of raising a `ValidationError`.
+- `OpportunityBase` and `OpportunityDetails` ignore unknown properties (`extra="ignore"`). A `0.5.0` record read through `v0_4` therefore drops `identifiers`, `funders` and `awards` instead of raising a `ValidationError`.
 - `OpportunityBase[MyFields]`, `with_custom_fields()` and `get_custom_field_value()` work the same way in every version.
 - Dates stay native Python types: `date`, an offset-free `time`, and a UTC-aware `datetime`.
 - `competitions` on `OpportunityDetails` is not modeled and is ignored.
@@ -309,9 +309,10 @@ Behavior shared with the unversioned models:
 
 Differences from the unversioned hand-written models:
 
+- `OppRef` ignores unknown properties (`extra="ignore"`), whereas the unversioned `OppRef` rejects them (`extra="forbid"`).
 - `ApplicantTypeOptions` members use `UPPER_SNAKE` (`INDIVIDUAL`, `ORGANIZATION`, `CUSTOM`, and so on).
 - Passing an unversioned `common_grants_sdk.schemas` model instance directly to a versioned model raises `ValidationError`; convert through `model_dump(mode="json", by_alias=True, exclude_unset=True)` first.
-- Identifier scalars (`DecimalString`, `Duns`, `EmployerTaxId`, `SamUEI`) use Pydantic `StrictStr`.
+- Decimal and identifier scalars (`DecimalString`, `Duns`, `EmployerTaxId`, `SamUEI`) use Pydantic `StrictStr`.
 
 Importing `common_grants_sdk.experimental`, or any module beneath it, emits an `ExperimentalWarning` (a `UserWarning` subclass, so it shows by default). Silence it once you accept the risk:
 

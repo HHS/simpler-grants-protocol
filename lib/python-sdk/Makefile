@@ -16,23 +16,22 @@ test:
 # Generates the Pydantic schemas from `@common-grants/core/sdkgen` into a temp
 # directory and swaps them into common_grants_sdk/schemas/generated/ only after
 # compilation succeeds so a failed emit never leaves the tree empty.
+SDKGEN_EMIT := cd ../core && ./node_modules/.bin/tsp compile lib/sdkgen.tsp \
+	--config ../python-sdk/tspconfig.sdkgen.yaml \
+	--emit typespec-sdkgen-pydantic \
+	--option typespec-sdkgen-pydantic.emitter-output-dir=
+
 sdkgen:
 	@dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
-	(cd ../core && ./node_modules/.bin/tsp compile lib/sdkgen.tsp \
-		--config ../python-sdk/tspconfig.sdkgen.yaml \
-		--emit typespec-sdkgen-pydantic \
-		--option typespec-sdkgen-pydantic.emitter-output-dir="$$dir") && \
+	($(SDKGEN_EMIT)"$$dir") && \
 	rm -rf common_grants_sdk/schemas/generated && \
 	cp -R "$$dir" common_grants_sdk/schemas/generated
 
-# Fails if the committed generated schemas differ from a fresh emit, without
-# mutating the working tree.
+# Fails if compilation fails or the committed generated schemas differ from a
+# fresh emit, without mutating the working tree.
 check-sdkgen:
 	@dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
-	(cd ../core && ./node_modules/.bin/tsp compile lib/sdkgen.tsp \
-		--config ../python-sdk/tspconfig.sdkgen.yaml \
-		--emit typespec-sdkgen-pydantic \
-		--option typespec-sdkgen-pydantic.emitter-output-dir="$$dir") && \
+	($(SDKGEN_EMIT)"$$dir") || exit 1; \
 	diffs=$$(diff -ru --exclude=__pycache__ common_grants_sdk/schemas/generated "$$dir" || true); \
 	if [ -n "$$diffs" ]; then \
 		echo "common_grants_sdk/schemas/generated is out of date with Core or the emitter:"; \

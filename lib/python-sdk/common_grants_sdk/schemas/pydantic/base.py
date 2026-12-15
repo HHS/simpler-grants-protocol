@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import datetime as _dt
-import functools
 import json
+from weakref import WeakKeyDictionary
 from typing import (
     TYPE_CHECKING,
     Annotated,
@@ -57,15 +57,27 @@ CAMEL_WIRE_CONFIG = ConfigDict(
 )
 
 
-@functools.cache
+_GENERATED_VERSION_CACHE: WeakKeyDictionary[type[BaseModel], Optional[str]] = (
+    WeakKeyDictionary()
+)
+_TEMPORAL_FIELDS_CACHE: WeakKeyDictionary[
+    type[BaseModel], tuple[tuple[str, ...], tuple[str, ...]]
+] = WeakKeyDictionary()
+
+
 def _generated_version(cls: type[BaseModel]) -> str | None:
     """Return the generated schema version tag (e.g. ``"v0_6_0"``) for ``cls``, or None."""
+    if cls in _GENERATED_VERSION_CACHE:
+        return _GENERATED_VERSION_CACHE[cls]
+    result: str | None = None
     for base in cls.__mro__:
         mod = getattr(base, "__module__", "")
         if mod.startswith(_GENERATED_VERSION_PREFIX):
             # e.g. common_grants_sdk.schemas.generated.v0_6_0 -> "v0_6_0"
-            return mod.split(".")[3]
-    return None
+            result = mod.split(".")[3]
+            break
+    _GENERATED_VERSION_CACHE[cls] = result
+    return result
 
 
 def _annotation_contains(annotation: Any, target: Any) -> bool:
@@ -81,9 +93,10 @@ def _annotation_contains(annotation: Any, target: Any) -> bool:
     return False
 
 
-@functools.cache
 def _temporal_fields(cls: type[BaseModel]) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Return ``(time_attrs, utc_datetime_attrs)`` for generated models."""
+    if cls in _TEMPORAL_FIELDS_CACHE:
+        return _TEMPORAL_FIELDS_CACHE[cls]
     time_attrs: list[str] = []
     utc_attrs: list[str] = []
     for attr, field_info in cls.model_fields.items():
@@ -95,7 +108,9 @@ def _temporal_fields(cls: type[BaseModel]) -> tuple[tuple[str, ...], tuple[str, 
             or _annotation_contains(ann, AwareDatetime)
         ):
             utc_attrs.append(attr)
-    return tuple(time_attrs), tuple(utc_attrs)
+    result = (tuple(time_attrs), tuple(utc_attrs))
+    _TEMPORAL_FIELDS_CACHE[cls] = result
+    return result
 
 
 class CommonGrantsBaseModel(BaseModel):
