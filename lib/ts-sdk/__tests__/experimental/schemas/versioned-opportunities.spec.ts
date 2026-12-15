@@ -412,6 +412,22 @@ describe.each(versions)("$label opportunity schemas", ({ schemas, hasV05Fields }
     });
     expect("schema" in JSON.parse(JSON.stringify(parsed)).customFields.extraNote).toBe(false);
 
+    const parsedOmitted = Extended.parse({
+      ...v05Opportunity,
+      customFields: {
+        legacyId: { name: "legacyId", fieldType: "integer", value: 42 },
+      },
+    });
+    expect(parsedOmitted.customFields?.legacyId).toEqual({
+      name: "legacyId",
+      fieldType: "integer",
+      value: 42,
+      description: "Legacy integer id",
+    });
+
+    expect(() => z.toJSONSchema(Extended)).not.toThrow();
+    expect(() => z.toJSONSchema(Extended, { io: "input" })).not.toThrow();
+
     const encoded = Extended.encode(parsed);
     expect(encoded.funding).toBeUndefined();
     expect("funding" in JSON.parse(JSON.stringify(encoded))).toBe(false);
@@ -579,7 +595,7 @@ describe.each(versions)("$label against openapi.$spec.yaml", ({ spec: version, s
     expect(aligned(withTime), JSON.stringify(aligned.errors)).toBe(true);
   });
 
-  it("declares the spec's properties (excluding competitions per sdkgen.tsp)", () => {
+  it("declares the spec's properties (excluding competitions per Core's sdkgen.tsp)", () => {
     if (MODEL("OppRef") in spec.components.schemas) {
       expect(zodProperties(schemas.OppRefSchema)).toEqual(
         declaredProperties(spec, MODEL("OppRef"))

@@ -120,7 +120,7 @@ export function withCustomFields<
   for (const [key, spec] of Object.entries(specs)) {
     const descriptionSchema = useDropNull
       ? spec.description !== undefined
-        ? z.codec(z.string().nullable().optional(), z.string().optional(), {
+        ? z.codec(z.string().nullable().default(spec.description), z.string().optional(), {
             decode: v => (v ?? spec.description) as never,
             encode: v => v as never,
           })
