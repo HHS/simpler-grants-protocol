@@ -33,12 +33,15 @@ jobs:
         uses: pnpm/action-setup@v6
 
       - name: Install dependencies
+        id: install
         run: pnpm install --frozen-lockfile
 
       - name: Check the generated schemas are up to date
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm run check:sdkgen
 
       - name: Run SDK CI
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm --filter @common-grants/sdk run ci
 
   # Verify the published artifact on the declared runtime minimum. Packing,

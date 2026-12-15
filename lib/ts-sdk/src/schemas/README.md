@@ -449,12 +449,12 @@ The unversioned `@common-grants/sdk/schemas` track the latest protocol version. 
 
 Each path is backed by generated schemas from Core (`0.3.0`–`0.6.0`) in `src/schemas/generated/` and exports `OpportunityBaseSchema`, `OpportunityDetailsSchema`, `OppRefSchema`, the field and reference schemas they use, and an inferred type for each. Version boundaries follow the protocol: `v0.3` and `v0.4` have no opportunity `identifiers`, `funders`, or `awards`, and drop unknown properties (including `identifiers` on `OppRef`); `v0.5` adds them; `v0.6` adds version discovery models while keeping the same opportunity shapes.
 
-All generated versioned schemas drop `null` on optional properties (decoding `null` on read to `undefined` and omitting them on write), aligning them with the Python SDK and [#1192](https://github.com/HHS/simpler-grants-protocol/issues/1192).
+All generated versioned schemas drop `null` on optional properties (decoding `null` on read to `undefined` and omitting them on write), aligning them with the Python SDK and [#1192](https://github.com/HHS/simpler-grants-protocol/issues/1192). Compared to the earlier hand-written experimental schemas, generated modules strip `competitions` from `OpportunityDetails` (excluding it from `sdkgen.tsp`), strip unknown keys on `OppRef` instead of rejecting them, and follow generated export naming (`IsoDateSchema`, `IsoTimeSchema`, `OffsetDateTimeSchema`, `SamUEISchema`, `<Enum>Schema` instead of `*Enum`, without `OpportunityDetailFieldsSchema`).
 
 Unlike the unversioned schemas, the versioned schemas keep dates and times as validated ISO 8601 strings instead of `Date` objects, so parsed values stay plain JSON:
 
 - dates (`YYYY-MM-DD`) use `z.iso.date()`
-- times are plain clock times (`HH:MM:SS`, no UTC offset) and use `z.iso.time()`
+- times are plain clock times (`HH:MM[:SS[.fff]]`, no UTC offset) and use `z.iso.time()`
 - timestamps must carry an offset (`Z` or `+05:00`) and use `z.iso.datetime({ offset: true })`, preserving the input offset verbatim rather than normalizing to `Z` (parse as instants when comparing or sorting)
 
 ```ts

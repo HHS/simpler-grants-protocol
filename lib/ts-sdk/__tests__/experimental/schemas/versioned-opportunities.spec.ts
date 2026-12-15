@@ -375,7 +375,11 @@ describe.each(versions)("$label opportunity schemas", ({ schemas, hasV05Fields }
   });
   it("supports drop-null customFields extensions without leaking null optionals", () => {
     const Extended = withCustomFields(V05.OpportunityBaseSchema, {
-      legacyId: { fieldType: CustomFieldType.integer, value: z.number().int() },
+      legacyId: {
+        fieldType: CustomFieldType.integer,
+        value: z.number().int(),
+        description: "Legacy integer id",
+      },
     } as const);
     const parsed = Extended.parse({
       ...v05Opportunity,
@@ -397,14 +401,35 @@ describe.each(versions)("$label opportunity schemas", ({ schemas, hasV05Fields }
       name: "legacyId",
       fieldType: "integer",
       value: 42,
+      description: "Legacy integer id",
     });
-    expect("description" in JSON.parse(JSON.stringify(parsed)).customFields.legacyId).toBe(false);
     expect(parsed.customFields?.extraNote).toEqual({
       name: "extraNote",
       fieldType: "string",
       value: "hi",
     });
     expect("schema" in JSON.parse(JSON.stringify(parsed)).customFields.extraNote).toBe(false);
+
+    const encoded = Extended.encode(parsed);
+    expect(encoded.funding).toBeUndefined();
+    expect("funding" in JSON.parse(JSON.stringify(encoded))).toBe(false);
+
+    expect(
+      Extended.safeParse({
+        ...v05Opportunity,
+        customFields: {
+          legacyId: { name: "legacyId", fieldType: "integer", value: 42, schema: "not-a-url" },
+        },
+      }).success
+    ).toBe(false);
+    expect(
+      Extended.safeParse({
+        ...v05Opportunity,
+        customFields: {
+          extraNote: { name: "extraNote", fieldType: "string", value: "hi", schema: "not-a-url" },
+        },
+      }).success
+    ).toBe(false);
 
     const cleared = Extended.parse({ ...v05Opportunity, customFields: null });
     expect(cleared.customFields).toBeUndefined();

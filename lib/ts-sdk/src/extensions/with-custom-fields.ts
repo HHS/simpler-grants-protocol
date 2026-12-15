@@ -130,7 +130,7 @@ export function withCustomFields<
       description: descriptionSchema,
     };
     if (useDropNull) {
-      fieldOverrides.schema = dropNullOptional(z.string());
+      fieldOverrides.schema = dropNullOptional(z.url());
     }
 
     typedFieldSchemas[key] = CustomFieldSchema.extend(fieldOverrides).optional();
@@ -143,7 +143,7 @@ export function withCustomFields<
   // while hand-written schemas keep plain `.optional()` or `.nullish()`.
   const unregisteredFieldSchema = useDropNull
     ? CustomFieldSchema.extend({
-        schema: dropNullOptional(z.string()),
+        schema: dropNullOptional(z.url()),
         description: dropNullOptional(z.string()),
       })
     : CustomFieldSchema;
