@@ -48,9 +48,19 @@ export type WithCustomFieldsResult<
     customFields: IsDropNullPipe<TSchema["shape"]["customFields"]> extends true
       ? z.ZodCodec<
           z.ZodOptional<
-            z.ZodNullable<z.ZodType<TypedCustomFields<TSpecs, BaseCustomField<TSchema>>>>
+            z.ZodNullable<
+              z.ZodType<
+                TypedCustomFields<TSpecs, BaseCustomField<TSchema>>,
+                TypedCustomFieldsInput<TSpecs>
+              >
+            >
           >,
-          z.ZodOptional<z.ZodType<TypedCustomFields<TSpecs, BaseCustomField<TSchema>>>>
+          z.ZodOptional<
+            z.ZodType<
+              TypedCustomFields<TSpecs, BaseCustomField<TSchema>>,
+              TypedCustomFields<TSpecs, BaseCustomField<TSchema>>
+            >
+          >
         >
       : z.ZodOptional<z.ZodType<TypedCustomFields<TSpecs, BaseCustomField<TSchema>>>>;
   }
@@ -201,16 +211,16 @@ function getValueSchema(spec: CustomFieldSpec): z.ZodType {
  * Wraps a schema so optional `null` inputs decode to `undefined` and omit on write.
  * Temporary bridge for generated bases; removed once the default schemas are generated (#1499).
  */
-function dropNullOptional<T extends z.ZodType>(inner: T): z.ZodType {
+function dropNullOptional(inner: z.ZodType): z.ZodType {
   return z.codec(inner.nullable().optional(), inner.optional(), {
     decode: v => (v ?? undefined) as never,
     encode: v => v as never,
   });
 }
 
-/** Returns true when a schema is a pipe/codec that accepts `null` on input and drops it on output. */
+/** Returns true when a schema is a codec that accepts `null` on input and drops it on output. */
 function dropsNullOnOptional(schema: z.ZodType): boolean {
-  if (schema.def.type !== "pipe") return false;
+  if (!(schema instanceof z.ZodCodec)) return false;
   const { in: inSchema, out: outSchema } = schema.def as unknown as {
     in: z.ZodType;
     out: z.ZodType;
@@ -297,6 +307,11 @@ type InferValueType<T extends CustomFieldSpec> = T["value"] extends z.ZodType
   ? InferFromValueSchema<T>
   : DefaultValueType<T>;
 
+/** Input-side counterpart of `InferValueType`: `z.input` of an explicit value schema. */
+type InferValueInputType<T extends CustomFieldSpec> = T["value"] extends z.ZodType
+  ? z.input<T["value"]>
+  : DefaultValueType<T>;
+
 type DropNullCustomField = Omit<CustomField, "schema" | "description"> & {
   schema?: string;
   description?: string;
@@ -304,10 +319,10 @@ type DropNullCustomField = Omit<CustomField, "schema" | "description"> & {
 
 /**
  * Type-level mirror of the runtime `dropsNullOnOptional()` check: `true` when `T` is a
- * pipe whose input accepts `null` and whose output is optional but not nullable.
+ * codec whose input accepts `null` and whose output is optional but not nullable.
  */
 type IsDropNullPipe<T> =
-  T extends z.ZodPipe<infer TIn, infer TOut>
+  T extends z.ZodCodec<infer TIn, infer TOut>
     ? null extends z.output<TIn>
       ? undefined extends z.output<TOut>
         ? null extends z.output<TOut>
@@ -393,3 +408,14 @@ type TypedCustomFields<
 > = {
   [K in keyof TSpecs]?: TypedCustomField<TSpecs[K], TBaseField>;
 } & Record<string, TBaseField>;
+
+/**
+ * Input side of `TypedCustomFields` for drop-null (generated) bases: what the codec
+ * accepts before decoding. `schema` and `description` accept `null`, and registered
+ * values use the input type of their value schema.
+ */
+type TypedCustomFieldsInput<TSpecs extends Record<string, CustomFieldSpec>> = {
+  [K in keyof TSpecs]?: Omit<TypedCustomField<TSpecs[K]>, "value"> & {
+    value: InferValueInputType<TSpecs[K]>;
+  };
+} & Record<string, CustomField>;
