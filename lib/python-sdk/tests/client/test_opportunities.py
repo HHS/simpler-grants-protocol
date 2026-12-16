@@ -164,7 +164,6 @@ class TestOpportunityGet:
         sample_opportunity_response["data"]["id"] = str(opp_id)
 
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(sample_opportunity_response)
         mock_response.json = Mock(return_value=sample_opportunity_response)
@@ -192,7 +191,6 @@ class TestOpportunityGet:
         sample_opportunity_response["data"]["id"] = opp_id_str
 
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(sample_opportunity_response)
         mock_response.json = Mock(return_value=sample_opportunity_response)
@@ -216,7 +214,6 @@ class TestOpportunityGet:
         opp_id = uuid4()
         error_data = {"status": 404, "message": "Not found", "errors": []}
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 404
         mock_response.text = json.dumps(error_data)
         mock_response.json = Mock(return_value=error_data)
@@ -236,7 +233,6 @@ class TestOpportunityGet:
         opp_id = uuid4()
         error_data = {"status": 401, "message": "Unauthorized", "errors": []}
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 401
         mock_response.text = json.dumps(error_data)
         mock_response.json = Mock(return_value=error_data)
@@ -256,7 +252,6 @@ class TestOpportunityGet:
         opp_id = uuid4()
         error_data = {"status": 500, "message": "Server error", "errors": []}
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 500
         mock_response.text = json.dumps(error_data)
         mock_response.json = Mock(return_value=error_data)
@@ -277,7 +272,6 @@ class TestOpportunityGet:
         # Valid JSON but doesn't match OpportunityResponse schema
         invalid_data = {"invalid": "data"}
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(invalid_data)
         mock_response.json = Mock(return_value=invalid_data)
@@ -306,7 +300,6 @@ class TestOpportunityList:
     ):
         """Test successfully listing opportunities."""
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(sample_list_response)
         mock_response.json = Mock(return_value=sample_list_response)
@@ -347,7 +340,6 @@ class TestOpportunityList:
         """Test listing opportunities on a different page."""
         sample_list_response["paginationInfo"]["page"] = 2
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(sample_list_response)
         mock_response.json = Mock(return_value=sample_list_response)
@@ -385,7 +377,6 @@ class TestOpportunityList:
         }
 
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(sample_response)
         mock_response.json = Mock(return_value=sample_response)
@@ -402,7 +393,6 @@ class TestOpportunityList:
         """Test listing opportunities with page_size parameter overriding config."""
         sample_list_response["paginationInfo"]["pageSize"] = 25
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(sample_list_response)
         mock_response.json = Mock(return_value=sample_list_response)
@@ -418,7 +408,6 @@ class TestOpportunityList:
     ):
         """Test listing opportunities with page_size=None uses config default."""
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(sample_list_response)
         mock_response.json = Mock(return_value=sample_list_response)
@@ -434,7 +423,6 @@ class TestOpportunityList:
     ):
         """Test listing opportunities with page_size=0 falls back to config."""
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(sample_list_response)
         mock_response.json = Mock(return_value=sample_list_response)
@@ -452,7 +440,6 @@ class TestOpportunityList:
     ):
         """Test listing opportunities with negative page_size falls back to config."""
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(sample_list_response)
         mock_response.json = Mock(return_value=sample_list_response)
@@ -469,7 +456,6 @@ class TestOpportunityList:
         """Test listing opportunities with 404 error."""
         error_data = {"status": 404, "message": "Not found", "errors": []}
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 404
         mock_response.text = json.dumps(error_data)
         mock_response.json = Mock(return_value=error_data)
@@ -488,7 +474,6 @@ class TestOpportunityList:
         """Test listing opportunities with authentication error."""
         error_data = {"status": 401, "message": "Unauthorized", "errors": []}
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 401
         mock_response.text = json.dumps(error_data)
         mock_response.json = Mock(return_value=error_data)
@@ -508,7 +493,6 @@ class TestOpportunityList:
         # Valid JSON but doesn't match the paginated list response schema
         invalid_data = {"invalid": "data"}
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(invalid_data)
         mock_response.json = Mock(return_value=invalid_data)
@@ -532,7 +516,6 @@ class TestOpportunityList:
     ):
         """Test fetching all opportunities when there's only one page."""
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(sample_list_response)
         mock_response.json = Mock(return_value=sample_list_response)
@@ -599,7 +582,6 @@ class TestOpportunityList:
         def mock_get(*args, **kwargs):
             page = kwargs.get("params", {}).get("page", 1)
             mock_resp = Mock()
-            mock_resp.headers = httpx.Headers()
             mock_resp.raise_for_status = Mock()
             if page == 1:
                 mock_resp.status_code = 200
@@ -666,7 +648,6 @@ class TestOpportunityList:
         def mock_get(*args, **kwargs):
             page = kwargs.get("params", {}).get("page", 1)
             mock_resp = Mock()
-            mock_resp.headers = httpx.Headers()
             mock_resp.raise_for_status = Mock()
             if page == 1:
                 mock_resp.status_code = 200
@@ -705,7 +686,6 @@ class TestOpportunityList:
         }
 
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(empty_response)
         mock_response.json = Mock(return_value=empty_response)
@@ -724,7 +704,6 @@ class TestOpportunityList:
         """Test error handling when fetching all opportunities fails on first page."""
         error_data = {"status": 500, "message": "Server error", "errors": []}
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 500
         mock_response.text = json.dumps(error_data)
         mock_response.json = Mock(return_value=error_data)
@@ -756,7 +735,6 @@ class TestOpportunityList:
         }
         error_data = {"status": 500, "message": "Server error", "errors": []}
         error_response = Mock()
-        error_response.headers = httpx.Headers()
         error_response.status_code = 500
         error_response.text = json.dumps(error_data)
         error_response.json = Mock(return_value=error_data)
@@ -770,7 +748,6 @@ class TestOpportunityList:
             page = kwargs.get("params", {}).get("page", 1)
             if page == 1:
                 mock_resp = Mock()
-                mock_resp.headers = httpx.Headers()
                 mock_resp.status_code = 200
                 mock_resp.text = json.dumps(page1_response)
                 mock_resp.json = Mock(return_value=page1_response)
@@ -794,7 +771,6 @@ class TestOpportunitySearch:
     ):
         """Test successful search of opportunities."""
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(sample_search_response)
         mock_response.json = Mock(return_value=sample_search_response)
@@ -834,7 +810,6 @@ class TestOpportunitySearch:
         good_row = sample_search_response["items"][0]
         sample_search_response["items"] = [good_row, {"id": "not-a-uuid"}]
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(sample_search_response)
         mock_response.json = Mock(return_value=sample_search_response)
@@ -867,7 +842,6 @@ class TestOpportunitySearch:
             "errors": ["filter 'foo' is unsupported and was ignored"],
         }
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(sample_search_response)
         mock_response.json = Mock(return_value=sample_search_response)
@@ -886,7 +860,6 @@ class TestOpportunitySearch:
     ):
         """A flat custom-filter bag is classified inside search(), not by the caller."""
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(sample_search_response)
         mock_response.json = Mock(return_value=sample_search_response)
@@ -1021,7 +994,6 @@ class TestOpportunitySearch:
             "errors": ["server: something was ignored"],
         }
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(sample_search_response)
         mock_response.json = Mock(return_value=sample_search_response)
@@ -1049,7 +1021,6 @@ class TestOpportunitySearch:
         """Test searching opportunities on a different page."""
         sample_search_response["paginationInfo"]["page"] = 2
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(sample_search_response)
         mock_response.json = Mock(return_value=sample_search_response)
@@ -1093,7 +1064,6 @@ class TestOpportunitySearch:
         }
 
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(sample_response)
         mock_response.json = Mock(return_value=sample_response)
@@ -1112,7 +1082,6 @@ class TestOpportunitySearch:
         """Test searching opportunities with page_size parameter overriding config."""
         sample_search_response["paginationInfo"]["pageSize"] = 25
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(sample_search_response)
         mock_response.json = Mock(return_value=sample_search_response)
@@ -1130,7 +1099,6 @@ class TestOpportunitySearch:
     ):
         """Test searching opportunities with page_size=None uses config default."""
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(sample_search_response)
         mock_response.json = Mock(return_value=sample_search_response)
@@ -1148,7 +1116,6 @@ class TestOpportunitySearch:
     ):
         """Test searching opportunities with page_size=0 falls back to config."""
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(sample_search_response)
         mock_response.json = Mock(return_value=sample_search_response)
@@ -1168,7 +1135,6 @@ class TestOpportunitySearch:
     ):
         """Test searching opportunities with negative page_size falls back to config."""
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(sample_search_response)
         mock_response.json = Mock(return_value=sample_search_response)
@@ -1187,7 +1153,6 @@ class TestOpportunitySearch:
         """Test searching opportunities with 404 error."""
         error_data = {"status": 404, "message": "Not found", "errors": []}
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 404
         mock_response.text = json.dumps(error_data)
         mock_response.json = Mock(return_value=error_data)
@@ -1208,7 +1173,6 @@ class TestOpportunitySearch:
         """Test searching opportunities with authentication error."""
         error_data = {"status": 401, "message": "Unauthorized", "errors": []}
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 401
         mock_response.text = json.dumps(error_data)
         mock_response.json = Mock(return_value=error_data)
@@ -1230,7 +1194,6 @@ class TestOpportunitySearch:
         # Valid JSON but doesn't match the paginated list response schema
         invalid_data = {"invalid": "data"}
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(invalid_data)
         mock_response.json = Mock(return_value=invalid_data)
@@ -1260,7 +1223,6 @@ class TestOpportunitySearch:
     ):
         """Test fetching all opportunities when there's only one page."""
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(sample_search_response)
         mock_response.json = Mock(return_value=sample_search_response)
@@ -1350,7 +1312,6 @@ class TestOpportunitySearch:
         def mock_post(*args, **kwargs):
             page = kwargs["json"]["pagination"]["page"]
             mock_resp = Mock()
-            mock_resp.headers = httpx.Headers()
             mock_resp.raise_for_status = Mock()
             if page == 1:
                 mock_resp.status_code = 200
@@ -1410,7 +1371,6 @@ class TestOpportunitySearch:
         }
 
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(empty_response)
         mock_response.json = Mock(return_value=empty_response)
@@ -1449,7 +1409,6 @@ class TestOpportunitySearch:
         }
         error_data = {"status": 500, "message": "Server error", "errors": []}
         error_response = Mock()
-        error_response.headers = httpx.Headers()
         error_response.status_code = 500
         error_response.text = json.dumps(error_data)
         error_response.json = Mock(return_value=error_data)
@@ -1463,7 +1422,6 @@ class TestOpportunitySearch:
             page = kwargs["json"]["pagination"]["page"]
             if page == 1:
                 mock_resp = Mock()
-                mock_resp.headers = httpx.Headers()
                 mock_resp.status_code = 200
                 mock_resp.text = json.dumps(page1_response)
                 mock_resp.json = Mock(return_value=page1_response)
@@ -1489,7 +1447,6 @@ class TestOpportunitySearch:
         raises on ``datetime.date``; the body dump must use ``mode="json"``.
         """
         mock_response = Mock()
-        mock_response.headers = httpx.Headers()
         mock_response.status_code = 200
         mock_response.text = json.dumps(sample_search_response)
         mock_response.json = Mock(return_value=sample_search_response)
@@ -1530,7 +1487,6 @@ VENDOR_ENTRY = {
 
 def _respond(mock_httpx_client, method, payload):
     mock_response = Mock()
-    mock_response.headers = httpx.Headers()
     mock_response.status_code = 200
     mock_response.text = json.dumps(payload)
     mock_response.json = Mock(return_value=payload)

@@ -94,6 +94,12 @@ export class ApiError extends Error {
  * Thrown when the API rejects the requested protocol version with one of the
  * `version.*` errors. Branch on the subclass or `code`; retry with a version
  * from `supported`.
+ *
+ * `requested`, `scope`, and `sunset` live only on the subclasses that carry
+ * them (`VersionMalformedError`, `VersionUnsupportedError`,
+ * `VersionRetiredError`). Narrowing `code` doesn't narrow the class, so to
+ * read them branch with `instanceof` on the subclass, or read them from
+ * `detail` after checking `detail.code`.
  */
 export class VersionError extends ApiError {
   public readonly code: VersionErrorDetail["code"];

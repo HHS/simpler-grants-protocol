@@ -8,8 +8,8 @@ from common_grants_sdk.client.config import Config
 class TestConfig:
     """Tests for the Config class."""
 
-    def test_required_base_url_and_api_key(self, monkeypatch):
-        """Test that base_url and api_key are required."""
+    def test_required_base_url(self, monkeypatch):
+        """Test that base_url is required."""
         # Clear any existing env vars
         monkeypatch.delenv("CG_API_BASE_URL", raising=False)
         monkeypatch.delenv("CG_API_KEY", raising=False)

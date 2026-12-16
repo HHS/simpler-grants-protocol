@@ -361,7 +361,7 @@ try {
     // Unsupported or retired: retry with one of err.supported.
     console.log(err.requested, err.scope, err.supported);
   } else if (err instanceof VersionError) {
-    // Malformed or conflicting header. Branch on err.code.
+    // Malformed or conflicting header. Branch on err.code; requested is on VersionMalformedError.
     console.log(err.code, err.supported, err.defaultVersion);
   } else if (err instanceof VersionMismatchError) {
     // The API answered with a different major or minor version.
@@ -385,7 +385,7 @@ When the API rejects the requested version, the client throws a `VersionError` s
 | `VersionUnsupportedError` | `version.unsupported` | 406    | The API, or this route, doesn't serve the version | `requested`, `scope`           |
 | `VersionRetiredError`     | `version.retired`     | 406    | The version has been retired                      | `requested`, `scope`, `sunset` |
 
-Every `VersionError` is an `ApiError` and also has `code`, `detail`, `supported`, `defaultVersion`, and `discovery` when the API publishes one. `VersionRetiredError` extends `VersionUnsupportedError`, so one check covers both: retry with a version from `supported`.
+Every `VersionError` is an `ApiError` and also has `code`, `detail`, `supported`, `defaultVersion`, and `discovery` when the API publishes one. The extra fields in the table live only on the subclasses (`VersionMalformedError`, `VersionUnsupportedError`, `VersionRetiredError`), so read them after an `instanceof` check on the subclass, or from `detail` after checking `detail.code`; narrowing `err.code` doesn't narrow the class. `VersionRetiredError` extends `VersionUnsupportedError`, so one check covers both: retry with a version from `supported`.
 
 To see which versions the API serves before pinning one, call `getVersions()`. It reads `GET /common-grants/versions` and returns the parsed [discovery document](../schemas/README.md#version-discovery), or `null` when the API doesn't publish one (a 404 means it serves a single version it doesn't advertise).
 
