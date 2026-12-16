@@ -1,44 +1,227 @@
 /**
- * Errors raised by protocol version negotiation (ADR 0032).
+ * Errors raised by the CommonGrants client.
+ *
+ * ```
+ * ApiError                         status, headers, parsed error body when present
+ * └── VersionError                 supported, defaultVersion, discovery (optional)
+ *     ├── VersionMalformedError    400 version.malformed; adds requested
+ *     ├── VersionConflictError     400 version.conflict
+ *     └── VersionUnsupportedError  406 version.unsupported; adds requested, scope
+ *         └── VersionRetiredError  406 version.retired; adds sunset
+ * VersionMismatchError             client-side: served major.minor differs
+ * ```
  */
 
-import type { VersionErrorDetail, VersionErrorScope } from "../types.js";
+import { ErrorSchema } from "../schemas/zod/responses.js";
+import type { ErrorResponse, VersionErrorDetail, VersionErrorScope } from "../types.js";
+
+const MAX_MESSAGE_LENGTH = 1000;
+
+function truncate(text: string): string {
+  return text.length <= MAX_MESSAGE_LENGTH ? text : `${text.slice(0, MAX_MESSAGE_LENGTH)}...`;
+}
+
+// =============================================================================
+// ApiError
+// =============================================================================
+
+/**
+ * Thrown when the API answers with a non-2xx status.
+ *
+ * Branch on `status`; read `error` for the parsed `ErrorSchema` body when the
+ * response carried one. A body that isn't a JSON error envelope, such as a
+ * proxy's HTML page, leaves `error` undefined and puts the raw text (or the
+ * status text) in `message`.
+ *
+ * @example
+ * ```ts
+ * try {
+ *   await client.opportunities.get(id);
+ * } catch (err) {
+ *   if (err instanceof ApiError && err.status === 404) return null;
+ *   throw err;
+ * }
+ * ```
+ */
+export class ApiError extends Error {
+  /** HTTP status code of the response */
+  public readonly status: number;
+  /** Response headers */
+  public readonly headers: Headers;
+  /** The parsed error body, when the response matched `ErrorSchema` */
+  public readonly error?: ErrorResponse;
+
+  constructor(status: number, headers: Headers, error?: ErrorResponse, message?: string) {
+    super(message ?? error?.message ?? `HTTP ${status}`);
+    this.name = "ApiError";
+    this.status = status;
+    this.headers = headers;
+    this.error = error;
+  }
+
+  /**
+   * Builds an `ApiError` from a non-2xx response, reading its body.
+   *
+   * @param response - The failed response; its body is consumed
+   * @param context - Message prefix, e.g. `"Failed to get opportunity 123"`
+   */
+  static async fromResponse(response: Response, context?: string): Promise<ApiError> {
+    let text = "";
+    try {
+      text = await response.text();
+    } catch {
+      // Body already read or unreadable: fall back to the status text
+    }
+    let error: ErrorResponse | undefined;
+    try {
+      const parsed = ErrorSchema.safeParse(JSON.parse(text));
+      if (parsed.success) error = parsed.data;
+    } catch {
+      // Not JSON (e.g. a gateway's HTML page)
+    }
+    const detail = error?.message ?? (truncate(text.trim()) || response.statusText);
+    const statusLine = detail ? `${response.status} ${detail}` : `${response.status}`;
+    const message = context ? `${context}: ${statusLine}` : statusLine;
+    return new ApiError(response.status, response.headers, error, message);
+  }
+}
+
+// =============================================================================
+// Version errors (ADR 0032)
+// =============================================================================
 
 /**
  * Thrown when the API rejects the requested protocol version with one of the
- * `version.*` errors. Branch on `code`; retry with a version from `supported`.
+ * `version.*` errors. Branch on the subclass or `code`; retry with a version
+ * from `supported`.
  */
-export class VersionError extends Error {
+export class VersionError extends ApiError {
   public readonly code: VersionErrorDetail["code"];
   public readonly supported: string[];
   public readonly defaultVersion: string;
-  public readonly requested?: string;
-  public readonly scope?: VersionErrorScope;
-  public readonly sunset?: string;
   public readonly discovery?: string;
+  /** The first entry of the response's `errors`, which describes the rejection */
+  public readonly detail: VersionErrorDetail;
 
   constructor(
-    public readonly status: number,
-    public readonly detail: VersionErrorDetail
+    status: number,
+    headers: Headers,
+    error: ErrorResponse | undefined,
+    detail: VersionErrorDetail
   ) {
-    super(detail.message);
+    super(status, headers, error, detail.message);
     this.name = "VersionError";
+    this.detail = detail;
     this.code = detail.code;
     this.supported = detail.supported;
     this.defaultVersion = detail.defaultVersion;
     this.discovery = detail.discovery;
-    switch (detail.code) {
-      case "version.retired":
-        this.sunset = detail.sunset;
-      // falls through
-      case "version.unsupported":
-        this.scope = detail.scope;
-      // falls through
-      case "version.malformed":
-        this.requested = detail.requested;
-    }
   }
 }
+
+type DetailFor<C extends VersionErrorDetail["code"]> = Extract<VersionErrorDetail, { code: C }>;
+
+/** `CG-Version` wasn't a `MAJOR.MINOR.PATCH` version (400 `version.malformed`). */
+export class VersionMalformedError extends VersionError {
+  declare public readonly code: "version.malformed";
+  /** The raw header value the server received */
+  public readonly requested: string;
+
+  constructor(
+    status: number,
+    headers: Headers,
+    error: ErrorResponse | undefined,
+    detail: DetailFor<"version.malformed">
+  ) {
+    super(status, headers, error, detail);
+    this.name = "VersionMalformedError";
+    this.requested = detail.requested;
+  }
+}
+
+/** The request carried more than one `CG-Version` value (400 `version.conflict`). */
+export class VersionConflictError extends VersionError {
+  declare public readonly code: "version.conflict";
+
+  constructor(
+    status: number,
+    headers: Headers,
+    error: ErrorResponse | undefined,
+    detail: DetailFor<"version.conflict">
+  ) {
+    super(status, headers, error, detail);
+    this.name = "VersionConflictError";
+  }
+}
+
+/**
+ * The requested version isn't served (406 `version.unsupported`). Also the
+ * base of `VersionRetiredError`, since ADR 0032 handles both the same way.
+ */
+export class VersionUnsupportedError extends VersionError {
+  declare public readonly code: "version.unsupported" | "version.retired";
+  /** The version requested */
+  public readonly requested: string;
+  /** Whether the whole API or only this route doesn't serve it */
+  public readonly scope: VersionErrorScope;
+
+  constructor(
+    status: number,
+    headers: Headers,
+    error: ErrorResponse | undefined,
+    detail: DetailFor<"version.unsupported" | "version.retired">
+  ) {
+    super(status, headers, error, detail);
+    this.name = "VersionUnsupportedError";
+    this.requested = detail.requested;
+    this.scope = detail.scope;
+  }
+}
+
+/** The requested version has been retired (406 `version.retired`). */
+export class VersionRetiredError extends VersionUnsupportedError {
+  declare public readonly code: "version.retired";
+  /** When the version was retired, as the RFC 3339 string the server sent */
+  public readonly sunset: string;
+
+  constructor(
+    status: number,
+    headers: Headers,
+    error: ErrorResponse | undefined,
+    detail: DetailFor<"version.retired">
+  ) {
+    super(status, headers, error, detail);
+    this.name = "VersionRetiredError";
+    this.sunset = detail.sunset;
+  }
+}
+
+/**
+ * Builds the `VersionError` subclass matching `detail.code`.
+ *
+ * @internal
+ */
+export function createVersionError(
+  status: number,
+  headers: Headers,
+  error: ErrorResponse | undefined,
+  detail: VersionErrorDetail
+): VersionError {
+  switch (detail.code) {
+    case "version.malformed":
+      return new VersionMalformedError(status, headers, error, detail);
+    case "version.conflict":
+      return new VersionConflictError(status, headers, error, detail);
+    case "version.unsupported":
+      return new VersionUnsupportedError(status, headers, error, detail);
+    case "version.retired":
+      return new VersionRetiredError(status, headers, error, detail);
+  }
+}
+
+// =============================================================================
+// Client-side version errors
+// =============================================================================
 
 /**
  * Thrown when the API reports serving a different major or minor protocol version

@@ -30,7 +30,9 @@ class Config:
 
         Args:
             base_url: Base URL for the API
-            api_key: API key for authentication
+            api_key: API key for authentication. Optional: without one (and
+                without ``CG_API_KEY``) the client sends no credentials, which is
+                enough for discovery and public APIs.
             timeout: Request timeout in seconds
             page_size: Response max page size
             list_items_limit: Maximum items to fetch when auto-paginating
@@ -39,8 +41,8 @@ class Config:
                 sent and the API serves its default version.
 
         Raises:
-            ValueError: If base_url or api_key is missing, base_url isn't http(s),
-                or version isn't a ``MAJOR.MINOR.PATCH`` protocol version.
+            ValueError: If base_url is missing or isn't http(s), or version isn't
+                a ``MAJOR.MINOR.PATCH`` protocol version.
         """
 
         # set base_url value from param or env var
@@ -54,12 +56,9 @@ class Config:
         # use type narrowing to avoid type validation errors in client
         self.base_url: str = cast(str, base_url_value)
 
-        # set api_key value from param or env var
+        # set api_key value from param or env var; None means no credentials
         api_key_value = api_key if api_key is not None else os.getenv("CG_API_KEY")
-        if not api_key_value:
-            raise ValueError("api_key is required")
-        # use type narrowing to avoid type validation errors in client
-        self.api_key: str = cast(str, api_key_value)
+        self.api_key: Optional[str] = api_key_value or None
 
         # set timeout value from param, env var, or default
         timeout_value = timeout or float(

@@ -162,15 +162,15 @@ class VersionedClient(Generic[BaseT, DetailsT]):
 
         Args:
             config: Optional Config instance; copied, never modified.
-            auth: Optional Auth instance. If None, API key authentication is used.
+            auth: Optional Auth instance. If None, API key authentication is used
+                with the key from config, or no credentials when it has none.
             protocol_version: The protocol version to read, as ``"0.5"`` or
                 ``"0.5.0"``. Defaults to the latest supported version. Overrides
                 any ``version`` set on ``config``; ``CG_API_VERSION`` is not read.
 
         Raises:
             ValueError: If ``protocol_version`` isn't supported, or ``config`` is
-                None and the environment doesn't supply a valid base URL and API
-                key.
+                None and the environment doesn't supply a valid base URL.
         """
         resolved = resolve_version(protocol_version)
         if config is None:

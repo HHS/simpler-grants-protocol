@@ -149,3 +149,18 @@ class TestConfigVersion:
         monkeypatch.setenv("CG_API_VERSION", "v0.5.0")
         with pytest.raises(ValueError, match="v0.5.0"):
             Config(base_url="https://api.example.com", api_key="test-key")
+
+
+class TestOptionalApiKey:
+    """api_key is optional so discovery and public APIs work without credentials."""
+
+    def test_api_key_defaults_to_none(self, monkeypatch):
+        """Without api_key or CG_API_KEY, Config builds with no key."""
+        monkeypatch.delenv("CG_API_KEY", raising=False)
+        config = Config(base_url="https://api.example.com")
+        assert config.api_key is None
+
+    def test_empty_api_key_is_none(self, monkeypatch):
+        """An empty CG_API_KEY counts as no key."""
+        monkeypatch.setenv("CG_API_KEY", "")
+        assert Config(base_url="https://api.example.com").api_key is None

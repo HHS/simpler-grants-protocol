@@ -34,6 +34,14 @@ export { Resource } from "./resources/base.js";
 export { RESOURCE_REGISTRY } from "./resources/registry.js";
 export { Auth, type AuthMethod } from "./auth.js";
 export { type ClientConfig, type ResolvedConfig } from "./config.js";
-export { VersionError, VersionMismatchError } from "./errors.js";
+export {
+  ApiError,
+  VersionError,
+  VersionMalformedError,
+  VersionConflictError,
+  VersionUnsupportedError,
+  VersionRetiredError,
+  VersionMismatchError,
+} from "./errors.js";
 export { parseBatch, BatchParseError } from "./results.js";
 export type { ParseFailure, OnParseError, ListResult, SearchResult } from "./results.js";
