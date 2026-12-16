@@ -10,7 +10,7 @@ import common_grants_sdk.schemas as stable_schemas
 import common_grants_sdk.schemas.pydantic as stable_pydantic
 from common_grants_sdk.extensions.specs import CustomFieldSpec
 from common_grants_sdk.schemas.generated import v0_5_0, v0_6_0
-from common_grants_sdk.schemas.generated.registry import SCHEMAS
+from common_grants_sdk.schemas.generated.registry import ROUTES, SCHEMAS
 from common_grants_sdk.schemas.pydantic import (
     CustomField as HandwrittenCustomField,
     CustomFieldType,
@@ -134,16 +134,27 @@ def _is_timestamp_only(annotation: object) -> bool:
     return True
 
 
+def _generated_models():
+    """Every generated model class, from the schema modules and the route tables."""
+    for version, module in SCHEMAS.items():
+        for model in vars(module).values():
+            if isinstance(model, type) and issubclass(model, GeneratedCommonGrantsBase):
+                yield version, model
+        for operations in ROUTES[version].values():
+            for spec in operations.values():
+                for model in (spec.path_params, spec.query, spec.body):
+                    if model is not None:
+                        yield version, model
+
+
 def test_utc_attribute_list_covers_every_generated_timestamp():
     """`base.py` picks `utcDateTime` fields by name because the emitter maps
-    `utcDateTime` and `offsetDateTime` to one type. A new timestamp in Core
-    fails here until it is added to `_UTC_DATETIME_ATTRS` (or, for a real
-    `offsetDateTime`, deliberately excluded below)."""
+    `utcDateTime` and `offsetDateTime` to one type. A new timestamp in Core,
+    on a model or a route parameter, fails here until its name is added to
+    `_UTC_DATETIME_ATTRS`."""
     found = {
         (version, model.__name__, attr)
-        for version, module in SCHEMAS.items()
-        for model in vars(module).values()
-        if isinstance(model, type) and issubclass(model, GeneratedCommonGrantsBase)
+        for version, model in _generated_models()
         for attr, info in model.model_fields.items()
         if _is_timestamp_only(info.annotation)
     }

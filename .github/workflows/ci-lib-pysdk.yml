@@ -43,6 +43,7 @@ jobs:
           node-version-file: .nvmrc
 
       - name: Install pnpm
+        id: setup-pnpm
         uses: pnpm/action-setup@v6
 
       - name: Install dependencies
@@ -61,7 +62,7 @@ jobs:
       # a missing piece fails dependent checks rather than skipping them.
       - name: Install schema tooling
         id: schema-tooling
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.setup-pnpm.outcome == 'success' }}
         working-directory: .
         run: pnpm --filter "@common-grants/sdk..." install --frozen-lockfile
 
