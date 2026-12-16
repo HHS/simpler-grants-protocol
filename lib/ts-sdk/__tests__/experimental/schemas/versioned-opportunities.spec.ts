@@ -191,14 +191,9 @@ function declaredProperties(spec: OpenApiSpec, name: string): string[] {
   return [...new Set([...inherited, ...own])].sort();
 }
 
-/** Declared property names for a Zod object or an intersection of objects. */
-function zodProperties(schema: z.ZodType): string[] {
-  if (schema instanceof z.ZodObject) return Object.keys(schema.shape).sort();
-  if (schema instanceof z.ZodIntersection) {
-    const def = schema.def as unknown as { left: z.ZodType; right: z.ZodType };
-    return [...new Set([...zodProperties(def.left), ...zodProperties(def.right)])].sort();
-  }
-  throw new Error("unsupported schema kind");
+/** Declared property names for a Zod object. */
+function zodProperties(schema: z.ZodObject): string[] {
+  return Object.keys(schema.shape).sort();
 }
 
 // ############################################################################
@@ -561,7 +556,6 @@ describe("experimental types", () => {
       customFields: null,
     };
     expect(V04Schema.parse(nullCustomFieldsInput).customFields).toBeUndefined();
-    expect(V04Schema.shape.customFields.def.type).toBe("pipe");
   });
 });
 
@@ -589,16 +583,18 @@ describe.each(versions)("$label against openapi.$spec.yaml", ({ spec: version, s
     expect(validate(parsed), JSON.stringify(validate.errors)).toBe(true);
   });
 
-  it("validates parsed OppRef output when OppRef is in the published OpenAPI spec", () => {
-    if (!(MODEL("OppRef") in spec.components.schemas)) return;
-    const validate = validatorFor(strict, id, "OppRef");
-    const input =
-      schemas === V03 || schemas === V04
-        ? { id: OPP_ID, title: "Ref" }
-        : { id: OPP_ID, title: "Ref", identifiers: oppIds };
-    const parsed = schemas.OppRefSchema.parse(input);
-    expect(validate(parsed), JSON.stringify(validate.errors)).toBe(true);
-  });
+  it.skipIf(!(MODEL("OppRef") in spec.components.schemas))(
+    "validates parsed OppRef output when OppRef is in the published OpenAPI spec",
+    () => {
+      const validate = validatorFor(strict, id, "OppRef");
+      const input =
+        schemas === V03 || schemas === V04
+          ? { id: OPP_ID, title: "Ref" }
+          : { id: OPP_ID, title: "Ref", identifiers: oppIds };
+      const parsed = schemas.OppRefSchema.parse(input);
+      expect(validate(parsed), JSON.stringify(validate.errors)).toBe(true);
+    }
+  );
 
   it("rejects an invalid opportunity (negative control)", () => {
     const validate = validatorFor(strict, id, "OpportunityBase");

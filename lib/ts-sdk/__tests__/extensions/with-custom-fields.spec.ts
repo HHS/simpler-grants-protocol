@@ -1,7 +1,9 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, expectTypeOf } from "vitest";
 import { z } from "zod";
 import { withCustomFields } from "@/extensions";
-import { OpportunityBaseSchema, CustomFieldSchema } from "@/schemas";
+import { OpportunityBaseSchema, AwdRecipientIndividualSchema, CustomFieldSchema } from "@/schemas";
+import * as V04 from "@/experimental/schemas/v0_4/index";
+import * as V06 from "@/experimental/schemas/v0_6/index";
 import { CustomFieldType } from "@/constants";
 
 // ############################################################################
@@ -665,6 +667,91 @@ describe("withCustomFields", () => {
       });
 
       expect(result.customFields?.category?.value).toBe("grants");
+    });
+  });
+
+  // ############################################################################
+  // customFields typing follows the base schema's runtime null policy
+  // ############################################################################
+
+  describe("customFields typing matches the base's null policy", () => {
+    const specs = { category: { fieldType: "string", description: "Category" } } as const;
+
+    /** The inferred `category` field of a schema returned by `withCustomFields()`. */
+    type Category<T extends z.ZodType<{ customFields?: { category?: unknown } | null }>> =
+      NonNullable<NonNullable<z.output<T>["customFields"]>["category"]>;
+
+    it("uses the drop-null codec for generated bases", () => {
+      const V04Opp = withCustomFields(V04.OpportunityBaseSchema, specs);
+      const V06Opp = withCustomFields(V06.OpportunityBaseSchema, specs);
+      const V04Recipient = withCustomFields(V04.AwdRecipientIndividualSchema, specs);
+      const V06Recipient = withCustomFields(V06.AwdRecipientIndividualSchema, specs);
+
+      expectTypeOf(V04Opp.shape.customFields).toExtend<z.ZodCodec>();
+      expectTypeOf(V06Opp.shape.customFields).toExtend<z.ZodCodec>();
+      expectTypeOf(V04Recipient.shape.customFields).toExtend<z.ZodCodec>();
+      expectTypeOf(V06Recipient.shape.customFields).toExtend<z.ZodCodec>();
+      expectTypeOf<Category<typeof V04Opp>["description"]>().toEqualTypeOf<string | undefined>();
+      expectTypeOf<Category<typeof V06Opp>["description"]>().toEqualTypeOf<string | undefined>();
+      expectTypeOf<Category<typeof V04Recipient>["description"]>().toEqualTypeOf<
+        string | undefined
+      >();
+      expectTypeOf<Category<typeof V06Recipient>["description"]>().toEqualTypeOf<
+        string | undefined
+      >();
+      expect(V06Opp.shape.customFields.parse(null)).toBeUndefined();
+    });
+
+    it("keeps ZodOptional typing for unversioned bases", () => {
+      const Opp = withCustomFields(OpportunityBaseSchema, specs);
+      const Recipient = withCustomFields(AwdRecipientIndividualSchema, specs);
+
+      expectTypeOf(Opp.shape.customFields).toExtend<z.ZodOptional>();
+      expectTypeOf(Opp.shape.customFields).not.toExtend<z.ZodPipe>();
+      expectTypeOf(Recipient.shape.customFields).toExtend<z.ZodOptional>();
+      expectTypeOf(Recipient.shape.customFields).not.toExtend<z.ZodPipe>();
+      expectTypeOf<Category<typeof Opp>["description"]>().toEqualTypeOf<
+        string | null | undefined
+      >();
+      expectTypeOf<Category<typeof Recipient>["description"]>().toEqualTypeOf<
+        string | null | undefined
+      >();
+    });
+
+    it("keeps ZodOptional typing for a caller-built base whose description is only optional", () => {
+      const Base = z.object({
+        customFields: z
+          .record(z.string(), CustomFieldSchema.extend({ description: z.string().optional() }))
+          .optional(),
+      });
+      const Schema = withCustomFields(Base, specs);
+
+      expectTypeOf(Schema.shape.customFields).toExtend<z.ZodOptional>();
+      expectTypeOf(Schema.shape.customFields).not.toExtend<z.ZodPipe>();
+      expectTypeOf<Category<typeof Schema>["description"]>().toEqualTypeOf<
+        string | null | undefined
+      >();
+      // Runtime matches: plain optional (no codec), and `description: null` is kept.
+      expect(Schema.shape.customFields.def.type).toBe("optional");
+      const parsed = Schema.parse({
+        customFields: {
+          category: { name: "category", fieldType: "string", value: "x", description: null },
+        },
+      });
+      expect(parsed.customFields?.category?.description).toBeNull();
+    });
+
+    it("keeps the drop-null codec when chaining on a generated base", () => {
+      const Once = withCustomFields(V06.OpportunityBaseSchema, specs);
+      const Twice = withCustomFields(Once, {
+        tags: { fieldType: "array", value: z.array(z.string()) },
+      } as const);
+
+      expectTypeOf(Twice.shape.customFields).toExtend<z.ZodCodec>();
+      type Tags = NonNullable<NonNullable<z.output<typeof Twice>["customFields"]>["tags"]>;
+      expectTypeOf<Tags["description"]>().toEqualTypeOf<string | undefined>();
+      expectTypeOf<Tags["value"]>().toEqualTypeOf<string[]>();
+      expect(Twice.shape.customFields.parse(null)).toBeUndefined();
     });
   });
 });
