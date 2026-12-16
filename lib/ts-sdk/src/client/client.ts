@@ -10,11 +10,19 @@ import { EXTENSIBLE_SCHEMA_MAP } from "../extensions/types.js";
 import {
   AwardBaseSchema,
   OkSchema,
+  ProtocolVersionSchema,
   VersionDiscoverySchema,
   VersionErrorResponseSchema,
 } from "../schemas/index.js";
 import { parseBatch, type OnParseError, type ParseFailure } from "./results.js";
-import { ApiError, VersionMismatchError, createVersionError, withHttpStatus } from "./errors.js";
+import {
+  ApiError,
+  UnconfirmedVersionError,
+  VersionMismatchError,
+  createVersionError,
+  withHttpStatus,
+} from "./errors.js";
+import { logLifecycle, readLifecycle, warnUnconfirmed } from "./lifecycle.js";
 import type { Paginated, VersionDiscovery } from "../types.js";
 import type { z } from "zod";
 
@@ -23,15 +31,29 @@ const VERSION_SERVED_HEADER = "CG-Version-Served";
 const PROTOCOL_PREFIX = "/common-grants/";
 const DISCOVERY_PATH = "/common-grants/versions";
 
+function normalizePathname(path: string): string {
+  return `/${path.split("?")[0].replace(/^\/+|\/+$/g, "")}`;
+}
+
 function isVersionedPath(path: string): boolean {
-  const pathname = `/${path.split("?")[0].replace(/^\/+|\/+$/g, "")}`;
+  const pathname = normalizePathname(path);
   return pathname.startsWith(PROTOCOL_PREFIX) && pathname !== DISCOVERY_PATH;
 }
 
 const VersionDiscoveryResponseSchema = OkSchema(VersionDiscoverySchema);
 
-function majorMinor(version: string): string {
-  return version.split(".").slice(0, 2).join(".");
+/** @internal */
+export function majorMinor(version: string): string {
+  return version.trim().split(".").slice(0, 2).join(".");
+}
+
+/** Whether `version` is earlier than `0.6.0`, the first contract that requires `CG-Version-Served`. */
+function predatesServedHeader(version: string): boolean {
+  const match = /^\s*(\d+)\.(\d+)/.exec(version);
+  // An unparseable version can't be compared; treat it as legacy and warn
+  if (!match) return true;
+  const [major, minor] = [Number(match[1]), Number(match[2])];
+  return major === 0 && minor < 6;
 }
 
 // =============================================================================
@@ -131,7 +153,9 @@ export class Client {
    * Sends `CG-Version` on protocol routes when a version is configured. A
    * `CG-Version` in `init.headers` replaces it, in any letter case. Version
    * checks run only when the request carries `CG-Version`; every other error
-   * response is returned unchanged.
+   * response is returned unchanged. Responses on protocol routes that carry
+   * `Deprecation`, `Sunset`, or a lifecycle `Link` relation are passed to
+   * `onVersionLifecycle`.
    *
    * @param path - API path (will be appended to baseUrl)
    * @param init - Fetch init options
@@ -141,6 +165,8 @@ export class Client {
    *   (as `VersionMalformedError`, `VersionConflictError`,
    *   `VersionUnsupportedError`, or `VersionRetiredError`)
    * @throws {VersionMismatchError} If the API serves a different major or minor version than the one sent
+   * @throws {UnconfirmedVersionError} If a successful protocol response omits
+   *   `CG-Version-Served` and `unconfirmedVersion` resolves to `"error"`
    *
    * @example
    * ```ts
@@ -166,11 +192,15 @@ export class Client {
     });
 
     const sentVersion = headers.get(VERSION_HEADER);
+    const versioned = isVersionedPath(path);
     // Only a request that named a version can be rejected for it
     if (sentVersion !== null) {
       await this.throwIfVersionError(response);
       this.checkServedVersion(response, sentVersion);
+      if (versioned && response.ok) this.checkConfirmedVersion(response, sentVersion);
     }
+    // Report lifecycle only for responses that passed the version checks
+    if (versioned) this.reportLifecycle(path, response, sentVersion ?? undefined);
     return response;
   }
 
@@ -202,13 +232,50 @@ export class Client {
     }
   }
 
-  /** Throws when the served version's major or minor differs from the one sent. */
+  /** Throws when `CG-Version-Served` isn't a single `MAJOR.MINOR.PATCH` version or its major/minor differs. */
   private checkServedVersion(response: Response, requested: string): void {
-    const served = response.headers.get(VERSION_SERVED_HEADER);
-    // No header means an API older than v0.6.0 or an unconfirmed response, not a mismatch
+    const served = response.headers.get(VERSION_SERVED_HEADER)?.trim();
+    // No (or a blank) header means an unconfirmed response, not a mismatch
     if (!served) return;
-    if (majorMinor(served) !== majorMinor(requested)) {
+    if (
+      !ProtocolVersionSchema.safeParse(served).success ||
+      majorMinor(served) !== majorMinor(requested)
+    ) {
       throw new VersionMismatchError(requested, served);
+    }
+  }
+
+  /** Applies `unconfirmedVersion` to a 2xx response with no `CG-Version-Served`. */
+  private checkConfirmedVersion(response: Response, requested: string): void {
+    if (response.headers.get(VERSION_SERVED_HEADER)?.trim()) return;
+    const policy =
+      this.config.unconfirmedVersion ?? (predatesServedHeader(requested) ? "warn" : "error");
+    if (policy === "error") throw new UnconfirmedVersionError(requested);
+    if (policy === "allow") return;
+    warnUnconfirmed(this.config.baseUrl, requested);
+  }
+
+  /** Passes lifecycle headers to `onVersionLifecycle`, or logs them by default. */
+  private reportLifecycle(path: string, response: Response, requestedVersion?: string): void {
+    const { onVersionLifecycle } = this.config;
+    if (onVersionLifecycle === null) return;
+    const event = readLifecycle(response.headers, {
+      baseUrl: this.config.baseUrl,
+      path: normalizePathname(path),
+      status: response.status,
+      requestedVersion,
+    });
+    if (!event) return;
+    const report = (error: unknown) =>
+      console.warn("[@common-grants/sdk] onVersionLifecycle callback failed:", error);
+    try {
+      const result: unknown = (onVersionLifecycle ?? logLifecycle)(event);
+      // An async callback's rejection must not surface as an unhandled rejection
+      if (result && typeof (result as PromiseLike<void>).then === "function") {
+        (result as PromiseLike<void>).then(undefined, report);
+      }
+    } catch (error) {
+      report(error);
     }
   }
 

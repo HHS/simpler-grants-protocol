@@ -2,6 +2,8 @@
 
 from typing import Any, Callable
 
+import logging
+
 import httpx
 import pytest
 from pydantic import ValidationError
@@ -10,8 +12,11 @@ from common_grants_sdk.client import (
     APIError,
     Client,
     Config,
+    UnconfirmedVersionError,
     VersionConflictError,
     VersionError,
+    VersionLifecycleDate,
+    VersionLifecycleEvent,
     VersionMalformedError,
     VersionMismatchError,
     VersionRetiredError,
@@ -66,6 +71,7 @@ def make_client() -> Callable[..., tuple[Client, list[httpx.Request]]]:
     def build(
         respond: Callable[[httpx.Request], httpx.Response] | None = None,
         version: str | None = None,
+        **config: Any,
     ) -> tuple[Client, list[httpx.Request]]:
         seen: list[httpx.Request] = []
 
@@ -73,9 +79,12 @@ def make_client() -> Callable[..., tuple[Client, list[httpx.Request]]]:
             seen.append(request)
             if respond is not None:
                 return respond(request)
-            return httpx.Response(200, json=_empty_page())
+            # Confirm the requested version, like an ADR 0032 server
+            requested = request.headers.get("CG-Version")
+            headers = {"CG-Version-Served": requested} if requested else {}
+            return httpx.Response(200, json=_empty_page(), headers=headers)
 
-        kwargs: dict[str, Any] = {}
+        kwargs: dict[str, Any] = dict(config)
         if version is not None:
             kwargs["version"] = version
         client = Client(config=Config(base_url=BASE_URL, api_key="test-key", **kwargs))
@@ -170,16 +179,29 @@ class TestServedVersionCheck:
         client, _ = make_client(_served("0.6.3"), version="0.6.0")
         assert client.get("/common-grants/opportunities").status_code == 200
 
-    def test_missing_header_passes(self, make_client):
-        """A response without CG-Version-Served does not raise."""
-        client, _ = make_client(version="0.6.0")
+    def test_missing_header_is_not_a_mismatch(self, make_client):
+        """A response without CG-Version-Served doesn't raise VersionMismatchError."""
+        client, _ = make_client(
+            lambda r: httpx.Response(200, json=_empty_page()),
+            version="0.6.0",
+            unconfirmed_version="allow",
+        )
         assert client.get("/common-grants/opportunities").status_code == 200
 
     @pytest.mark.parametrize("value", ["", "   "])
-    def test_blank_header_passes(self, make_client, value):
-        """A blank CG-Version-Served is treated as missing."""
+    def test_blank_header_is_treated_as_missing(self, make_client, value):
+        """A blank CG-Version-Served is unconfirmed, like a missing one."""
         client, _ = make_client(_served(value), version="0.6.0")
-        assert client.get("/common-grants/opportunities").status_code == 200
+        with pytest.raises(UnconfirmedVersionError):
+            client.get("/common-grants/opportunities")
+
+    @pytest.mark.parametrize("value", ["0.6", "0.6.0, 0.5.0", "0.6.01"])
+    def test_malformed_or_folded_served_version_raises(self, make_client, value):
+        """Short or proxy-folded CG-Version-Served values raise VersionMismatchError."""
+        client, _ = make_client(_served(value), version="0.6.0")
+        with pytest.raises(VersionMismatchError) as exc_info:
+            client.get("/common-grants/opportunities")
+        assert exc_info.value.served == value
 
     def test_no_version_configured_passes(self, make_client):
         """Nothing is checked when no version was requested."""
@@ -515,6 +537,450 @@ class TestVersionErrorSubclasses:
             client.get("/common-grants/opportunities")
         assert exc_info.value.sunset == "2026-06-30T00:00:00Z"
         assert exc_info.value.scope == "deployment"
+
+
+def _unconfirmed(request: httpx.Request) -> httpx.Response:
+    return httpx.Response(200, json=_empty_page())
+
+
+class TestUnconfirmedVersion:
+    """Tests for 2xx responses without CG-Version-Served."""
+
+    @pytest.fixture(autouse=True)
+    def _fresh_dedupe(self, monkeypatch):
+        """Reset the process-wide warning dedupe so each test sees a first warning."""
+        from common_grants_sdk.client import lifecycle
+
+        monkeypatch.setattr(lifecycle, "_logged", {})
+
+    def test_errors_by_default_from_0_6(self, make_client):
+        """Requesting 0.6.0 raises UnconfirmedVersionError naming both causes."""
+        client, _ = make_client(_unconfirmed, version="0.6.0")
+        with pytest.raises(UnconfirmedVersionError) as exc_info:
+            client.get("/common-grants/opportunities")
+        assert exc_info.value.requested == "0.6.0"
+        message = str(exc_info.value)
+        assert "predates version negotiation" in message
+        assert "Access-Control-Expose-Headers" in message
+
+    def test_errors_after_0_6(self, make_client):
+        """Later versions also default to error."""
+        client, _ = make_client(_unconfirmed, version="1.0.0")
+        with pytest.raises(UnconfirmedVersionError):
+            client.get("/common-grants/opportunities")
+
+    def test_errors_through_a_resource_call(self, make_client):
+        """Resource methods raise it too."""
+        client, _ = make_client(_unconfirmed, version="0.6.0")
+        with pytest.raises(UnconfirmedVersionError):
+            client.opportunities.list(page=1)
+
+    def test_warns_once_by_default_before_0_6(self, make_client, caplog):
+        """Requesting 0.5.0 logs one warning per base URL and version."""
+        client, _ = make_client(_unconfirmed, version="0.5.0")
+        with caplog.at_level(logging.WARNING, logger="common_grants_sdk.client"):
+            assert client.get("/common-grants/opportunities").status_code == 200
+            client.get("/common-grants/opportunities")
+        records = [r for r in caplog.records if r.name == "common_grants_sdk.client"]
+        assert len(records) == 1
+        assert "0.5.0" in records[0].getMessage()
+        assert "CG-Version-Served" in records[0].getMessage()
+
+    def test_error_policy_before_0_6(self, make_client):
+        """unconfirmed_version="error" raises below 0.6.0 too."""
+        client, _ = make_client(
+            _unconfirmed, version="0.5.0", unconfirmed_version="error"
+        )
+        with pytest.raises(UnconfirmedVersionError):
+            client.get("/common-grants/opportunities")
+
+    def test_warn_policy_from_0_6(self, make_client, caplog):
+        """unconfirmed_version="warn" reads a 0.6.0 response with a warning."""
+        client, _ = make_client(
+            _unconfirmed, version="0.6.0", unconfirmed_version="warn"
+        )
+        with caplog.at_level(logging.WARNING, logger="common_grants_sdk.client"):
+            assert client.get("/common-grants/opportunities").status_code == 200
+        assert len(caplog.records) == 1
+
+    def test_allow_policy_is_silent(self, make_client, caplog):
+        """unconfirmed_version="allow" reads the response without logging."""
+        client, _ = make_client(
+            _unconfirmed, version="0.6.0", unconfirmed_version="allow"
+        )
+        with caplog.at_level(logging.WARNING, logger="common_grants_sdk.client"):
+            assert client.get("/common-grants/opportunities").status_code == 200
+        assert caplog.records == []
+
+    def test_skipped_without_a_version(self, make_client):
+        """Nothing is checked when no version was requested."""
+        client, _ = make_client(_unconfirmed)
+        assert client.get("/common-grants/opportunities").status_code == 200
+
+    def test_skipped_on_custom_routes(self, make_client):
+        """Routes outside /common-grants/ aren't checked, even with CG-Version."""
+        client, _ = make_client(_unconfirmed, version="0.6.0")
+        response = client.get("/custom/thing", headers={"CG-Version": "0.6.0"})
+        assert response.status_code == 200
+
+    def test_skipped_on_error_responses(self, make_client):
+        """A non-2xx response is left for the caller."""
+        client, _ = make_client(
+            lambda r: httpx.Response(404, json={"message": "nope", "errors": []}),
+            version="0.6.0",
+        )
+        assert client.get("/common-grants/opportunities").status_code == 404
+
+
+_DEPRECATED_HEADERS = {
+    "Deprecation": "@1767225600",
+    "Sunset": "Wed, 30 Jun 2027 00:00:00 GMT",
+    "Link": ", ".join(
+        [
+            '<https://api.example.com/docs/deprecation>; rel="deprecation"',
+            '<https://api.example.com/docs/sunset>; rel=sunset; type="text/html"',
+            "<https://api.example.com/common-grants/versions>; "
+            'rel="successor-version version-history"',
+        ]
+    ),
+    "CG-Version-Served": "0.5.0",
+}
+
+
+def _deprecated(request: httpx.Request) -> httpx.Response:
+    return httpx.Response(200, json=_empty_page(), headers=_DEPRECATED_HEADERS)
+
+
+class TestVersionLifecycle:
+    """Tests for Deprecation, Sunset and Link handling."""
+
+    @pytest.fixture(autouse=True)
+    def _fresh_dedupe(self, monkeypatch):
+        """Reset the process-wide logging dedupe."""
+        from common_grants_sdk.client import lifecycle
+
+        monkeypatch.setattr(lifecycle, "_logged", {})
+
+    def test_callback_gets_a_parsed_event_every_time(self, make_client):
+        """on_version_lifecycle receives every response's parsed signals."""
+        events: list[VersionLifecycleEvent] = []
+        client, _ = make_client(
+            _deprecated, version="0.5.0", on_version_lifecycle=events.append
+        )
+        client.get("/common-grants/opportunities", params={"page": 2})
+        client.get("/common-grants/opportunities")
+
+        assert len(events) == 2
+        event = events[0]
+        assert event.base_url == BASE_URL
+        assert event.path == "/common-grants/opportunities"
+        assert event.status == 200
+        assert event.requested_version == "0.5.0"
+        assert event.served_version == "0.5.0"
+        assert event.signals == (
+            "deprecation",
+            "sunset",
+            "successor-version",
+            "version-history",
+        )
+        assert event.deprecation is not None
+        assert event.deprecation.raw == "@1767225600"
+        assert event.deprecation.date is not None
+        assert event.deprecation.date.isoformat() == "2026-01-01T00:00:00+00:00"
+        assert event.sunset is not None
+        assert event.sunset.date is not None
+        assert event.sunset.date.isoformat() == "2027-06-30T00:00:00+00:00"
+        assert event.links == {
+            "deprecation": "https://api.example.com/docs/deprecation",
+            "sunset": "https://api.example.com/docs/sunset",
+            "successor-version": f"{BASE_URL}/common-grants/versions",
+            "version-history": f"{BASE_URL}/common-grants/versions",
+        }
+
+    def test_unparseable_deprecation_is_kept_raw(self, make_client):
+        """A Deprecation value that isn't a date keeps only its raw text."""
+        events: list[VersionLifecycleEvent] = []
+        client, _ = make_client(
+            lambda r: httpx.Response(
+                200, json=_empty_page(), headers={"Deprecation": "true"}
+            ),
+            on_version_lifecycle=events.append,
+        )
+        client.get("/common-grants/opportunities")
+        assert events[0].signals == ("deprecation",)
+        assert events[0].deprecation is not None
+        assert events[0].deprecation.raw == "true"
+        assert events[0].deprecation.date is None
+        assert events[0].requested_version is None
+
+    def test_unrelated_link_relations_are_ignored(self, make_client):
+        """A Link with only other relations isn't a lifecycle signal."""
+        events: list[VersionLifecycleEvent] = []
+        client, _ = make_client(
+            lambda r: httpx.Response(
+                200,
+                json=_empty_page(),
+                headers={"Link": '<https://x.example/next>; rel="next"'},
+            ),
+            on_version_lifecycle=events.append,
+        )
+        client.get("/common-grants/opportunities")
+        assert events == []
+
+    def test_custom_routes_are_not_reported(self, make_client):
+        """Lifecycle headers outside /common-grants/ are ignored."""
+        events: list[VersionLifecycleEvent] = []
+        client, _ = make_client(_deprecated, on_version_lifecycle=events.append)
+        client.get("/custom/thing")
+        assert events == []
+
+    def test_logs_once_per_base_url_version_and_signal(self, make_client, caplog):
+        """Without a callback, one warning per signal, not per page."""
+        client, _ = make_client(_deprecated, version="0.5.0")
+        with caplog.at_level(logging.WARNING, logger="common_grants_sdk.client"):
+            client.get("/common-grants/opportunities")
+            client.get("/common-grants/opportunities")
+            other, _ = make_client(_deprecated, version="0.5.0")
+            other.get("/common-grants/opportunities")
+        messages = [r.getMessage() for r in caplog.records]
+        # One warning each for deprecation, sunset and successor-version;
+        # version-history alone doesn't warn
+        assert len(messages) == 3
+        assert "is deprecated" in messages[0]
+        assert BASE_URL in messages[0]
+        assert "sunset" in messages[1]
+        assert "has a successor version" in messages[2]
+        # The successor URL appears only in its own warning
+        assert "common-grants/versions" not in messages[0]
+        assert "common-grants/versions" not in messages[1]
+
+    def test_default_change_notice_warns_once(self, make_client, caplog):
+        """An ADR 0032 default-change notice (successor-version only) warns once."""
+        headers = {
+            "CG-Version-Served": "0.4.0",
+            "Link": f'<{BASE_URL}/common-grants/versions/0.5.0>; rel="successor-version", '
+            f'<{BASE_URL}/common-grants/versions>; rel="version-history"',
+        }
+        client, _ = make_client(
+            lambda r: httpx.Response(200, json=_empty_page(), headers=headers)
+        )
+        with caplog.at_level(logging.WARNING, logger="common_grants_sdk.client"):
+            client.get("/common-grants/opportunities")
+            client.get("/common-grants/opportunities")
+        messages = [r.getMessage() for r in caplog.records]
+        assert messages == [
+            f"Protocol version 0.4.0 at {BASE_URL} has a successor version "
+            f"({BASE_URL}/common-grants/versions/0.5.0); "
+            f"see {BASE_URL}/common-grants/versions. "
+            "Pass on_version_lifecycle to handle this, or False to silence it."
+        ]
+
+    def test_version_history_only_reaches_callback_without_warning(
+        self, make_client, caplog
+    ):
+        """A version-history link alone is informational: callback only."""
+        headers = {
+            "Link": f'<{BASE_URL}/common-grants/versions>; rel="version-history"'
+        }
+
+        def respond(_request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, json=_empty_page(), headers=headers)
+
+        events: list[VersionLifecycleEvent] = []
+        with caplog.at_level(logging.WARNING, logger="common_grants_sdk.client"):
+            client, _ = make_client(respond, on_version_lifecycle=events.append)
+            client.get("/common-grants/opportunities")
+            default, _ = make_client(respond)
+            default.get("/common-grants/opportunities")
+        assert [e.signals for e in events] == [("version-history",)]
+        assert caplog.records == []
+
+    def test_malformed_served_version_is_dropped_without_a_version(
+        self, make_client, caplog
+    ):
+        """In default-version mode, bogus CG-Version-Served values aren't kept."""
+        counter = iter(range(1, 100))
+
+        def respond(_request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                200,
+                json=_empty_page(),
+                headers={
+                    "Deprecation": "@1767225600",
+                    "CG-Version-Served": f"evil-{next(counter)}",
+                },
+            )
+
+        events: list[VersionLifecycleEvent] = []
+        with caplog.at_level(logging.WARNING, logger="common_grants_sdk.client"):
+            client, _ = make_client(respond, on_version_lifecycle=events.append)
+            client.get("/common-grants/opportunities")
+            client.get("/common-grants/opportunities")
+            default, _ = make_client(respond)
+            default.get("/common-grants/opportunities")
+            default.get("/common-grants/opportunities")
+        assert [e.served_version for e in events] == [None, None]
+        messages = [r.getMessage() for r in caplog.records]
+        assert len(messages) == 1
+        assert "Protocol version default" in messages[0]
+
+    def test_dedupe_cache_is_bounded(self):
+        """The process-wide dedupe evicts its oldest key past the cap."""
+        from common_grants_sdk.client import lifecycle
+
+        for i in range(lifecycle._MAX_LOGGED + 5):
+            assert lifecycle._first_time(("u", str(i), "deprecation"))
+        assert len(lifecycle._logged) == lifecycle._MAX_LOGGED
+        assert ("u", "0", "deprecation") not in lifecycle._logged
+        assert not lifecycle._first_time(
+            ("u", str(lifecycle._MAX_LOGGED + 4), "deprecation")
+        )
+
+    @pytest.mark.parametrize("code", ["version.unsupported", "version.retired"])
+    def test_not_reported_on_a_version_rejection(self, make_client, caplog, code):
+        """A rejected version's lifecycle headers fire neither callback nor log."""
+        body = _version_error_body(
+            code,
+            406,
+            requested="0.4.0",
+            scope="deployment",
+            sunset="2026-06-30T00:00:00Z",
+        )
+        headers = {**_DEPRECATED_HEADERS, "CG-Version-Served": "0.6.0"}
+
+        def respond(_request: httpx.Request) -> httpx.Response:
+            return httpx.Response(406, json=body, headers=headers)
+
+        events: list[VersionLifecycleEvent] = []
+        with caplog.at_level(logging.WARNING, logger="common_grants_sdk.client"):
+            client, _ = make_client(
+                respond, version="0.4.0", on_version_lifecycle=events.append
+            )
+            with pytest.raises(VersionUnsupportedError):
+                client.get("/common-grants/opportunities")
+            default, _ = make_client(respond, version="0.4.0")
+            with pytest.raises(VersionUnsupportedError):
+                default.get("/common-grants/opportunities")
+        assert events == []
+        assert caplog.records == []
+
+    @pytest.mark.parametrize("served", ["0.6.0", "0.5.01", "0.5.0, 0.5.1"])
+    def test_not_reported_on_a_served_version_mismatch(
+        self, make_client, caplog, served
+    ):
+        """A mismatched or malformed served version fires neither callback nor log."""
+        headers = {**_DEPRECATED_HEADERS, "CG-Version-Served": served}
+
+        def respond(_request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, json=_empty_page(), headers=headers)
+
+        events: list[VersionLifecycleEvent] = []
+        with caplog.at_level(logging.WARNING, logger="common_grants_sdk.client"):
+            client, _ = make_client(
+                respond, version="0.5.0", on_version_lifecycle=events.append
+            )
+            with pytest.raises(VersionMismatchError):
+                client.get("/common-grants/opportunities")
+            default, _ = make_client(respond, version="0.5.0")
+            with pytest.raises(VersionMismatchError):
+                default.get("/common-grants/opportunities")
+        assert events == []
+        assert caplog.records == []
+
+    def test_not_reported_on_an_unconfirmed_error(self, make_client, caplog):
+        """An unconfirmed 0.6.0 response that raises fires neither callback nor log."""
+
+        def respond(_request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                200, json=_empty_page(), headers={"Deprecation": "@1767225600"}
+            )
+
+        events: list[VersionLifecycleEvent] = []
+        with caplog.at_level(logging.WARNING, logger="common_grants_sdk.client"):
+            client, _ = make_client(
+                respond,
+                version="0.6.0",
+                unconfirmed_version="error",
+                on_version_lifecycle=events.append,
+            )
+            with pytest.raises(UnconfirmedVersionError):
+                client.get("/common-grants/opportunities")
+            default, _ = make_client(
+                respond, version="0.6.0", unconfirmed_version="error"
+            )
+            with pytest.raises(UnconfirmedVersionError):
+                default.get("/common-grants/opportunities")
+        assert events == []
+        assert caplog.records == []
+
+    def test_does_not_use_deprecation_warning(self, make_client, recwarn):
+        """The default goes to logging, not the warnings module."""
+        client, _ = make_client(_deprecated, version="0.5.0")
+        client.get("/common-grants/opportunities")
+        assert not [w for w in recwarn if issubclass(w.category, DeprecationWarning)]
+
+    def test_false_turns_default_logging_off(self, make_client, caplog):
+        """on_version_lifecycle=False suppresses the default warning."""
+        client, _ = make_client(
+            _deprecated, version="0.5.0", on_version_lifecycle=False
+        )
+        with caplog.at_level(logging.WARNING, logger="common_grants_sdk.client"):
+            client.get("/common-grants/opportunities")
+        assert caplog.records == []
+
+    def test_reported_on_error_responses(self, make_client):
+        """Lifecycle headers on a 404 still reach the callback."""
+        events: list[VersionLifecycleEvent] = []
+        client, _ = make_client(
+            lambda r: httpx.Response(
+                404,
+                json={"message": "nope", "errors": []},
+                headers={"Sunset": "Wed, 30 Jun 2027 00:00:00 GMT"},
+            ),
+            on_version_lifecycle=events.append,
+        )
+        client.get("/common-grants/opportunities")
+        assert events[0].status == 404
+        assert events[0].signals == ("sunset",)
+
+    def test_oversized_sunset_year_is_kept_raw(self, make_client):
+        """An HTTP-date whose year overflows keeps only its raw text."""
+        raw = "Thu, 01 Jan 999999999999999999999 00:00:00 GMT"
+        events: list[VersionLifecycleEvent] = []
+        client, _ = make_client(
+            lambda r: httpx.Response(200, json=_empty_page(), headers={"Sunset": raw}),
+            on_version_lifecycle=events.append,
+        )
+        assert client.get("/common-grants/opportunities").status_code == 200
+        assert events[0].sunset == VersionLifecycleDate(raw=raw, date=None)
+
+    def test_empty_rel_link_parameter_is_ignored(self, make_client):
+        """A Link header with rel=\"\" doesn't raise AttributeError."""
+        events: list[VersionLifecycleEvent] = []
+        client, _ = make_client(
+            lambda r: httpx.Response(
+                200,
+                json=_empty_page(),
+                headers={"Link": '<https://example.com>; rel=""'},
+            ),
+            on_version_lifecycle=events.append,
+        )
+        assert client.get("/common-grants/opportunities").status_code == 200
+        assert events == []
+
+    def test_throwing_lifecycle_callback_is_logged_without_failing_request(
+        self, make_client, caplog
+    ):
+        """A buggy callback doesn't turn a 200 response into a request failure."""
+
+        def boom(_event: VersionLifecycleEvent) -> None:
+            raise RuntimeError("cb boom")
+
+        client, _ = make_client(_deprecated, version="0.5.0", on_version_lifecycle=boom)
+        with caplog.at_level(logging.ERROR, logger="common_grants_sdk.client"):
+            response = client.get("/common-grants/opportunities")
+        assert response.status_code == 200
+        assert any("on_version_lifecycle" in r.message for r in caplog.records)
 
 
 class TestUnauthenticatedDiscovery:

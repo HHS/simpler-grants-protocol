@@ -33,7 +33,7 @@ export type { BuiltClient } from "./resources/builder.js";
 export { Resource } from "./resources/base.js";
 export { RESOURCE_REGISTRY } from "./resources/registry.js";
 export { Auth, type AuthMethod } from "./auth.js";
-export { type ClientConfig, type ResolvedConfig } from "./config.js";
+export { type ClientConfig, type ResolvedConfig, type UnconfirmedVersionPolicy } from "./config.js";
 export {
   ApiError,
   VersionError,
@@ -42,6 +42,13 @@ export {
   VersionUnsupportedError,
   VersionRetiredError,
   VersionMismatchError,
+  UnconfirmedVersionError,
+  VersionNegotiationError,
 } from "./errors.js";
+export type {
+  VersionLifecycleEvent,
+  VersionLifecycleDate,
+  VersionLifecycleSignal,
+} from "./lifecycle.js";
 export { parseBatch, BatchParseError } from "./results.js";
 export type { ParseFailure, OnParseError, ListResult, SearchResult } from "./results.js";

@@ -8,7 +8,12 @@
  * @packageDocumentation
  */
 
-export { VersionedClient, type VersionedClientConfig } from "./versioned-client.js";
+export {
+  VersionedClient,
+  type AnyVersionedClient,
+  type VersionedClientConfig,
+} from "./versioned-client.js";
+export { VersionNegotiationError } from "../../client/errors.js";
 export type {
   VersionedOpportunities,
   VersionedListOptions,

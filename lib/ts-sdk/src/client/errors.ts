@@ -8,7 +8,10 @@
  *     ├── VersionConflictError     400 version.conflict
  *     └── VersionUnsupportedError  406 version.unsupported; adds requested, scope
  *         └── VersionRetiredError  406 version.retired; adds sunset
- * VersionMismatchError             client-side: served major.minor differs
+ * VersionMismatchError             client-side: served major.minor differs, or the
+ *                                  CG-Version-Served value is malformed or folded
+ * UnconfirmedVersionError          client-side: no CG-Version-Served on a 2xx response
+ * VersionNegotiationError          client-side: negotiate() found no usable version
  * ```
  */
 
@@ -243,7 +246,9 @@ export function createVersionError(
 
 /**
  * Thrown when the API reports serving a different major or minor protocol version
- * than the client requested. A patch difference is allowed.
+ * than the client requested. A patch difference is allowed. Also thrown when
+ * `CG-Version-Served` is malformed (not `MAJOR.MINOR.PATCH` with no leading
+ * zeros) or folds several values into one header.
  */
 export class VersionMismatchError extends Error {
   constructor(
@@ -252,5 +257,47 @@ export class VersionMismatchError extends Error {
   ) {
     super(`Requested protocol version ${requested} but the API served ${served}`);
     this.name = "VersionMismatchError";
+  }
+}
+
+/**
+ * Thrown when a successful protocol response doesn't confirm the requested
+ * version with `CG-Version-Served` and `unconfirmedVersion` resolves to `"error"`.
+ */
+export class UnconfirmedVersionError extends Error {
+  constructor(public readonly requested: string) {
+    super(
+      `Requested protocol version ${requested} but the response has no CG-Version-Served ` +
+        `header, so the version it was served at is unconfirmed. Either the server predates ` +
+        `version negotiation, or this is a cross-origin response whose ` +
+        `Access-Control-Expose-Headers doesn't include CG-Version-Served. Request an earlier ` +
+        `version, or set unconfirmedVersion to "warn" or "allow" to read it anyway.`
+    );
+    this.name = "UnconfirmedVersionError";
+  }
+}
+
+/**
+ * Thrown by `negotiate()` when the API publishes no discovery document
+ * (`discovery_not_found`) or lists no version the SDK supports
+ * (`no_supported_version`).
+ */
+export class VersionNegotiationError extends Error {
+  constructor(
+    public readonly reason: "discovery_not_found" | "no_supported_version",
+    /** The versions the API lists; empty when it publishes no discovery document */
+    public readonly serverVersions: readonly string[],
+    /** The versions the SDK supports */
+    public readonly supportedVersions: readonly string[]
+  ) {
+    super(
+      reason === "discovery_not_found"
+        ? `Cannot negotiate a protocol version: the API has no discovery document ` +
+            `(GET /common-grants/versions returned 404). Pick a version with forVersion(). ` +
+            `Supported versions: ${supportedVersions.join(", ")}.`
+        : `Cannot negotiate a protocol version: the API serves ${serverVersions.join(", ")} ` +
+            `and the SDK supports ${supportedVersions.join(", ")}.`
+    );
+    this.name = "VersionNegotiationError";
   }
 }

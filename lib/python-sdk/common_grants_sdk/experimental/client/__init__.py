@@ -7,16 +7,24 @@
 
     with VersionedClient(protocol_version="0.4") as client:
         result = client.opportunities.list()  # items are v0_4.OpportunityBase
+        scoped = client.negotiate()  # newest version the API and SDK share
 
 This client is experimental and may change in any minor release.
 """
 
-from .versioned_client import VersionedClient, VersionedOpportunities
+from ...client.exceptions import VersionNegotiationError
+from .versioned_client import (
+    AnyVersionedClient,
+    VersionedClient,
+    VersionedOpportunities,
+)
 from .versions import LATEST_VERSION, SUPPORTED_VERSIONS
 
 __all__ = [
+    "AnyVersionedClient",
     "LATEST_VERSION",
     "SUPPORTED_VERSIONS",
+    "VersionNegotiationError",
     "VersionedClient",
     "VersionedOpportunities",
 ]

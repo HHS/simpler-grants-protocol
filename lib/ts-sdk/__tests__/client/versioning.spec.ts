@@ -1,15 +1,17 @@
-import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { ZodError } from "zod";
 import { http, HttpResponse, setupServer } from "../utils/mock-fetch.js";
 import {
   ApiError,
   Client,
+  UnconfirmedVersionError,
   VersionConflictError,
   VersionError,
   VersionMalformedError,
   VersionMismatchError,
   VersionRetiredError,
   VersionUnsupportedError,
+  type VersionLifecycleEvent,
 } from "../../src/client/index.js";
 
 // =============================================================================
@@ -18,6 +20,10 @@ import {
 
 const BASE_URL = "https://api.example.org";
 const server = setupServer();
+// Confirms whatever version the request carried, like an ADR 0032 server
+const confirm = (request: Request) => ({
+  headers: { "CG-Version-Served": request.headers.get("CG-Version") ?? "" },
+});
 
 describe("Client version negotiation", () => {
   beforeAll(() => server.listen());
@@ -30,7 +36,7 @@ describe("Client version negotiation", () => {
       server.use(
         http.get("/common-grants/opportunities", ({ request }) => {
           received = request.headers.get("CG-Version");
-          return HttpResponse.json({});
+          return HttpResponse.json({}, confirm(request));
         })
       );
 
@@ -45,7 +51,7 @@ describe("Client version negotiation", () => {
       server.use(
         http.post("/common-grants/opportunities/search", ({ request }) => {
           received = request.headers.get("CG-Version");
-          return HttpResponse.json({});
+          return HttpResponse.json({}, confirm(request));
         })
       );
 
@@ -60,7 +66,7 @@ describe("Client version negotiation", () => {
       server.use(
         http.get("/common-grants/opportunities", ({ request }) => {
           received = request.headers.get("CG-Version");
-          return HttpResponse.json({});
+          return HttpResponse.json({}, confirm(request));
         })
       );
 
@@ -75,7 +81,7 @@ describe("Client version negotiation", () => {
       server.use(
         http.get("/common-grants/versions", ({ request }) => {
           received = request.headers.get("CG-Version");
-          return HttpResponse.json({});
+          return HttpResponse.json({}, confirm(request));
         })
       );
 
@@ -90,7 +96,7 @@ describe("Client version negotiation", () => {
       server.use(
         http.get("/custom/thing", ({ request }) => {
           received = request.headers.get("CG-Version");
-          return HttpResponse.json({});
+          return HttpResponse.json({}, confirm(request));
         })
       );
 
@@ -105,7 +111,7 @@ describe("Client version negotiation", () => {
       server.use(
         http.get("/common-grants/opportunities", ({ request }) => {
           received = request.headers.get("CG-Version");
-          return HttpResponse.json({});
+          return HttpResponse.json({}, confirm(request));
         })
       );
 
@@ -122,7 +128,7 @@ describe("Client version negotiation", () => {
       server.use(
         http.get("/common-grants/opportunities", ({ request }) => {
           received = request.headers.get("CG-Version");
-          return HttpResponse.json({});
+          return HttpResponse.json({}, confirm(request));
         })
       );
 
@@ -139,7 +145,7 @@ describe("Client version negotiation", () => {
       server.use(
         http.get("/common-grants/opportunities", ({ request }) => {
           received = request.headers.get("CG-Version");
-          return HttpResponse.json({});
+          return HttpResponse.json({}, confirm(request));
         })
       );
 
@@ -154,12 +160,15 @@ describe("Client version negotiation", () => {
       server.use(
         http.get("/common-grants/opportunities", ({ request }) => {
           received = request.headers.get("CG-Version");
-          return HttpResponse.json({
-            status: 200,
-            message: "Success",
-            items: [],
-            paginationInfo: { page: 1, pageSize: 10, totalItems: 0, totalPages: 0 },
-          });
+          return HttpResponse.json(
+            {
+              status: 200,
+              message: "Success",
+              items: [],
+              paginationInfo: { page: 1, pageSize: 10, totalItems: 0, totalPages: 0 },
+            },
+            confirm(request)
+          );
         })
       );
 
@@ -204,6 +213,20 @@ describe("Client version negotiation", () => {
       );
     });
 
+    it("rejects a served version with a leading zero", async () => {
+      server.use(
+        http.get("/common-grants/opportunities", () =>
+          HttpResponse.json({}, servedHeaders("0.6.01"))
+        )
+      );
+
+      const client = new Client({ baseUrl: BASE_URL, version: "0.6.0" });
+      const error = await client.get("/common-grants/opportunities").catch(e => e);
+
+      expect(error).toBeInstanceOf(VersionMismatchError);
+      expect(error.served).toBe("0.6.01");
+    });
+
     it("resolves when only the patch version differs", async () => {
       server.use(
         http.get("/common-grants/opportunities", () =>
@@ -217,14 +240,35 @@ describe("Client version negotiation", () => {
       expect(response.status).toBe(200);
     });
 
-    it("resolves when the response has no CG-Version-Served header", async () => {
+    it("does not treat a missing CG-Version-Served header as a mismatch", async () => {
       server.use(http.get("/common-grants/opportunities", () => HttpResponse.json({})));
 
-      const client = new Client({ baseUrl: BASE_URL, version: "0.6.0" });
+      const client = new Client({
+        baseUrl: BASE_URL,
+        version: "0.5.0",
+        unconfirmedVersion: "allow",
+      });
       const response = await client.get("/common-grants/opportunities");
 
       expect(response.status).toBe(200);
     });
+
+    it.each(["0.6", "0.6.0, 0.5.0"])(
+      "rejects malformed or folded CG-Version-Served header %s",
+      async served => {
+        server.use(
+          http.get("/common-grants/opportunities", () =>
+            HttpResponse.json({}, servedHeaders(served))
+          )
+        );
+
+        const client = new Client({ baseUrl: BASE_URL, version: "0.6.0" });
+        const error = await client.get("/common-grants/opportunities").catch(e => e);
+
+        expect(error).toBeInstanceOf(VersionMismatchError);
+        expect(error.served).toBe(served);
+      }
+    );
 
     it("resolves when no version is configured", async () => {
       server.use(
@@ -669,6 +713,600 @@ describe("Client version negotiation", () => {
       const client = new Client({ baseUrl: BASE_URL });
 
       await expect(client.getVersions()).rejects.toThrow(ZodError);
+    });
+  });
+  describe("unconfirmed versions", () => {
+    const page = {
+      status: 200,
+      message: "Success",
+      items: [],
+      paginationInfo: { page: 1, pageSize: 10, totalItems: 0, totalPages: 0 },
+    };
+    // A distinct base URL per test keeps the process-wide warning dedupe apart
+    let n = 0;
+    const freshUrl = () => `https://unconfirmed-${++n}.example.org`;
+
+    const unconfirmed = () =>
+      server.use(http.get("/common-grants/opportunities", () => HttpResponse.json(page)));
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it("throws UnconfirmedVersionError by default for 0.6.0", async () => {
+      unconfirmed();
+      const client = new Client({ baseUrl: freshUrl(), version: "0.6.0" });
+
+      const error = await client.get("/common-grants/opportunities").catch(e => e);
+
+      expect(error).toBeInstanceOf(UnconfirmedVersionError);
+      expect(error.requested).toBe("0.6.0");
+      expect(error.message).toContain("predates version negotiation");
+      expect(error.message).toContain("Access-Control-Expose-Headers");
+    });
+
+    it("throws for a blank CG-Version-Served header", async () => {
+      server.use(
+        http.get("/common-grants/opportunities", () =>
+          HttpResponse.json(page, { headers: { "CG-Version-Served": "  " } })
+        )
+      );
+      const client = new Client({ baseUrl: freshUrl(), version: "0.6.0" });
+
+      await expect(client.get("/common-grants/opportunities")).rejects.toThrow(
+        UnconfirmedVersionError
+      );
+    });
+
+    it("throws for versions after 0.6.0 too", async () => {
+      unconfirmed();
+      const client = new Client({ baseUrl: freshUrl(), version: "1.0.0" });
+
+      await expect(client.get("/common-grants/opportunities")).rejects.toThrow(
+        UnconfirmedVersionError
+      );
+    });
+
+    it("throws through a resource call", async () => {
+      unconfirmed();
+      const client = new Client({ baseUrl: freshUrl(), version: "0.6.0" });
+
+      await expect(client.opportunities.list({ page: 1 })).rejects.toThrow(UnconfirmedVersionError);
+    });
+
+    it("warns once per base URL and version by default below 0.6.0", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      unconfirmed();
+      const client = new Client({ baseUrl: freshUrl(), version: "0.5.0" });
+
+      const first = await client.get("/common-grants/opportunities");
+      await client.get("/common-grants/opportunities");
+
+      expect(first.status).toBe(200);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toContain("0.5.0");
+      expect(warn.mock.calls[0][0]).toContain("CG-Version-Served");
+    });
+
+    it('"error" throws below 0.6.0', async () => {
+      unconfirmed();
+      const client = new Client({
+        baseUrl: freshUrl(),
+        version: "0.5.0",
+        unconfirmedVersion: "error",
+      });
+
+      await expect(client.get("/common-grants/opportunities")).rejects.toThrow(
+        UnconfirmedVersionError
+      );
+    });
+
+    it('"warn" reads a 0.6.0 response with a warning', async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      unconfirmed();
+      const client = new Client({
+        baseUrl: freshUrl(),
+        version: "0.6.0",
+        unconfirmedVersion: "warn",
+      });
+
+      const response = await client.get("/common-grants/opportunities");
+
+      expect(response.status).toBe(200);
+      expect(warn).toHaveBeenCalledTimes(1);
+    });
+
+    it('"allow" reads the response silently', async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      unconfirmed();
+      const client = new Client({
+        baseUrl: freshUrl(),
+        version: "0.6.0",
+        unconfirmedVersion: "allow",
+      });
+
+      const response = await client.get("/common-grants/opportunities");
+
+      expect(response.status).toBe(200);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it("skips the check when no version was sent", async () => {
+      unconfirmed();
+      const client = new Client({ baseUrl: freshUrl() });
+
+      const response = await client.get("/common-grants/opportunities");
+
+      expect(response.status).toBe(200);
+    });
+
+    it("skips the check on routes outside /common-grants/", async () => {
+      server.use(http.get("/custom/thing", () => HttpResponse.json({})));
+      const client = new Client({ baseUrl: freshUrl(), version: "0.6.0" });
+
+      const response = await client.fetch("/custom/thing", { headers: { "CG-Version": "0.6.0" } });
+
+      expect(response.status).toBe(200);
+    });
+
+    it("skips the check on error responses", async () => {
+      server.use(
+        http.get("/common-grants/opportunities", () =>
+          HttpResponse.json({ status: 404, message: "Not found", errors: [] }, { status: 404 })
+        )
+      );
+      const client = new Client({ baseUrl: freshUrl(), version: "0.6.0" });
+
+      const response = await client.get("/common-grants/opportunities");
+
+      expect(response.status).toBe(404);
+    });
+
+    it("rejects an invalid unconfirmedVersion", () => {
+      expect(
+        () =>
+          new Client({
+            baseUrl: BASE_URL,
+            unconfirmedVersion: "sometimes" as never,
+          })
+      ).toThrow(/unconfirmedVersion/);
+    });
+  });
+
+  describe("version lifecycle", () => {
+    const deprecated = {
+      Deprecation: "@1767225600",
+      Sunset: "Wed, 30 Jun 2027 00:00:00 GMT",
+      Link: [
+        '<https://api.example.org/docs/deprecation>; rel="deprecation"',
+        '<https://api.example.org/docs/sunset>; rel=sunset; type="text/html"',
+        '<https://api.example.org/common-grants/versions>; rel="successor-version version-history"',
+      ].join(", "),
+      "CG-Version-Served": "0.5.0",
+    };
+    let n = 0;
+    const freshUrl = () => `https://lifecycle-${++n}.example.org`;
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it("passes a parsed event to onVersionLifecycle on every response", async () => {
+      server.use(
+        http.get("/common-grants/opportunities", () =>
+          HttpResponse.json({}, { headers: deprecated })
+        )
+      );
+      const events: VersionLifecycleEvent[] = [];
+      const baseUrl = freshUrl();
+      const client = new Client({
+        baseUrl,
+        version: "0.5.0",
+        onVersionLifecycle: e => events.push(e),
+      });
+
+      await client.get("/common-grants/opportunities?page=2");
+      await client.get("/common-grants/opportunities");
+
+      expect(events).toHaveLength(2);
+      const [event] = events;
+      expect(event.baseUrl).toBe(baseUrl);
+      expect(event.path).toBe("/common-grants/opportunities");
+      expect(event.status).toBe(200);
+      expect(event.requestedVersion).toBe("0.5.0");
+      expect(event.servedVersion).toBe("0.5.0");
+      expect(event.signals).toEqual([
+        "deprecation",
+        "sunset",
+        "successor-version",
+        "version-history",
+      ]);
+      expect(event.deprecation?.raw).toBe("@1767225600");
+      expect(event.deprecation?.date?.toISOString()).toBe("2026-01-01T00:00:00.000Z");
+      expect(event.sunset?.date?.toISOString()).toBe("2027-06-30T00:00:00.000Z");
+      expect(event.links).toEqual({
+        deprecation: "https://api.example.org/docs/deprecation",
+        sunset: "https://api.example.org/docs/sunset",
+        "successor-version": "https://api.example.org/common-grants/versions",
+        "version-history": "https://api.example.org/common-grants/versions",
+      });
+    });
+
+    it("keeps an unparseable Deprecation value as raw", async () => {
+      server.use(
+        http.get("/common-grants/opportunities", () =>
+          HttpResponse.json({}, { headers: { Deprecation: "true" } })
+        )
+      );
+      const events: VersionLifecycleEvent[] = [];
+      const client = new Client({ baseUrl: freshUrl(), onVersionLifecycle: e => events.push(e) });
+
+      await client.get("/common-grants/opportunities");
+
+      expect(events[0].signals).toEqual(["deprecation"]);
+      expect(events[0].deprecation).toEqual({ raw: "true" });
+      expect(events[0].requestedVersion).toBeUndefined();
+    });
+
+    it("keeps an out-of-range Deprecation timestamp as raw without throwing under default logging", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      server.use(
+        http.get("/common-grants/opportunities", () =>
+          HttpResponse.json({}, { headers: { Deprecation: "@99999999999999" } })
+        )
+      );
+      const events: VersionLifecycleEvent[] = [];
+      const defaultClient = new Client({ baseUrl: freshUrl() });
+      const callbackClient = new Client({
+        baseUrl: freshUrl(),
+        onVersionLifecycle: e => events.push(e),
+      });
+
+      await expect(defaultClient.get("/common-grants/opportunities")).resolves.toBeDefined();
+      await callbackClient.get("/common-grants/opportunities");
+
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toContain("(@99999999999999)");
+      expect(events[0].deprecation).toEqual({ raw: "@99999999999999" });
+      warn.mockRestore();
+    });
+
+    it("ignores unrelated Link relations", async () => {
+      server.use(
+        http.get("/common-grants/opportunities", () =>
+          HttpResponse.json({}, { headers: { Link: '<https://x.example/next>; rel="next"' } })
+        )
+      );
+      const callback = vi.fn();
+      const client = new Client({ baseUrl: freshUrl(), onVersionLifecycle: callback });
+
+      await client.get("/common-grants/opportunities");
+
+      expect(callback).not.toHaveBeenCalled();
+    });
+
+    it("does not report lifecycle headers on routes outside /common-grants/", async () => {
+      server.use(http.get("/custom/thing", () => HttpResponse.json({}, { headers: deprecated })));
+      const callback = vi.fn();
+      const client = new Client({ baseUrl: freshUrl(), onVersionLifecycle: callback });
+
+      await client.get("/custom/thing");
+
+      expect(callback).not.toHaveBeenCalled();
+    });
+
+    it("logs once per base URL, served version, and signal by default", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      server.use(
+        http.get("/common-grants/opportunities", () =>
+          HttpResponse.json({}, { headers: deprecated })
+        )
+      );
+      const baseUrl = freshUrl();
+      const client = new Client({ baseUrl, version: "0.5.0" });
+
+      await client.get("/common-grants/opportunities");
+      await client.get("/common-grants/opportunities");
+      await new Client({ baseUrl, version: "0.5.0" }).get("/common-grants/opportunities");
+
+      // One warning each for deprecation, sunset, and successor-version;
+      // version-history alone doesn't warn
+      expect(warn).toHaveBeenCalledTimes(3);
+      expect(warn.mock.calls[0][0]).toContain("is deprecated");
+      expect(warn.mock.calls[0][0]).toContain(baseUrl);
+      expect(warn.mock.calls[1][0]).toContain("sunset");
+      expect(warn.mock.calls[2][0]).toContain("has a successor version");
+      // The successor URL appears only in its own warning
+      expect(warn.mock.calls[0][0]).not.toContain("common-grants/versions");
+      expect(warn.mock.calls[1][0]).not.toContain("common-grants/versions");
+    });
+
+    it("warns once on an ADR 0032 default-change notice", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      server.use(
+        http.get("/common-grants/opportunities", () =>
+          HttpResponse.json(
+            {},
+            {
+              headers: {
+                "CG-Version-Served": "0.4.0",
+                Link: [
+                  '<https://api.example.org/common-grants/versions/0.5.0>; rel="successor-version"',
+                  '<https://api.example.org/common-grants/versions>; rel="version-history"',
+                ].join(", "),
+              },
+            }
+          )
+        )
+      );
+      const baseUrl = freshUrl();
+      const client = new Client({ baseUrl });
+
+      await client.get("/common-grants/opportunities");
+      await client.get("/common-grants/opportunities");
+
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toBe(
+        `[@common-grants/sdk] Protocol version 0.4.0 at ${baseUrl} has a successor version ` +
+          "(https://api.example.org/common-grants/versions/0.5.0); " +
+          "see https://api.example.org/common-grants/versions. " +
+          "Pass onVersionLifecycle to handle this, or null to silence it."
+      );
+    });
+
+    it("passes a version-history-only link to the callback without default warnings", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      server.use(
+        http.get("/common-grants/opportunities", () =>
+          HttpResponse.json(
+            {},
+            {
+              headers: {
+                Link: '<https://api.example.org/common-grants/versions>; rel="version-history"',
+              },
+            }
+          )
+        )
+      );
+      const events: VersionLifecycleEvent[] = [];
+
+      await new Client({ baseUrl: freshUrl(), onVersionLifecycle: e => events.push(e) }).get(
+        "/common-grants/opportunities"
+      );
+      await new Client({ baseUrl: freshUrl() }).get("/common-grants/opportunities");
+
+      expect(events).toHaveLength(1);
+      expect(events[0].signals).toEqual(["version-history"]);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it("drops a malformed CG-Version-Served in default-version mode", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      let i = 0;
+      server.use(
+        http.get("/common-grants/opportunities", () =>
+          HttpResponse.json(
+            {},
+            { headers: { Deprecation: "@1767225600", "CG-Version-Served": `evil-${++i}` } }
+          )
+        )
+      );
+      const events: VersionLifecycleEvent[] = [];
+      const baseUrl = freshUrl();
+
+      const callbackClient = new Client({ baseUrl, onVersionLifecycle: e => events.push(e) });
+      await callbackClient.get("/common-grants/opportunities");
+      await callbackClient.get("/common-grants/opportunities");
+      const defaultClient = new Client({ baseUrl });
+      await defaultClient.get("/common-grants/opportunities");
+      await defaultClient.get("/common-grants/opportunities");
+
+      expect(events.map(e => e.servedVersion)).toEqual([undefined, undefined]);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toContain("Protocol version default");
+    });
+
+    it("logs again for another base URL", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      server.use(
+        http.get("/common-grants/opportunities", () =>
+          HttpResponse.json({}, { headers: { Deprecation: "@1767225600" } })
+        )
+      );
+
+      await new Client({ baseUrl: freshUrl() }).get("/common-grants/opportunities");
+      await new Client({ baseUrl: freshUrl() }).get("/common-grants/opportunities");
+
+      expect(warn).toHaveBeenCalledTimes(2);
+    });
+
+    it("null turns the default logging off", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      server.use(
+        http.get("/common-grants/opportunities", () =>
+          HttpResponse.json({}, { headers: deprecated })
+        )
+      );
+      const client = new Client({
+        baseUrl: freshUrl(),
+        version: "0.5.0",
+        onVersionLifecycle: null,
+      });
+
+      await client.get("/common-grants/opportunities");
+
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it.each(["version.unsupported", "version.retired"])(
+      "does not report lifecycle headers on a %s rejection",
+      async code => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        server.use(
+          http.get("/common-grants/opportunities", () =>
+            HttpResponse.json(
+              {
+                status: 406,
+                message: "Version error",
+                errors: [
+                  {
+                    code,
+                    field: "CG-Version",
+                    message: "Version 0.4.0 is not supported",
+                    requested: "0.4.0",
+                    scope: "deployment",
+                    sunset: "2026-06-30T00:00:00Z",
+                    supported: ["0.6.0"],
+                    defaultVersion: "0.6.0",
+                  },
+                ],
+              },
+              { status: 406, headers: { ...deprecated, "CG-Version-Served": "0.6.0" } }
+            )
+          )
+        );
+        const callback = vi.fn();
+
+        await expect(
+          new Client({
+            baseUrl: freshUrl(),
+            version: "0.4.0",
+            onVersionLifecycle: callback,
+          }).get("/common-grants/opportunities")
+        ).rejects.toThrow(VersionUnsupportedError);
+        await expect(
+          new Client({ baseUrl: freshUrl(), version: "0.4.0" }).get("/common-grants/opportunities")
+        ).rejects.toThrow(VersionUnsupportedError);
+
+        expect(callback).not.toHaveBeenCalled();
+        expect(warn).not.toHaveBeenCalled();
+      }
+    );
+
+    it.each(["0.6.0", "0.5.01", "0.5.0, 0.5.1"])(
+      "does not report lifecycle headers when CG-Version-Served is %s for 0.5.0",
+      async served => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        server.use(
+          http.get("/common-grants/opportunities", () =>
+            HttpResponse.json({}, { headers: { ...deprecated, "CG-Version-Served": served } })
+          )
+        );
+        const callback = vi.fn();
+
+        await expect(
+          new Client({
+            baseUrl: freshUrl(),
+            version: "0.5.0",
+            onVersionLifecycle: callback,
+          }).get("/common-grants/opportunities")
+        ).rejects.toThrow(VersionMismatchError);
+        await expect(
+          new Client({ baseUrl: freshUrl(), version: "0.5.0" }).get("/common-grants/opportunities")
+        ).rejects.toThrow(VersionMismatchError);
+
+        expect(callback).not.toHaveBeenCalled();
+        expect(warn).not.toHaveBeenCalled();
+      }
+    );
+
+    it("does not report lifecycle headers on an unconfirmed response that throws", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      server.use(
+        http.get("/common-grants/opportunities", () =>
+          HttpResponse.json({}, { headers: { Deprecation: "@1767225600" } })
+        )
+      );
+      const callback = vi.fn();
+
+      await expect(
+        new Client({
+          baseUrl: freshUrl(),
+          version: "0.6.0",
+          unconfirmedVersion: "error",
+          onVersionLifecycle: callback,
+        }).get("/common-grants/opportunities")
+      ).rejects.toThrow(UnconfirmedVersionError);
+      await expect(
+        new Client({ baseUrl: freshUrl(), version: "0.6.0", unconfirmedVersion: "error" }).get(
+          "/common-grants/opportunities"
+        )
+      ).rejects.toThrow(UnconfirmedVersionError);
+
+      expect(callback).not.toHaveBeenCalled();
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it("reports lifecycle headers on error responses", async () => {
+      server.use(
+        http.get("/common-grants/opportunities", () =>
+          HttpResponse.json(
+            { status: 404, message: "Not found", errors: [] },
+            { status: 404, headers: { Sunset: "Wed, 30 Jun 2027 00:00:00 GMT" } }
+          )
+        )
+      );
+      const events: VersionLifecycleEvent[] = [];
+      const client = new Client({ baseUrl: freshUrl(), onVersionLifecycle: e => events.push(e) });
+
+      await client.get("/common-grants/opportunities");
+
+      expect(events[0].status).toBe(404);
+      expect(events[0].signals).toEqual(["sunset"]);
+    });
+
+    it("logs callback exceptions without failing a successful response", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      server.use(
+        http.get("/common-grants/opportunities", () =>
+          HttpResponse.json({}, { headers: deprecated })
+        )
+      );
+      const client = new Client({
+        baseUrl: freshUrl(),
+        version: "0.5.0",
+        onVersionLifecycle: () => {
+          throw new Error("cb boom");
+        },
+      });
+
+      const response = await client.get("/common-grants/opportunities");
+
+      expect(response.status).toBe(200);
+      expect(warn).toHaveBeenCalledWith(
+        "[@common-grants/sdk] onVersionLifecycle callback failed:",
+        expect.any(Error)
+      );
+    });
+
+    it("logs a rejected async callback without an unhandled rejection", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const unhandled = vi.fn();
+      process.on("unhandledRejection", unhandled);
+      server.use(
+        http.get("/common-grants/opportunities", () =>
+          HttpResponse.json({}, { headers: deprecated })
+        )
+      );
+      const failure = new Error("async boom");
+      const client = new Client({
+        baseUrl: freshUrl(),
+        version: "0.5.0",
+        onVersionLifecycle: async () => {
+          throw failure;
+        },
+      });
+
+      try {
+        const response = await client.get("/common-grants/opportunities");
+        // Let the rejection settle and any unhandled-rejection event fire
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        expect(response.status).toBe(200);
+        expect(warn).toHaveBeenCalledWith(
+          "[@common-grants/sdk] onVersionLifecycle callback failed:",
+          failure
+        );
+        expect(unhandled).not.toHaveBeenCalled();
+      } finally {
+        process.off("unhandledRejection", unhandled);
+      }
     });
   });
 });
