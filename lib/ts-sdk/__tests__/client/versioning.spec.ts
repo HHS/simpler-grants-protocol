@@ -375,6 +375,7 @@ describe("Client version negotiation", () => {
 
         expect(error).toBeInstanceOf(type);
         expect(error).toBeInstanceOf(VersionError);
+        expect(error).toBeInstanceOf(ApiError);
         expect(error).toBeInstanceOf(Error);
         expect(error.name).toBe(name);
         expect(error.code).toBe(code);

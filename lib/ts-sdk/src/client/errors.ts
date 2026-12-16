@@ -21,6 +21,18 @@ function truncate(text: string): string {
   return text.length <= MAX_MESSAGE_LENGTH ? text : `${text.slice(0, MAX_MESSAGE_LENGTH)}...`;
 }
 
+/**
+ * Sets `status` on a parsed JSON error body to the HTTP status, so a missing or
+ * stale body status doesn't fail or mislead schema validation. Anything other
+ * than a plain object (strings, `null`, arrays) is returned unchanged.
+ *
+ * @internal
+ */
+export function withHttpStatus(body: unknown, status: number): unknown {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) return body;
+  return { ...body, status };
+}
+
 // =============================================================================
 // ApiError
 // =============================================================================
@@ -74,7 +86,7 @@ export class ApiError extends Error {
     }
     let error: ErrorResponse | undefined;
     try {
-      const parsed = ErrorSchema.safeParse(JSON.parse(text));
+      const parsed = ErrorSchema.safeParse(withHttpStatus(JSON.parse(text), response.status));
       if (parsed.success) error = parsed.data;
     } catch {
       // Not JSON (e.g. a gateway's HTML page)

@@ -66,6 +66,32 @@ describe("ApiError", () => {
     expect(error.error?.errors).toEqual([{ trace: "abc" }]);
   });
 
+  it("uses the HTTP status over a stale status in the body", async () => {
+    server.use(
+      http.get(`/common-grants/opportunities/${OPP_ID}`, () =>
+        HttpResponse.json({ status: 200, message: "boom", errors: [] }, { status: 500 })
+      )
+    );
+
+    const error = await rejection(client().opportunities.get(OPP_ID));
+
+    expect(error.status).toBe(500);
+    expect(error.error?.status).toBe(500);
+  });
+
+  it("parses a body with no status, using the HTTP status", async () => {
+    server.use(
+      http.get(`/common-grants/opportunities/${OPP_ID}`, () =>
+        HttpResponse.json({ message: "boom", errors: [] }, { status: 500 })
+      )
+    );
+
+    const error = await rejection(client().opportunities.get(OPP_ID));
+
+    expect(error.error).toEqual({ status: 500, message: "boom", errors: [] });
+    expect(error.message).toBe(`Failed to get opportunity ${OPP_ID}: 500 boom`);
+  });
+
   it("falls back to the raw text on a non-JSON body", async () => {
     server.use(
       http.post("/common-grants/opportunities/search", () =>

@@ -56,8 +56,9 @@ class APIError(Exception):
 class VersionError(APIError):
     """Raised when the API rejects the requested protocol version (ADR 0032).
 
-    Branch on ``code``; retry with a version from ``supported``. Treat
-    ``version.retired`` and ``version.unsupported`` the same way.
+    Branch on the subclass or ``code``; retry with a version from ``supported``.
+    ``VersionRetiredError`` subclasses ``VersionUnsupportedError``, so one check
+    covers both.
 
     Attributes:
         error: The full error response

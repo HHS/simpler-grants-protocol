@@ -323,7 +323,7 @@ const results = await client.opportunities.search({
 
 ### Errors
 
-Every resource method throws an `ApiError` when the API answers with a non-2xx status. It carries the `status`, the response `headers`, and `error`, the parsed [error body](../schemas/README.md) when the response matched `ErrorSchema`. A body that isn't a JSON error envelope, such as a proxy's HTML page, leaves `error` undefined and puts the raw text, or the status text, in `message`.
+Every resource method throws an `ApiError` when the API answers with a non-2xx status. It carries the `status`, the response `headers`, and `error`, the parsed [error body](../schemas/README.md#generic-response-schemas) when the response matched `ErrorSchema`. `err.error.status` is always the HTTP status of the response, even when the body's own `status` is missing or different. A body that isn't a JSON error envelope, such as a proxy's HTML page, leaves `error` undefined and puts the raw text, or the status text, in `message`.
 
 ```ts
 import { ApiError } from "@common-grants/sdk/client";

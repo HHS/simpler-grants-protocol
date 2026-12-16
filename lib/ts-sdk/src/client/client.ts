@@ -14,7 +14,7 @@ import {
   VersionErrorResponseSchema,
 } from "../schemas/index.js";
 import { parseBatch, type OnParseError, type ParseFailure } from "./results.js";
-import { ApiError, VersionMismatchError, createVersionError } from "./errors.js";
+import { ApiError, VersionMismatchError, createVersionError, withHttpStatus } from "./errors.js";
 import type { Paginated, VersionDiscovery } from "../types.js";
 import type { z } from "zod";
 
@@ -191,7 +191,7 @@ export class Client {
     } catch {
       return;
     }
-    const parsed = VersionErrorResponseSchema.safeParse(body);
+    const parsed = VersionErrorResponseSchema.safeParse(withHttpStatus(body, response.status));
     if (parsed.success) {
       throw createVersionError(
         response.status,
