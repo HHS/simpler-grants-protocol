@@ -163,15 +163,16 @@ class GeneratedCommonGrantsBase(CommonGrantsBaseModel):
     ) -> Self:
         """Enforce protocol-version boundaries and clean same-version promotion.
 
-        - Cross-version generated model instances are rejected rather than read
-          through ``from_attributes=True`` (which would silently turn unset
-          optional fields into ``None`` or drop version-specific fields).
+        - Model instances from another version, or from any model outside the
+          generated tree, are rejected rather than read through
+          ``from_attributes=True`` (which would silently turn unset optional
+          fields into ``None`` or drop version-specific fields).
         - Same-version model instances (e.g. promoting ``OpportunityBase`` to
           ``OpportunityDetails`` or re-validating with a typed custom-fields
           container) are round-tripped through the wire representation so unset
           optional fields remain unset.
         """
-        if isinstance(data, CommonGrantsBaseModel) and not isinstance(data, cls):
+        if isinstance(data, BaseModel) and not isinstance(data, cls):
             target_ver = _generated_version(cls)
             if target_ver is not None:
                 from common_grants_sdk.schemas.pydantic.fields.custom import (
