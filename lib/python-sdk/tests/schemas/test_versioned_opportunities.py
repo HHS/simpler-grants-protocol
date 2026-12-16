@@ -15,7 +15,7 @@ from typing import Any, Optional
 
 import pytest
 import yaml
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from common_grants_sdk.extensions import CustomField, CustomFieldSet
 from common_grants_sdk.extensions.specs import CustomFieldSpec
@@ -635,6 +635,51 @@ class TestCustomFields:
                 "value": "hi",
             },
         }
+
+    def test_with_custom_fields_rejects_other_version_custom_field_instances(self):
+        from common_grants_sdk.schemas.generated import v0_4_0, v0_5_0
+
+        model = v0_5.OpportunityBase.with_custom_fields(
+            custom_fields={
+                "priorityScore": CustomFieldSpec(
+                    field_type=CustomFieldType.INTEGER, value=int
+                )
+            },
+            model_name="VersionedOpportunityOtherVersion",
+        )
+        for key in ("priorityScore", "extraNote"):
+            entry = {"name": key, "fieldType": "integer", "value": 7}
+            with pytest.raises(ValidationError, match="go through the wire"):
+                model.model_validate(
+                    {
+                        **MINIMAL_OPPORTUNITY,
+                        "customFields": {key: v0_4_0.CustomField.model_validate(entry)},
+                    }
+                )
+            same = model.model_validate(
+                {
+                    **MINIMAL_OPPORTUNITY,
+                    "customFields": {key: v0_5_0.CustomField.model_validate(entry)},
+                }
+            )
+            assert same.get_custom_field_value(key, int) == 7
+
+        class CustomField(BaseModel):  # an unrelated model with the same name
+            name: str
+            field_type: str
+            value: int
+
+        with pytest.raises(ValidationError):
+            model.model_validate(
+                {
+                    **MINIMAL_OPPORTUNITY,
+                    "customFields": {
+                        "extraNote": CustomField(
+                            name="extraNote", field_type="integer", value=7
+                        )
+                    },
+                }
+            )
 
 
 class TestCrossVersionRejection:
