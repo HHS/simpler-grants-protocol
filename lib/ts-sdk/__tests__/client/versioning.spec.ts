@@ -964,12 +964,13 @@ describe("Client version negotiation", () => {
       expect(warn).toHaveBeenCalledTimes(1);
       expect(warn.mock.calls[0][0]).toContain("(@99999999999999)");
       expect(events[0].deprecation).toEqual({ raw: "@99999999999999" });
-      warn.mockRestore();
     });
 
     it.each([
       ["1", undefined],
       ["2027", undefined],
+      ["Tue, 01 Jan 2030 00:00:00 +0500", undefined],
+      ["01 Jan 2030 00:00:00 GMT", undefined],
       ["Sun Nov  6 08:49:37 1994", "1994-11-06T08:49:37.000Z"],
       ["Sunday, 06-Nov-94 08:49:37 GMT", "1994-11-06T08:49:37.000Z"],
     ])("parses Sunset %j only as an RFC 9110 HTTP-date", async (raw, expected) => {

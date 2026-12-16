@@ -89,9 +89,19 @@ OnVersionLifecycle = Union[VersionLifecycleHandler, Literal[False], None]
 turn the default logging off."""
 
 
+# The three RFC 9110 HTTP-date forms, matching the TypeScript SDK; anything else is kept raw
+_IMF_OR_RFC850_DATE = re.compile(
+    r"[A-Za-z]{3,9}, \d{2}[ -][A-Za-z]{3}[ -]\d{2,4} \d{2}:\d{2}:\d{2} GMT"
+)
+_ASCTIME_DATE = re.compile(r"[A-Za-z]{3} [A-Za-z]{3} [ \d]\d \d{2}:\d{2}:\d{2} \d{4}")
+
+
 def _parse_http_date(raw: str) -> VersionLifecycleDate:
+    value = raw.strip()
+    if not (_IMF_OR_RFC850_DATE.fullmatch(value) or _ASCTIME_DATE.fullmatch(value)):
+        return VersionLifecycleDate(raw=raw)
     try:
-        parsed = parsedate_to_datetime(raw.strip())
+        parsed = parsedate_to_datetime(value)
     except (OverflowError, TypeError, ValueError, IndexError):
         return VersionLifecycleDate(raw=raw)
     if parsed.tzinfo is None:
@@ -141,8 +151,8 @@ def read_lifecycle(
     requested_version: Optional[str],
 ) -> Optional[VersionLifecycleEvent]:
     """Build a lifecycle event from response headers, or None when there is none."""
-    deprecation_header = headers.get("Deprecation")
-    sunset_header = headers.get("Sunset")
+    deprecation_header = (headers.get("Deprecation") or "").strip()
+    sunset_header = (headers.get("Sunset") or "").strip()
     # httpx joins repeated Link headers into one comma-separated value
     link_header = headers.get("Link")
     links = _parse_links(link_header) if link_header else {}

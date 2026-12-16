@@ -17,6 +17,7 @@ from .exceptions import (
 from .lifecycle import (
     VersionLifecycleDate,
     VersionLifecycleEvent,
+    VersionLifecycleHandler,
     VersionLifecycleSignal,
 )
 from .results import ListResult, ParseFailure, SearchResult, parse_batch
@@ -36,6 +37,7 @@ __all__ = [
     "VersionError",
     "VersionLifecycleDate",
     "VersionLifecycleEvent",
+    "VersionLifecycleHandler",
     "VersionLifecycleSignal",
     "VersionMalformedError",
     "VersionMismatchError",

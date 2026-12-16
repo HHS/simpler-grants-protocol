@@ -713,6 +713,26 @@ class TestVersionLifecycle:
         assert events[0].deprecation.date is None
         assert events[0].requested_version is None
 
+    def test_whitespace_only_deprecation_is_ignored(self, make_client, caplog):
+        """A whitespace-only Deprecation header makes no event and no warning."""
+        events: list[VersionLifecycleEvent] = []
+        client, _ = make_client(
+            lambda r: httpx.Response(
+                200, json=_empty_page(), headers={"Deprecation": "   "}
+            ),
+            on_version_lifecycle=events.append,
+        )
+        default_client, _ = make_client(
+            lambda r: httpx.Response(
+                200, json=_empty_page(), headers={"Deprecation": "   "}
+            )
+        )
+        with caplog.at_level(logging.WARNING, logger="common_grants_sdk.client"):
+            client.get("/common-grants/opportunities")
+            default_client.get("/common-grants/opportunities")
+        assert events == []
+        assert caplog.records == []
+
     def test_unrelated_link_relations_are_ignored(self, make_client):
         """A Link with only other relations isn't a lifecycle signal."""
         events: list[VersionLifecycleEvent] = []
@@ -959,6 +979,8 @@ class TestVersionLifecycle:
         [
             ("1", None),
             ("2027", None),
+            ("Tue, 01 Jan 2030 00:00:00 +0500", None),
+            ("01 Jan 2030 00:00:00 GMT", None),
             ("Sun Nov  6 08:49:37 1994", "1994-11-06T08:49:37+00:00"),
         ],
     )

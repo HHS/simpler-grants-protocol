@@ -143,6 +143,12 @@ describe("resolveConfig", () => {
     expect(config.baseUrl).toBe("https://api.example.org");
   });
 
+  it("throws if onVersionLifecycle is not a function, null, or undefined", () => {
+    const config = { baseUrl: BASE_URL, onVersionLifecycle: false } as unknown as ClientConfig;
+
+    expect(() => resolveConfig(config)).toThrow("Invalid onVersionLifecycle");
+  });
+
   // ===========================================================================
   // Protocol version
   // ===========================================================================

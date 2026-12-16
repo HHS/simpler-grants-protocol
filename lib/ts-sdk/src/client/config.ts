@@ -119,6 +119,7 @@ function getEnvInt(name: string): number | undefined {
  * @throws {Error} If baseUrl is not a valid URL using http:// or https://
  * @throws {Error} If version is not a MAJOR.MINOR.PATCH protocol version
  * @throws {Error} If unconfirmedVersion is not "error", "warn", or "allow"
+ * @throws {Error} If onVersionLifecycle is not a function, null, or undefined
  */
 export function resolveConfig(config: ClientConfig): ResolvedConfig {
   // Resolve baseUrl from config or env var
@@ -148,6 +149,17 @@ export function resolveConfig(config: ClientConfig): ResolvedConfig {
   if (unconfirmedVersion !== undefined && !UNCONFIRMED_POLICIES.includes(unconfirmedVersion)) {
     throw new Error(
       `Invalid unconfirmedVersion: "${String(unconfirmedVersion)}". Must be "error", "warn", or "allow".`
+    );
+  }
+
+  const { onVersionLifecycle } = config;
+  if (
+    onVersionLifecycle !== undefined &&
+    onVersionLifecycle !== null &&
+    typeof onVersionLifecycle !== "function"
+  ) {
+    throw new Error(
+      `Invalid onVersionLifecycle: ${String(onVersionLifecycle)}. Must be a function, null, or undefined.`
     );
   }
 

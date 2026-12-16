@@ -259,6 +259,9 @@ class VersionedClient(Generic[BaseT, DetailsT]):
         config, auth and connection pool, like ``for_version``; this client is
         left unchanged.
 
+        In Python the return type doesn't narrow on ``protocol_version`` yet;
+        callers who need a precise type should re-pin with ``for_version(...)``.
+
         Raises:
             VersionNegotiationError: ``discovery_not_found`` if the API has no
                 discovery document (404); ``no_supported_version`` if it lists no

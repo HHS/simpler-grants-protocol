@@ -136,7 +136,6 @@ export function readLifecycle(
 const MAX_LOGGED = 1024;
 const loggedLifecycle = new Set<string>();
 
-// Records `key` and reports whether this is its first appearance
 function firstTime(key: string): boolean {
   if (loggedLifecycle.has(key)) return false;
   if (loggedLifecycle.size >= MAX_LOGGED) {
