@@ -42,6 +42,14 @@ export interface VersionLifecycleEvent {
   links: Partial<Record<VersionLifecycleSignal, string>>;
 }
 
+/**
+ * A callback for lifecycle events. It may be async: a function returning a
+ * promise fits a `void` return, and the client logs a rejection instead of
+ * throwing it. (`void | Promise<void>` would reject sync callbacks that return
+ * a value, such as `e => events.push(e)`.)
+ */
+export type VersionLifecycleHandler = (event: VersionLifecycleEvent) => void;
+
 const LINK_RELATIONS: readonly VersionLifecycleSignal[] = [
   "deprecation",
   "sunset",
@@ -60,8 +68,16 @@ function parseDeprecation(raw: string): VersionLifecycleDate {
   return parseHttpDate(raw);
 }
 
+// The three RFC 9110 HTTP-date forms; anything else is kept raw, as in the Python SDK
+const IMF_OR_RFC850_DATE = /^[A-Za-z]{3,9}, \d{2}[ -][A-Za-z]{3}[ -]\d{2,4} \d{2}:\d{2}:\d{2} GMT$/;
+const ASCTIME_DATE = /^[A-Za-z]{3} [A-Za-z]{3} [ \d]\d \d{2}:\d{2}:\d{2} \d{4}$/;
+
 function parseHttpDate(raw: string): VersionLifecycleDate {
-  const time = Date.parse(raw.trim());
+  const value = raw.trim();
+  let time = NaN;
+  if (IMF_OR_RFC850_DATE.test(value)) time = Date.parse(value);
+  // asctime carries no zone; HTTP-dates are always UTC
+  else if (ASCTIME_DATE.test(value)) time = Date.parse(`${value} GMT`);
   return Number.isNaN(time) ? { raw } : { raw, date: new Date(time) };
 }
 

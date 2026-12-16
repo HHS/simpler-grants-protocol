@@ -967,6 +967,26 @@ describe("Client version negotiation", () => {
       warn.mockRestore();
     });
 
+    it.each([
+      ["1", undefined],
+      ["2027", undefined],
+      ["Sun Nov  6 08:49:37 1994", "1994-11-06T08:49:37.000Z"],
+      ["Sunday, 06-Nov-94 08:49:37 GMT", "1994-11-06T08:49:37.000Z"],
+    ])("parses Sunset %j only as an RFC 9110 HTTP-date", async (raw, expected) => {
+      server.use(
+        http.get("/common-grants/opportunities", () =>
+          HttpResponse.json({}, { headers: { Sunset: raw } })
+        )
+      );
+      const events: VersionLifecycleEvent[] = [];
+      const client = new Client({ baseUrl: freshUrl(), onVersionLifecycle: e => events.push(e) });
+
+      await client.get("/common-grants/opportunities");
+
+      expect(events[0].sunset?.raw).toBe(raw);
+      expect(events[0].sunset?.date?.toISOString()).toBe(expected);
+    });
+
     it("ignores unrelated Link relations", async () => {
       server.use(
         http.get("/common-grants/opportunities", () =>

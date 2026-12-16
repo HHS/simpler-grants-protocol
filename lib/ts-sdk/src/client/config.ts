@@ -3,7 +3,7 @@
  */
 
 import { ProtocolVersionSchema } from "../schemas/zod/types.js";
-import type { VersionLifecycleEvent } from "./lifecycle.js";
+import type { VersionLifecycleHandler } from "./lifecycle.js";
 
 // =============================================================================
 // Constants
@@ -69,10 +69,7 @@ export interface ClientConfig {
    * `successor-version`); a `version-history` link alone reaches only a
    * configured callback. Pass `null` to turn the default logging off.
    */
-  onVersionLifecycle?:
-    | ((event: VersionLifecycleEvent) => void)
-    | ((event: VersionLifecycleEvent) => Promise<void>)
-    | null;
+  onVersionLifecycle?: VersionLifecycleHandler | null;
 }
 
 /** How the client treats a successful response with no `CG-Version-Served`. */
@@ -88,10 +85,7 @@ export interface ResolvedConfig {
   maxItems: number;
   version?: string;
   unconfirmedVersion?: UnconfirmedVersionPolicy;
-  onVersionLifecycle?:
-    | ((event: VersionLifecycleEvent) => void)
-    | ((event: VersionLifecycleEvent) => Promise<void>)
-    | null;
+  onVersionLifecycle?: VersionLifecycleHandler | null;
 }
 
 // =============================================================================

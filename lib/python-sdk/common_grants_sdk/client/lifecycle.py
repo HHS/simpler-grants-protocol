@@ -16,7 +16,7 @@ import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
-from typing import Callable, Literal, Optional, Union
+from typing import Callable, Literal, Optional, Union, get_args
 
 import httpx
 from pydantic import TypeAdapter, ValidationError
@@ -41,12 +41,7 @@ def is_protocol_version(value: str) -> bool:
     return True
 
 
-_SIGNALS: tuple[VersionLifecycleSignal, ...] = (
-    "deprecation",
-    "sunset",
-    "successor-version",
-    "version-history",
-)
+_SIGNALS: tuple[VersionLifecycleSignal, ...] = get_args(VersionLifecycleSignal)
 
 
 @dataclass(frozen=True)

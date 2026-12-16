@@ -954,6 +954,43 @@ class TestVersionLifecycle:
         assert client.get("/common-grants/opportunities").status_code == 200
         assert events[0].sunset == VersionLifecycleDate(raw=raw, date=None)
 
+    @pytest.mark.parametrize(
+        "raw,expected",
+        [
+            ("1", None),
+            ("2027", None),
+            ("Sun Nov  6 08:49:37 1994", "1994-11-06T08:49:37+00:00"),
+        ],
+    )
+    def test_sunset_parses_only_http_dates(self, make_client, raw, expected):
+        """Only an RFC 9110 HTTP-date gets a date; asctime is read as UTC."""
+        events: list[VersionLifecycleEvent] = []
+        client, _ = make_client(
+            lambda r: httpx.Response(200, json=_empty_page(), headers={"Sunset": raw}),
+            on_version_lifecycle=events.append,
+        )
+        client.get("/common-grants/opportunities")
+        sunset = events[0].sunset
+        assert sunset is not None
+        assert sunset.raw == raw
+        assert (sunset.date.isoformat() if sunset.date else None) == expected
+
+    def test_async_callback_is_closed_and_warned(self, make_client, caplog, recwarn):
+        """An async def callback is closed with a warning, not left unawaited."""
+
+        async def handler(event: VersionLifecycleEvent) -> None:
+            return None
+
+        client, _ = make_client(_deprecated, on_version_lifecycle=handler)
+        with caplog.at_level(logging.WARNING, logger="common_grants_sdk.client"):
+            assert client.get("/common-grants/opportunities").status_code == 200
+        assert any(
+            r.name == "common_grants_sdk.client"
+            and "returned an awaitable" in r.getMessage()
+            for r in caplog.records
+        )
+        assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+
     def test_empty_rel_link_parameter_is_ignored(self, make_client):
         """A Link header with rel=\"\" doesn't raise AttributeError."""
         events: list[VersionLifecycleEvent] = []

@@ -12,6 +12,7 @@ rows).
 
 from __future__ import annotations
 
+import inspect
 import re
 
 import httpx
@@ -117,8 +118,7 @@ def _check_served_version(response: httpx.Response, requested: str) -> None:
     """Raise when ``CG-Version-Served`` isn't a single ``MAJOR.MINOR.PATCH`` or differs in major/minor."""
     raw = response.headers.get(VERSION_SERVED_HEADER)
     served = raw.strip() if raw is not None else ""
-    # No header means an API older than v0.6.0 or an unconfirmed response;
-    # a blank one is treated the same, matching the TypeScript client
+    # A missing or blank header is left to _check_confirmed_version
     if not served:
         return
     if not is_protocol_version(served) or _major_minor(served) != _major_minor(
@@ -271,9 +271,18 @@ class BaseClient:
         )
         if event is not None:
             try:
-                (handler or log_lifecycle)(event)
+                result = (log_lifecycle if handler is None else handler)(event)
             except Exception:
                 logger.exception("on_version_lifecycle callback failed")
+                return
+            if inspect.isawaitable(result):
+                # Close an unawaited coroutine so it doesn't warn "never awaited"
+                if inspect.iscoroutine(result):
+                    result.close()
+                logger.warning(
+                    "on_version_lifecycle returned an awaitable; "
+                    "the sync client does not await callbacks"
+                )
 
     def get_item(
         self,

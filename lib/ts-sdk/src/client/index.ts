@@ -48,6 +48,7 @@ export {
 export type {
   VersionLifecycleEvent,
   VersionLifecycleDate,
+  VersionLifecycleHandler,
   VersionLifecycleSignal,
 } from "./lifecycle.js";
 export { parseBatch, BatchParseError } from "./results.js";
