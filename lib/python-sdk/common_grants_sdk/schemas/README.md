@@ -314,6 +314,7 @@ Differences from the unversioned hand-written models:
 - `OpportunityBase.source` accepts any absolute URI (`AnyUrl`, such as `ftp://`), whereas the unversioned model restricts it to HTTP(S) (`HttpUrl`).
 - `ApplicantTypeOptions` members use `UPPER_SNAKE` (`INDIVIDUAL`, `ORGANIZATION`, `CUSTOM`, and so on).
 - Decimal and identifier scalars (`DecimalString`, `Duns`, `EmployerTaxId`, `SamUEI`) use Pydantic `StrictStr`.
+- Custom fields declared through a `CustomFieldSet` (`OpportunityBase[MyFields]`) keep the hand-written `CustomField` serialization: use the wire recipe (`by_alias=True, exclude_unset=True`) to send them. A plain `model_dump()` gives snake_case entries inside an otherwise camelCase model. `with_custom_fields()` entries follow the generated models' rules in every dump.
 
 Where to read the implementation:
 
@@ -323,7 +324,7 @@ Where to read the implementation:
 - `common_grants_sdk/utils/custom_fields.py`: `with_custom_fields()` builds a separate container for generated models, so typed custom fields follow the generated models' wire rules.
 
 > [!NOTE]
-> Part of this is a temporary bridge until the unversioned models are generated too ([#1449](https://github.com/HHS/simpler-grants-protocol/issues/1449)): the hard-coded list of UTC timestamp fields in `base.py`, the two custom-field code paths in `utils/custom_fields.py`, and the generated `routes` and `registry` modules, which nothing exports yet.
+> Part of this is a temporary bridge until the unversioned models are generated too ([#1449](https://github.com/HHS/simpler-grants-protocol/issues/1449)): the hard-coded list of UTC timestamp fields in `base.py`, the two custom-field code paths in `utils/custom_fields.py` (and the hand-written serialization of `CustomFieldSet` entries above), and the generated `routes` and `registry` modules, which nothing exports yet.
 
 Importing `common_grants_sdk.experimental`, or any module beneath it, emits an `ExperimentalWarning` (a `UserWarning` subclass, so it shows by default). Silence it once you accept the risk:
 

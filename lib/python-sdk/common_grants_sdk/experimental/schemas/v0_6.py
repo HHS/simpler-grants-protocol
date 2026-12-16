@@ -10,7 +10,6 @@ from common_grants_sdk.schemas.generated.v0_6_0 import (
     AwdIdFain,
     AwdIds,
     AwdRef,
-    CustomFieldType,
     DateRangeEvent,
     DecimalString,
     Duns,
@@ -47,7 +46,10 @@ from common_grants_sdk.schemas.generated.v0_6_0 import (
     SystemId,
     SystemMetadata,
 )
-from common_grants_sdk.schemas.pydantic.fields.custom import CustomField
+from common_grants_sdk.schemas.pydantic.fields.custom import (
+    CustomField,
+    CustomFieldType,
+)
 from common_grants_sdk.schemas.pydantic.types import ISOTime, UTCDateTime
 
 __all__ = [

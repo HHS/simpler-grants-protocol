@@ -1,7 +1,18 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional, Any, Type, TypeVar
-from pydantic import AnyUrl, BaseModel, Field, create_model, ConfigDict
+from pydantic import (
+    AnyUrl,
+    BaseModel,
+    ConfigDict,
+    Field,
+    GetJsonSchemaHandler,
+    create_model,
+    model_validator,
+)
+from pydantic.json_schema import JsonSchemaValue
+from pydantic_core import CoreSchema
+from ..schemas.generated._base import _remove_null
 from ..schemas.generated._helpers import is_none
 from ..schemas.pydantic.fields import CustomField, CustomFieldType
 from ..schemas.pydantic._contract import NonNullOptionals
@@ -25,7 +36,29 @@ FIELD_TYPE_MAP: dict[CustomFieldType, type] = {
 }
 
 
-class _GeneratedCustomField(CustomField):
+class _GeneratedWireSchema(BaseModel):
+    """Leaves `null` out of the serialization JSON schema where it is never sent.
+
+    Mirrors the generated models' rule for fields with ``exclude_if=is_none``.
+    """
+
+    @classmethod
+    def __get_pydantic_json_schema__(
+        cls, core_schema: CoreSchema, handler: GetJsonSchemaHandler
+    ) -> JsonSchemaValue:
+        json_schema = super().__get_pydantic_json_schema__(core_schema, handler)
+        if handler.mode != "serialization":
+            return json_schema
+        properties = handler.resolve_ref_schema(json_schema).get("properties", {})
+        for attr, field in cls.model_fields.items():
+            if field.exclude_if is is_none:
+                prop = properties.get(field.serialization_alias or field.alias or attr)
+                if prop is not None:
+                    _remove_null(prop)
+        return json_schema
+
+
+class _GeneratedCustomField(_GeneratedWireSchema, CustomField):
     """CustomField variant matching generated models' wire serialization rules."""
 
     model_config = ConfigDict(
@@ -45,6 +78,19 @@ class _GeneratedCustomField(CustomField):
         exclude_if=is_none,
     )
 
+    @model_validator(mode="before")
+    @classmethod
+    def _from_custom_field_instance(cls, data: Any) -> Any:
+        """Read another CustomField instance by its wire form.
+
+        Attribute lookup would read pydantic's ``BaseModel.schema`` method for
+        the ``schema`` alias instead of ``schema_url``.
+        """
+        if isinstance(data, BaseModel) and not isinstance(data, cls):
+            if isinstance(data, CustomField) or type(data).__name__ == "CustomField":
+                return data.model_dump(mode="json", by_alias=True, exclude_unset=True)
+        return data
+
 
 class _CustomFieldsBase(NonNullOptionals, CommonGrantsBaseModel):
     """Unregistered entries are kept in model_extra, validated as CustomField.
@@ -60,7 +106,9 @@ class _CustomFieldsBase(NonNullOptionals, CommonGrantsBaseModel):
     __pydantic_extra__: dict[str, CustomField] = Field(init=False)
 
 
-class _GeneratedCustomFieldsBase(NonNullOptionals, CommonGrantsBaseModel):
+class _GeneratedCustomFieldsBase(
+    _GeneratedWireSchema, NonNullOptionals, CommonGrantsBaseModel
+):
     """Unregistered entries are kept in model_extra, serialized by wire alias."""
 
     model_config = ConfigDict(
@@ -88,7 +136,6 @@ def add_custom_fields(
     name = model_name or f"{cls.__name__}WithCustomFields"
     is_generated = issubclass(cls, GeneratedCommonGrantsBase)
 
-    # Accumulate all field definitions
     field_defs: dict[str, Any] = create_custom_field_schema(
         name=name, fields=fields, exclude_none_fields=is_generated
     )
@@ -108,9 +155,6 @@ def add_custom_fields(
 
     # Built at runtime, so pyright can't read it as a static type form.
     custom_fields_type: Any = Optional[CustomFieldsContainer]
-    exclude_if = is_none if is_generated else None
-
-    custom_fields_def = Field(default=None, exclude_if=exclude_if)
 
     # Extended opportunity model
     return create_model(
@@ -118,7 +162,7 @@ def add_custom_fields(
         __base__=cls,
         custom_fields=(
             custom_fields_type,
-            custom_fields_def,
+            Field(default=None, exclude_if=is_none if is_generated else None),
         ),
     )
 
