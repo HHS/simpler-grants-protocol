@@ -25,7 +25,8 @@ sdkgen:
 	@dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
 	($(SDKGEN_EMIT)"$$dir") && \
 	rm -rf common_grants_sdk/schemas/generated && \
-	cp -R "$$dir" common_grants_sdk/schemas/generated
+	mkdir common_grants_sdk/schemas/generated && \
+	cp -R "$$dir"/. common_grants_sdk/schemas/generated
 
 # Fails if compilation fails or the committed generated schemas differ from a
 # fresh emit, without mutating the working tree.

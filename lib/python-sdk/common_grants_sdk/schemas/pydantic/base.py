@@ -5,11 +5,8 @@ import json
 from weakref import WeakKeyDictionary
 from typing import (
     TYPE_CHECKING,
-    Annotated,
     Any,
-    Optional,
     Self,
-    Type,
     TypeVar,
     get_args,
     get_origin,
@@ -77,9 +74,6 @@ def _annotation_contains(annotation: Any, target: Any) -> bool:
     if annotation is target:
         return True
     origin = get_origin(annotation)
-    if origin is Annotated:
-        args = get_args(annotation)
-        return bool(args) and _annotation_contains(args[0], target)
     if origin is not None:
         return any(_annotation_contains(arg, target) for arg in get_args(annotation))
     return False
@@ -228,13 +222,13 @@ class ExtensibleMixin:
     @classmethod
     def with_custom_fields(
         cls, *, custom_fields: dict[str, CustomFieldSpec], model_name: str = ""
-    ) -> Type[Any]:
+    ) -> type[Any]:
         """Return a new model class with the typed custom fields added."""
         from common_grants_sdk.utils.custom_fields import add_custom_fields
 
         return add_custom_fields(cls, fields=custom_fields, model_name=model_name)  # type: ignore[arg-type]
 
-    def get_custom_field_value(self, key: str, value_type: type[_V]) -> Optional[_V]:
+    def get_custom_field_value(self, key: str, value_type: type[_V]) -> _V | None:
         """Return custom field value specified by key."""
         from common_grants_sdk.utils.custom_fields import get_custom_field_value
 
