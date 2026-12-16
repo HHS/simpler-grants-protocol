@@ -2,9 +2,10 @@
 
 One submodule per supported CommonGrants protocol version:
 
+- ``v0_3``: Core ``0.3.0``
 - ``v0_4``: Core ``0.4.0``
 - ``v0_5``: Core ``0.5.0``
-- ``v0_6``: Core ``0.6.0`` (no opportunity model changes from ``0.5.0``)
+- ``v0_6``: Core ``0.6.0``
 
 Each submodule loads on first access (PEP 562), so importing this package does not
 import every version::
@@ -23,11 +24,11 @@ from types import ModuleType
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from . import v0_4, v0_5, v0_6
+    from . import v0_3, v0_4, v0_5, v0_6
 
-_SUBMODULES = frozenset({"v0_4", "v0_5", "v0_6"})
+_SUBMODULES = frozenset({"v0_3", "v0_4", "v0_5", "v0_6"})
 
-__all__ = ["v0_4", "v0_5", "v0_6"]
+__all__ = ["v0_3", "v0_4", "v0_5", "v0_6"]
 
 
 def __getattr__(name: str) -> ModuleType:

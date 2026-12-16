@@ -16,7 +16,7 @@ from ...client.opportunities import Opportunities
 from ...client.results import ListResult, SearchResult
 from ...extensions.types import OpportunityFilters
 from ...schemas.pydantic.models import OpportunityBase
-from ..schemas import v0_4, v0_6
+from ..schemas import v0_3, v0_4, v0_5, v0_6
 from .versions import VERSIONS, BaseT, DetailsT, VersionModels, resolve_version
 
 
@@ -126,6 +126,15 @@ class VersionedClient(Generic[BaseT, DetailsT]):
 
     @overload
     def __init__(
+        self: VersionedClient[v0_3.OpportunityBase[Any], v0_3.OpportunityDetails[Any]],
+        config: Optional[Config] = None,
+        auth: Optional[Auth] = None,
+        *,
+        protocol_version: Literal["0.3", "0.3.0"],
+    ) -> None: ...
+
+    @overload
+    def __init__(
         self: VersionedClient[v0_4.OpportunityBase[Any], v0_4.OpportunityDetails[Any]],
         config: Optional[Config] = None,
         auth: Optional[Auth] = None,
@@ -135,11 +144,20 @@ class VersionedClient(Generic[BaseT, DetailsT]):
 
     @overload
     def __init__(
+        self: VersionedClient[v0_5.OpportunityBase[Any], v0_5.OpportunityDetails[Any]],
+        config: Optional[Config] = None,
+        auth: Optional[Auth] = None,
+        *,
+        protocol_version: Literal["0.5", "0.5.0"],
+    ) -> None: ...
+
+    @overload
+    def __init__(
         self: VersionedClient[v0_6.OpportunityBase[Any], v0_6.OpportunityDetails[Any]],
         config: Optional[Config] = None,
         auth: Optional[Auth] = None,
         *,
-        protocol_version: Literal["0.5", "0.5.0", "0.6", "0.6.0"] | None = None,
+        protocol_version: Literal["0.6", "0.6.0"] | None = None,
     ) -> None: ...
 
     @overload
@@ -198,12 +216,22 @@ class VersionedClient(Generic[BaseT, DetailsT]):
 
     @overload
     def for_version(
+        self, version: Literal["0.3", "0.3.0"]
+    ) -> VersionedClient[v0_3.OpportunityBase[Any], v0_3.OpportunityDetails[Any]]: ...
+
+    @overload
+    def for_version(
         self, version: Literal["0.4", "0.4.0"]
     ) -> VersionedClient[v0_4.OpportunityBase[Any], v0_4.OpportunityDetails[Any]]: ...
 
     @overload
     def for_version(
-        self, version: Literal["0.5", "0.5.0", "0.6", "0.6.0"]
+        self, version: Literal["0.5", "0.5.0"]
+    ) -> VersionedClient[v0_5.OpportunityBase[Any], v0_5.OpportunityDetails[Any]]: ...
+
+    @overload
+    def for_version(
+        self, version: Literal["0.6", "0.6.0"]
     ) -> VersionedClient[v0_6.OpportunityBase[Any], v0_6.OpportunityDetails[Any]]: ...
 
     @overload

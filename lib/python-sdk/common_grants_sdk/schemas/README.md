@@ -273,11 +273,12 @@ for award_ref in detail.awards or []:
 
 | Module | Protocol version | `OppRef` | `OpportunityBase` | `OpportunityDetails` |
 |---|---|---|---|---|
-| `v0_4` | `0.4.0` | `id`, `title`; rejects `identifiers` | no `identifiers` or `funders` | no `awards` |
+| `v0_3` | `0.3.0` | `id`, `title`; ignores unknown keys | no `identifiers` or `funders` | no `awards` |
+| `v0_4` | `0.4.0` | `id`, `title`; ignores unknown keys | no `identifiers` or `funders` | no `awards` |
 | `v0_5` | `0.5.0` | adds optional `identifiers` | adds optional `identifiers`, `funders` | adds optional `awards` |
 | `v0_6` | `0.6.0` | same as `v0_5` | same as `v0_5` | same as `v0_5` |
 
-Core `0.6.0` made no opportunity model changes, so `v0_6` re-exports `v0_5`'s models, and `v0_5` re-exports the unversioned models in `common_grants_sdk.schemas.pydantic`, which already match `0.5.0`. Each module also exports the sub-models and scalar types its opportunity models use (`OppStatus`, `OppTimeline`, `Event`, `Money`, `CustomField`, `ISODate`, and so on; `v0_5` adds the identifier and reference models such as `OppIds`, `OrgRefCollection` and `AwdRef`).
+Each version module is generated from Core TypeSpec (`0.3.0`–`0.6.0`). Each module also exports the sub-models and scalar types its opportunity models use (`OppStatus`, `OppTimeline`, `Event`, `Money`, `ISODate`, and so on; `v0_5` and `v0_6` add the identifier and reference models such as `OppIds`, `OrgRefCollection` and `AwdRef`). For `CustomField`, each module re-exports the generic hand-written `CustomField[V]` (which uses `.schema_url`) so `v0_N.CustomField[int]` and `with_custom_fields()` keep working; untyped `custom_fields` entries parsed on a generated `OpportunityBase` are instances of `common_grants_sdk.schemas.generated.v0_N_0.CustomField` (which uses `.schema_`).
 
 ```python
 from common_grants_sdk.experimental.schemas import v0_4, v0_5
@@ -300,11 +301,29 @@ print(new.funders.primary.name)  # "HRSA"
 Behavior shared with the unversioned models:
 
 - The version modules load lazily, on first access, so importing `common_grants_sdk.experimental.schemas` does not import every version.
-- `OpportunityBase` and `OpportunityDetails` ignore unknown properties; `OppRef` is closed and rejects them. A `0.5.0` record read through `v0_4` therefore drops `identifiers`, `funders` and `awards`, while a `0.5.0` reference with `identifiers` fails `v0_4.OppRef`.
+- `OpportunityBase` and `OpportunityDetails` ignore unknown properties (`extra="ignore"`). A `0.5.0` record read through `v0_4` therefore drops `identifiers`, `funders` and `awards` instead of raising a `ValidationError`.
 - `OpportunityBase[MyFields]`, `with_custom_fields()` and `get_custom_field_value()` work the same way in every version.
 - Dates stay native Python types: `date`, an offset-free `time`, and a UTC-aware `datetime`.
 - `competitions` on `OpportunityDetails` is not modeled and is ignored.
-- The modules don't translate between versions: passing a model instance from another version raises `ValidationError`. To read a record from one version's model into another's, go through the wire: `v0_4.OpportunityBase.model_validate(opp.model_dump(mode="json", by_alias=True, exclude_unset=True))`.
+- The modules don't translate between versions: passing a model instance from another version or from unversioned `common_grants_sdk.schemas` raises `ValidationError`. To read a record from one version's model (or an unversioned model) into another's, go through the wire: `v0_4.OpportunityBase.model_validate(opp.model_dump(mode="json", by_alias=True, exclude_unset=True))`.
+
+Differences from the unversioned hand-written models:
+
+- Generated models ignore unknown properties (`extra="ignore"`), including nested models, untyped `custom_fields` entries, and `with_custom_fields()` on generated models. Unversioned sealed models (and hand-written `CustomField` / `CustomFieldSet` entries) reject unknown properties (`extra="forbid"`), while unversioned `IdentifierCollection` retains them (`extra="allow"`).
+- `SingleDateEvent`, `DateRangeEvent`, and `OtherEvent` require `event_type` explicitly on Python construction (no default), whereas the unversioned event models default `event_type`.
+- `OpportunityBase.source` accepts any absolute URI (`AnyUrl`, such as `ftp://`), whereas the unversioned model restricts it to HTTP(S) (`HttpUrl`).
+- `ApplicantTypeOptions` members use `UPPER_SNAKE` (`INDIVIDUAL`, `ORGANIZATION`, `CUSTOM`, and so on).
+- Decimal and identifier scalars (`DecimalString`, `Duns`, `EmployerTaxId`, `SamUEI`) use Pydantic `StrictStr`.
+
+Where to read the implementation:
+
+- `common_grants_sdk/schemas/generated/`: the models `make sdkgen` emits from `@common-grants/core/sdkgen`. Don't edit them; `make check-sdkgen` fails when they drift from Core.
+- `common_grants_sdk/experimental/schemas/v0_3.py` to `v0_6.py`: the hand-written public surface, which re-exports the generated models under their stable names.
+- `common_grants_sdk/schemas/pydantic/base.py` (`GeneratedCommonGrantsBase`, `ExtensibleMixin`): the cross-version checks and temporal rules every generated model inherits, and the custom-field helpers on the extensible ones.
+- `common_grants_sdk/utils/custom_fields.py`: `with_custom_fields()` builds a separate container for generated models, so typed custom fields follow the generated models' wire rules.
+
+> [!NOTE]
+> Part of this is a temporary bridge until the unversioned models are generated too ([#1449](https://github.com/HHS/simpler-grants-protocol/issues/1449)): the hard-coded list of UTC timestamp fields in `base.py`, the two custom-field code paths in `utils/custom_fields.py`, and the generated `routes` and `registry` modules, which nothing exports yet.
 
 Importing `common_grants_sdk.experimental`, or any module beneath it, emits an `ExperimentalWarning` (a `UserWarning` subclass, so it shows by default). Silence it once you accept the risk:
 

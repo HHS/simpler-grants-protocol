@@ -29,12 +29,17 @@ from common_grants_sdk.extensions import CustomField, CustomFieldSet
 with warnings.catch_warnings():
     # Importing the experimental package warns once by design; the fixtures opt in.
     warnings.simplefilter("ignore")
-    from common_grants_sdk.experimental.schemas import v0_4, v0_5, v0_6
+    from common_grants_sdk.experimental.schemas import v0_3, v0_4, v0_5, v0_6
 
 from .opportunity_v05_fixtures import AWARD_REFS, CUSTOM_FIELDS, FUNDERS, IDENTIFIERS
 
 # Protocol version -> its experimental schema module.
-VERSIONS: dict[str, ModuleType] = {"0.4.0": v0_4, "0.5.0": v0_5, "0.6.0": v0_6}
+VERSIONS: dict[str, ModuleType] = {
+    "0.3.0": v0_3,
+    "0.4.0": v0_4,
+    "0.5.0": v0_5,
+    "0.6.0": v0_6,
+}
 
 # The versions that carry the Core v0.5 identifiers, funders and related awards.
 V05_LINE = ("0.5.0", "0.6.0")
@@ -256,8 +261,9 @@ def cases() -> list[dict[str, Any]]:
                 wire(detail.model_validate(payload)),
                 "valid",
             )
-        for name, payload in refs(version).items():
-            case(version, name, OPP_REF, wire(ref.model_validate(payload)), "valid")
+        if version != "0.3.0":
+            for name, payload in refs(version).items():
+                case(version, name, OPP_REF, wire(ref.model_validate(payload)), "valid")
 
         # A newer (v0.5-shaped) record read through this version's models.
         newer = {**RICH_OPPORTUNITY, **V05_ADDITIONS, "awards": AWARD_REFS}
@@ -289,8 +295,9 @@ def cases() -> list[dict[str, Any]]:
         for name, payload in INVALID_OPPORTUNITIES.items():
             case(version, f"control: {name}", OPP_BASE, payload, "invalid")
             case(version, f"details control: {name}", OPP_DETAILS, payload, "invalid")
-        for name, payload in INVALID_REFS.items():
-            case(version, f"control: {name}", OPP_REF, payload, "invalid")
+        if version != "0.3.0":
+            for name, payload in INVALID_REFS.items():
+                case(version, f"control: {name}", OPP_REF, payload, "invalid")
         if version in V05_LINE:
             for name, payload in INVALID_V05_OPPORTUNITIES.items():
                 case(version, f"control: {name}", OPP_BASE, payload, "invalid")
