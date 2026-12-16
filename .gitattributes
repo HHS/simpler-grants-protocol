@@ -1,0 +1,2 @@
+# GitHub collapses generated files in review diffs.
+lib/ts-sdk/src/schemas/generated/** linguist-generated=true

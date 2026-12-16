@@ -9,21 +9,23 @@
 
 Run `pnpm install` once from the repo root. Then run these from `lib/ts-sdk/`, or from the repo root as `pnpm --filter @common-grants/sdk run <script>`.
 
-| Command                  | Description                                                      |
-| ------------------------ | ---------------------------------------------------------------- |
-| `pnpm install`           | Installs dependencies                                            |
-| `pnpm run build`         | Builds the ESM package from `src` and runs TypeSpec              |
-| `pnpm run typespec`      | Compile and emit TypeSpec outputs (i.e. OpenAPI and JSON schema) |
-| `pnpm run test`          | Run Vitest test suite                                            |
-| `pnpm run test:package`  | Test the packed SDK in an isolated ESM consumer                  |
-| `pnpm run test:watch`    | Run Vitest in watch mode                                         |
-| `pnpm run test:coverage` | Run Vitest with coverage report                                  |
-| `pnpm run lint`          | Run ESLint and fix issues                                        |
-| `pnpm run format`        | Format code with Prettier                                        |
-| `pnpm run check:types`   | Check types, fail if issues are found                            |
-| `pnpm run checks`        | Run lint, format and type checks                                 |
-| `pnpm run ci`            | Run the build, checks, tests, examples and package check (CI)    |
-| `pnpm run prepare`       | Rebuild the publishable ESM artifact from `src`                  |
+| Command                  | Description                                                            |
+| ------------------------ | ---------------------------------------------------------------------- |
+| `pnpm install`           | Installs dependencies                                                  |
+| `pnpm run build`         | Builds the ESM package from `src` and runs TypeSpec                    |
+| `pnpm run typespec`      | Compile and emit TypeSpec outputs (i.e. OpenAPI and JSON schema)       |
+| `pnpm run sdkgen`        | Regenerate versioned Zod schemas in `src/schemas/generated/` from Core |
+| `pnpm run check:sdkgen`  | Fail if `src/schemas/generated/` differs from a fresh `sdkgen` run     |
+| `pnpm run test`          | Run Vitest test suite                                                  |
+| `pnpm run test:package`  | Test the packed SDK in an isolated ESM consumer                        |
+| `pnpm run test:watch`    | Run Vitest in watch mode                                               |
+| `pnpm run test:coverage` | Run Vitest with coverage report                                        |
+| `pnpm run lint`          | Run ESLint and fix issues                                              |
+| `pnpm run format`        | Format code with Prettier                                              |
+| `pnpm run check:types`   | Check types, fail if issues are found                                  |
+| `pnpm run checks`        | Run lint, format and type checks                                       |
+| `pnpm run ci`            | Run the build, checks, tests, examples and package check (CI)          |
+| `pnpm run prepare`       | Rebuild the publishable ESM artifact from `src`                        |
 
 ## ESM package validation
 
