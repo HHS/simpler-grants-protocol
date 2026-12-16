@@ -103,7 +103,7 @@ check-discovery-schema:
 	node scripts/check-award-fixtures.mjs --schemas $(SCHEMA_DIR) --fixtures "$$cases"
 
 # Validates JSON the experimental versioned opportunity models
-# (common_grants_sdk.experimental.schemas.v0_4 .. v0_6) serialize against each
+# (common_grants_sdk.experimental.schemas.v0_3 .. v0_6) serialize against each
 # protocol version's published OpenAPI document, with the TS SDK's locked AJV.
 OPENAPI_DIR ?= ../../website/public/openapi
 check-versioned-opportunity-schema:
