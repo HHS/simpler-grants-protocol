@@ -314,7 +314,7 @@ Differences from the unversioned hand-written models:
 - `OpportunityBase.source` accepts any absolute URI (`AnyUrl`, such as `ftp://`), whereas the unversioned model restricts it to HTTP(S) (`HttpUrl`).
 - `ApplicantTypeOptions` members use `UPPER_SNAKE` (`INDIVIDUAL`, `ORGANIZATION`, `CUSTOM`, and so on).
 - Decimal and identifier scalars (`DecimalString`, `Duns`, `EmployerTaxId`, `SamUEI`) use Pydantic `StrictStr`.
-- Custom fields declared through a `CustomFieldSet` (`OpportunityBase[MyFields]`) keep the hand-written `CustomField` serialization: use the wire recipe (`by_alias=True, exclude_unset=True`) to send them. A plain `model_dump()` gives snake_case entries inside an otherwise camelCase model. `with_custom_fields()` entries follow the generated models' rules in every dump.
+- Custom fields declared through a `CustomFieldSet` (`OpportunityBase[MyFields]`) keep the hand-written `CustomField` serialization: use the wire recipe (`by_alias=True, exclude_unset=True`) to send them. A plain `model_dump()` gives snake_case entries inside an otherwise camelCase model, and entry instances aren't checked against the protocol version. `with_custom_fields()` entries follow the generated models' rules in every dump and reject instances from another version.
 
 Where to read the implementation:
 
