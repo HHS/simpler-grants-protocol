@@ -47,7 +47,8 @@ tarball with npm. That install resolves the SDK's runtime dependencies from the 
 needs network access; the subsequent runtime probes make no network requests.
 
 `pnpm run ci` is the authoritative CI command and runs in dependency order: the ESM build, lint and
-format and type checks, coverage, the offline transforms example, and finally the package check.
+format and type checks, coverage, the offline transforms example, and finally the package check. CI
+also runs `pnpm run check:sdkgen` as a separate step.
 
 ## Runbooks
 
