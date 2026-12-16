@@ -7,7 +7,6 @@ Backed by the TypeSpec-generated ``common_grants_sdk.schemas.generated.v0_4_0`` 
 from common_grants_sdk.schemas.generated.v0_4_0 import (
     ApplicantType,
     ApplicantTypeOptions,
-    CustomFieldType,
     DateRangeEvent,
     DecimalString,
     Event,
@@ -26,7 +25,10 @@ from common_grants_sdk.schemas.generated.v0_4_0 import (
     SingleDateEvent,
     SystemMetadata,
 )
-from common_grants_sdk.schemas.pydantic.fields.custom import CustomField
+from common_grants_sdk.schemas.pydantic.fields.custom import (
+    CustomField,
+    CustomFieldType,
+)
 from common_grants_sdk.schemas.pydantic.types import ISOTime, UTCDateTime
 
 __all__ = [

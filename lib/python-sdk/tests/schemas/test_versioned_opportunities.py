@@ -202,6 +202,13 @@ V05_ADDED = {
 
 
 class TestModuleSurface:
+    @pytest.mark.parametrize("_, module", ALL_VERSIONS)
+    def test_custom_field_type_matches_custom_field_and_spec(
+        self, _, module: ModuleType
+    ):
+        # The same enum CustomField[V] and CustomFieldSpec are typed with.
+        assert module.CustomFieldType is CustomFieldType
+
     def test_v0_3_exports(self):
         assert set(v0_3.__all__) == V04_ALL
         assert len(v0_3.__all__) == len(V04_ALL)
@@ -576,6 +583,58 @@ class TestCustomFields:
         cf_prop = ser_schema["properties"]["customFields"]
         assert cf_prop.get("type") != "null"
         assert {"type": "null"} not in cf_prop.get("anyOf", [])
+        for name, definition in ser_schema["$defs"].items():
+            for prop_name, prop in definition.get("properties", {}).items():
+                if prop_name != "value":
+                    assert {"type": "null"} not in prop.get("anyOf", []), (
+                        name,
+                        prop_name,
+                    )
+
+    @pytest.mark.parametrize("_, module", ALL_VERSIONS)
+    def test_with_custom_fields_accepts_custom_field_instances(
+        self, _, module: ModuleType
+    ):
+        model = module.OpportunityBase.with_custom_fields(
+            custom_fields={
+                "priorityScore": CustomFieldSpec(
+                    field_type=CustomFieldType.INTEGER, value=int
+                )
+            },
+            model_name="VersionedOpportunityInstances",
+        )
+        opp = model.model_validate(
+            {
+                **MINIMAL_OPPORTUNITY,
+                "customFields": {
+                    "priorityScore": module.CustomField(
+                        name="priorityScore",
+                        field_type=module.CustomFieldType.INTEGER,
+                        value=7,
+                    ),
+                    "extraNote": module.CustomField(
+                        name="extraNote",
+                        field_type=module.CustomFieldType.STRING,
+                        schema_url="https://example.com/note.json",
+                        value="hi",
+                    ),
+                },
+            }
+        )
+        assert opp.get_custom_field_value("priorityScore", int) == 7
+        assert wire(opp)["customFields"] == {
+            "priorityScore": {
+                "name": "priorityScore",
+                "fieldType": "integer",
+                "value": 7,
+            },
+            "extraNote": {
+                "name": "extraNote",
+                "fieldType": "string",
+                "schema": "https://example.com/note.json",
+                "value": "hi",
+            },
+        }
 
 
 class TestCrossVersionRejection:
@@ -854,11 +913,11 @@ class TestPublishedParity:
                 "plain-time",
             ) in seen
 
-    def test_oracle_v0_4_valid_cases_carry_no_v05_properties(self):
-        # Valid cases are serialized model output: a v0.4 case never carries the
-        # v0.5 additions, even when the input did ("newer record ..." cases).
+    def test_oracle_pre_v05_valid_cases_carry_no_v05_properties(self):
+        # Valid cases are serialized model output: a 0.3 or 0.4 case never carries
+        # the v0.5 additions, even when the input did ("newer record ..." cases).
         for case in cases():
-            if case["version"] == "0.4.0" and case["expect"] != "invalid":
+            if case["version"] in ("0.3.0", "0.4.0") and case["expect"] != "invalid":
                 assert not {"identifiers", "funders", "awards"} & set(case["data"])
 
 
