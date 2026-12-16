@@ -26,7 +26,7 @@ import type { CustomFieldSpec, HasCustomFields } from "./types.js";
  *
  * The result is that `z.infer<WithCustomFieldsResult<...>>` produces a type where:
  * - All base schema properties remain unchanged
- * - `customFields` is optional (preserving a drop-null `ZodCodec` for generated bases and `ZodOptional` for unversioned bases)
+ * - `customFields` is optional (a drop-null `ZodCodec` when the base's `customFields` is one, else `ZodOptional`)
  * - Registered custom fields have strongly-typed `value` properties
  * - Unregistered fields pass through with base `CustomField` type
  *
@@ -45,14 +45,14 @@ export type WithCustomFieldsResult<
   TSpecs extends Record<string, CustomFieldSpec>,
 > = z.ZodObject<
   Omit<TSchema["shape"], "customFields"> & {
-    customFields: null extends BaseCustomField<TSchema>["description"]
-      ? z.ZodOptional<z.ZodType<TypedCustomFields<TSpecs, BaseCustomField<TSchema>>>>
-      : z.ZodCodec<
+    customFields: IsDropNullPipe<TSchema["shape"]["customFields"]> extends true
+      ? z.ZodCodec<
           z.ZodOptional<
             z.ZodNullable<z.ZodType<TypedCustomFields<TSpecs, BaseCustomField<TSchema>>>>
           >,
           z.ZodOptional<z.ZodType<TypedCustomFields<TSpecs, BaseCustomField<TSchema>>>>
-        >;
+        >
+      : z.ZodOptional<z.ZodType<TypedCustomFields<TSpecs, BaseCustomField<TSchema>>>>;
   }
 >;
 
@@ -302,14 +302,23 @@ type DropNullCustomField = Omit<CustomField, "schema" | "description"> & {
   description?: string;
 };
 
+/**
+ * Type-level mirror of the runtime `dropsNullOnOptional()` check: `true` when `T` is a
+ * pipe whose input accepts `null` and whose output is optional but not nullable.
+ */
+type IsDropNullPipe<T> =
+  T extends z.ZodPipe<infer TIn, infer TOut>
+    ? null extends z.output<TIn>
+      ? undefined extends z.output<TOut>
+        ? null extends z.output<TOut>
+          ? false
+          : true
+        : false
+      : false
+    : false;
+
 type BaseCustomField<TSchema extends HasCustomFields> =
-  NonNullable<z.infer<TSchema["shape"]["customFields"]>> extends Record<string, infer TField>
-    ? TField extends { description?: infer D }
-      ? null extends D
-        ? CustomField
-        : DropNullCustomField
-      : CustomField
-    : CustomField;
+  IsDropNullPipe<TSchema["shape"]["customFields"]> extends true ? DropNullCustomField : CustomField;
 
 /**
  * Builds the complete TypeScript type for a single custom field object.
