@@ -26,7 +26,7 @@ This ADR covers translating records between CommonGrants versions inside the SDK
 
 :::note[At a glance]
 
-- **A migration step uses the plugin's transform shape.** A step reuses the [ADR 0022](/governance/adr/0022-plugin-framework/) plugin's `meta` and `schemas` shape, without a client, routes, or custom fields: per object, the source schema is the older version and the common schema is the newer one. `toCommon` upgrades and `fromCommon` downgrades. `defineMigration()` / `define_migration()` lets authors write `from` and `to` instead of source and common.
+- **A migration step is a plugin.** A step is a transforms-only [ADR 0022](/governance/adr/0022-plugin-framework/) plugin: per object, the source schema is the older version and the common schema is the newer one. `toCommon` upgrades and `fromCommon` downgrades. `defineMigration()` / `define_migration()` lets authors write `from` and `to` instead of source and common.
 - **One adjacent pair per step, chained explicitly.** Each step covers `vN ↔ vN+1`. `chainMigrations(a, b)` / `chain_migrations(a, b)` composes steps into a migration with the same shape, and fails at compose time if the steps are not adjacent. The SDK never searches for a path.
 - **Both directions, with losses reported.** Every step upgrades and downgrades. A field a step can't carry becomes a `TransformError` with a `code` (`migration.dropped`, `migration.unresolved`, or `migration.narrowed`) in `TransformResult.errors`. Steps never throw for lost data and never drop it silently, except reference previews (see below).
 - **Missing data comes from resolvers.** When a newer version requires data the older one lacks, such as an opportunity's `title`, a step reads it from an optional `MigrationContext`. Without a resolver it fills what it can and reports `migration.unresolved`.
@@ -40,7 +40,7 @@ This ADR covers translating records between CommonGrants versions inside the SDK
 
 - **Positive consequences**
   - Once every adjacent pair has a step, a consumer can bring records from any version in the SDK's window to any other, in either direction, with one call.
-  - Plugin authors and consumers learn one transform shape: a migration step uses the plugin's, and a chain is a migration.
+  - Plugin authors and consumers learn one concept: a migration step is a plugin, and a chain is a migration.
   - Each step is small and reviewed against one diff between two versions.
   - Every lost or unfilled field is reported with its path, so strict consumers can reject the record and lenient ones can log it.
   - Aggregators can bring several servers on different versions into one version before merging them.
@@ -86,7 +86,7 @@ This ADR covers translating records between CommonGrants versions inside the SDK
 - **Any target version:** a record can reach any version in the SDK window, in either direction, once every adjacent pair has a step.
 - **Small units of work:** each step is authored, reviewed, and tested against one version pair.
 - **Explicit composition:** a consumer can read which steps run and in which order.
-- **One plugin concept:** steps reuse the ADR 0022 transform shape and the ADR 0033 version binding rather than adding a second extension model.
+- **One plugin concept:** steps are ADR 0022 plugins bound to one version as ADR 0033 requires, rather than a second extension model.
 - **Cross-SDK consistency:** the same design in TypeScript and Python, differing only in language idioms.
 - **Incremental delivery:** the demonstration can ship before generated schemas for every model exist.
 - **Third-party extensibility:** adopters can publish their own steps the way they publish plugins.
@@ -245,7 +245,7 @@ Because the result isn't a plugin, ADR 0033's rule that a plugin binds one proto
 
 #### How do I write a migration step?
 
-Declare the pair and, per object, the schema on each side and the two directions. `defineMigration()` compiles this into a `Migration`: it has a plugin's `meta` and `schemas` shape, but no `getClient()`, routes, filters, or custom fields, and its `schemas` holds only the objects the step declares. Per object, `fromSchema` becomes `sourceSchema`, `toSchema` becomes `commonSchema`, `upgrade` becomes `toCommon`, and `downgrade` becomes `fromCommon`. The step's `protocolVersion` is its `to` version, and its `from` version is recorded on `meta` as `migratesFrom` (`migrates_from`) for the adjacency check. When `meta` is omitted, it defaults to a `name` such as `commongrants-migration-v0.4-v0.5` and a `sourceSystem` of `commongrants`. Code that reads only a plugin's per-object transforms can read a step, and a step is published and listed in the plugin catalog like a plugin, but it isn't a `Plugin`: it has no client and can't be passed where one is expected.
+Declare the pair and, per object, the schema on each side and the two directions. `defineMigration()` compiles this into a `Migration`, an ADR 0022 plugin whose `meta.capabilities` is `["transforms"]`: it declares no routes, filters, or custom fields. Per object, `fromSchema` becomes `sourceSchema`, `toSchema` becomes `commonSchema`, `upgrade` becomes `toCommon`, and `downgrade` becomes `fromCommon`. The step's `protocolVersion` is its `to` version, and its `from` version is recorded on `meta` as `migratesFrom` (`migrates_from`) for the adjacency check. When `meta` is omitted, it defaults to a `name` such as `commongrants-migration-v0.4-v0.5` and a `sourceSystem` of `commongrants`. A compiled step works anywhere a plugin does and is published and listed in the plugin catalog like one. Like every plugin, it has a `getClient()`, which returns the standard client for its `to` version; steps never call it. Chains and `withMigration` use only the objects a step declares, so in Python a step's default schema slots are never exposed.
 
 Interface sketch:
 
@@ -285,13 +285,17 @@ interface MigrationObjectInput<From extends z.ZodType, To extends z.ZodType> {
   ) => TransformResult<z.infer<From>>;
 }
 
-// Shares Plugin's `meta` and `schemas` shape; not assignable to Plugin
-interface Migration<F extends ProtocolVersion, T extends ProtocolVersion, S> {
+// A transforms-only Plugin
+interface Migration<
+  F extends ProtocolVersion,
+  T extends ProtocolVersion,
+  S,
+> extends Plugin {
   readonly from: F;
   readonly to: T;
   readonly protocolVersion: T;
   readonly meta: PluginMeta & { migratesFrom: F };
-  readonly schemas: S; // declared objects only: sourceSchema, commonSchema, toCommon, fromCommon
+  readonly schemas: S; // declared objects: sourceSchema, commonSchema, toCommon, fromCommon
 }
 
 declare function defineMigration<
@@ -362,11 +366,11 @@ class MigrationObjectInput(Generic[FromT, ToT]):
 class MigrationMeta(PluginMeta):
     migrates_from: ProtocolVersion
 
-class Migration(Generic[SchemasT]):  # shares Plugin's meta and schemas shape; not a Plugin subclass
+class Migration(Plugin, Generic[SchemasT]):  # a transforms-only Plugin
     from_version: ProtocolVersion
     to_version: ProtocolVersion  # also protocol_version
     meta: MigrationMeta
-    schemas: SchemasT  # declared objects only: source_schema, common_schema, to_common, from_common
+    schemas: SchemasT  # declared objects: source_schema, common_schema, to_common, from_common
 
 def define_migration(
     *,
@@ -412,7 +416,7 @@ Step rules:
 
 #### Where do migration steps ship?
 
-First-party steps ship inside the SDKs as subpaths, one per adjacent pair: `@common-grants/sdk/migrations/v0.3-v0.4` in TypeScript and `common_grants_sdk.migrations.v0_3_v0_4` in Python, with `chainMigrations` / `chain_migrations` and `withMigration` / `with_migration` exported from `migrations`. A step imports two versions' schemas, which only the SDK ships, and the set of steps is bounded by the SDK's supported window (ADR 0033), so steps are added and retired with the versions they connect. The plugin catalog lists each step. Third parties can still publish their own steps as plugin packages, since a step has a plugin's `meta` and transform shape.
+First-party steps ship inside the SDKs as subpaths, one per adjacent pair: `@common-grants/sdk/migrations/v0.3-v0.4` in TypeScript and `common_grants_sdk.migrations.v0_3_v0_4` in Python, with `chainMigrations` / `chain_migrations` and `withMigration` / `with_migration` exported from `migrations`. A step imports two versions' schemas, which only the SDK ships, and the set of steps is bounded by the SDK's supported window (ADR 0033), so steps are added and retired with the versions they connect. The plugin catalog lists each step. Third parties can still publish their own steps as plugin packages, since a step is a plugin.
 
 #### Which schemas does a step validate against?
 
@@ -476,8 +480,8 @@ Tables use:
 :::note[Bottom line]
 Reusing the plugin shape is best if:
 
-- we want steps to reuse the plugin's transform shape and to be publishable and cataloged like plugins
-- but can compromise on "source" and "common" reading oddly for two CommonGrants versions, which the helper hides from authors, and on a step not being a `Plugin` where a client is expected
+- we want steps to work anywhere a plugin does and to be publishable and cataloged like one
+- but can compromise on "source" and "common" reading oddly for two CommonGrants versions, which the helper hides from authors, and on every step carrying a client it never uses
   :::
 
 #### A new migration primitive: Rejected
