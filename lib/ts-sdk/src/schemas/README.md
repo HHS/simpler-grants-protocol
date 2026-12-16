@@ -442,18 +442,19 @@ The unversioned `@common-grants/sdk/schemas` track the latest protocol version. 
 
 | Import path                                    | Protocol version |
 | ---------------------------------------------- | ---------------- |
+| `@common-grants/sdk/experimental/schemas/v0.3` | `0.3.0`          |
 | `@common-grants/sdk/experimental/schemas/v0.4` | `0.4.0`          |
 | `@common-grants/sdk/experimental/schemas/v0.5` | `0.5.0`          |
 | `@common-grants/sdk/experimental/schemas/v0.6` | `0.6.0`          |
 
-Each path exports `OpportunityBaseSchema`, `OpportunityDetailsSchema`, `OppRefSchema`, the field and reference schemas they use, and an inferred type for each. Version boundaries follow the protocol: `v0.4` has no opportunity `identifiers`, `funders`, or `awards`, and its `OppRef` rejects `identifiers`; `v0.5` adds them; `v0.6` made no opportunity model changes and re-exports `v0.5`.
+Each path is backed by generated schemas from Core (`0.3.0`–`0.6.0`) in `src/schemas/generated/` and exports `OpportunityBaseSchema`, `OpportunityDetailsSchema`, `OppRefSchema`, the field and reference schemas they use, and an inferred type for each. Version boundaries follow the protocol: `v0.3` and `v0.4` have no opportunity `identifiers`, `funders`, or `awards`, and drop unknown properties (including `identifiers` on `OppRef`); `v0.5` adds them; `v0.6` adds version discovery models while keeping the same opportunity shapes.
 
-The `v0.5` additions (`identifiers`, `funders`, `awards`, and `OppRef.identifiers`) are optional but not nullable, matching the published spec, so an explicit `null` fails validation. The Python SDK's versioned models read `null` on these fields as omitted; aligning the two SDKs is tracked in [#1192](https://github.com/HHS/simpler-grants-protocol/issues/1192).
+All generated versioned schemas drop `null` on optional properties (decoding `null` on read to `undefined` and omitting them on write), aligning them with the Python SDK and [#1192](https://github.com/HHS/simpler-grants-protocol/issues/1192). Compared to the earlier hand-written experimental schemas, generated modules strip `competitions` from `OpportunityDetails` (excluding it from Core's `sdkgen.tsp`), strip unknown keys on `OppRef` and `OppTimeline` instead of rejecting them, and follow generated export naming (`IsoDateSchema`, `IsoTimeSchema`, `SamUEISchema`, `<Enum>Schema` instead of `*Enum`, without `OpportunityDetailFieldsSchema`, while `offsetDateTime` fields emit inline `z.iso.datetime({ offset: true })`).
 
 Unlike the unversioned schemas, the versioned schemas keep dates and times as validated ISO 8601 strings instead of `Date` objects, so parsed values stay plain JSON:
 
 - dates (`YYYY-MM-DD`) use `z.iso.date()`
-- times are plain clock times (`HH:MM:SS`, no UTC offset) and use `z.iso.time()`
+- times are plain clock times (`HH:MM[:SS[.fff]]`, no UTC offset) and use `z.iso.time()`
 - timestamps must carry an offset (`Z` or `+05:00`) and use `z.iso.datetime({ offset: true })`, preserving the input offset verbatim rather than normalizing to `Z` (parse as instants when comparing or sorting)
 
 ```ts

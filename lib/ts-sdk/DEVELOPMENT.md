@@ -27,6 +27,15 @@ Run `pnpm install` once from the repo root. Then run these from `lib/ts-sdk/`, o
 | `pnpm run ci`            | Run the build, checks, tests, examples and package check (CI)          |
 | `pnpm run prepare`       | Rebuild the publishable ESM artifact from `src`                        |
 
+## Versioned schemas: where to read
+
+- `src/schemas/generated/` holds the versioned Zod schemas emitted from Core by `pnpm run sdkgen`. Regenerate them; don't edit them by hand. `pnpm run check:sdkgen` fails on drift.
+- `src/experimental/schemas/v0_*/` are the experimental entry points; each re-exports one generated version.
+- `src/extensions/with-custom-fields.ts` is the hand-written bridge that lets `withCustomFields()` extend generated schemas.
+- `__tests__/experimental/` covers the versioned schemas and client.
+
+The drop-null `withCustomFields()` support and the unexported generated `routes.ts` and `registry.ts` modules are temporary bridge debt. They go away when the default schemas move to generated ones, tracked in [#1499](https://github.com/HHS/simpler-grants-protocol/issues/1499).
+
 ## ESM package validation
 
 The SDK is published as native ESM. Relative imports in TypeScript source use `.js` extensions so

@@ -388,7 +388,7 @@ const found = await client.opportunities.search({ query: "education" });
 const latest = await client.forVersion("0.6.0").opportunities.get(opp.id); // typed as v0.6 OpportunityDetails
 ```
 
-- `protocolVersion` accepts `"0.4"`, `"0.5"`, or `"0.6"`, with or without a patch (`"0.5"` and `"0.5.0"` match the same version). It defaults to the latest supported version, `0.6.0`, and does not read `CG_API_VERSION`.
+- `protocolVersion` accepts `"0.3"`, `"0.4"`, `"0.5"`, or `"0.6"`, with or without a patch (`"0.5"` and `"0.5.0"` match the same version). It defaults to the latest supported version, `0.6.0`, and does not read `CG_API_VERSION`.
 - The client sends the version as `CG-Version` (normalized to `MAJOR.MINOR.0`, also exposed as `client.protocolVersion`) and parses with the matching [experimental schemas](../schemas/README.md#experimental-versioned-opportunity-schemas). Return types follow the version you pass.
 - `client.forVersion(version)` returns a client for another version with the same config and auth, and leaves the original unchanged.
 - An unsupported version throws at construction or from `forVersion`, listing the supported ones. `VersionError` and `VersionMismatchError` behave as described above.

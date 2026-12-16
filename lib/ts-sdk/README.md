@@ -129,7 +129,7 @@ The SDK is organized into modules, each available as a separate import path. The
 
 The package also ships experimental modules. Anything under experimental may change in any minor release.
 
-- `@common-grants/sdk/experimental/schemas/v0.4`, `v0.5`, and `v0.6`: per-version opportunity schemas; see [Experimental versioned opportunity schemas](./src/schemas/README.md#experimental-versioned-opportunity-schemas).
+- `@common-grants/sdk/experimental/schemas/v0.3`, `v0.4`, `v0.5`, and `v0.6`: per-version opportunity schemas; see [Experimental versioned opportunity schemas](./src/schemas/README.md#experimental-versioned-opportunity-schemas).
 - `@common-grants/sdk/experimental/client`: `VersionedClient`, which reads opportunities at a chosen protocol version; see [Experimental versioned client](./src/client/README.md#experimental-versioned-client).
 
 ```ts
