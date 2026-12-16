@@ -75,7 +75,7 @@ This ADR covers translating records between CommonGrants versions inside the SDK
 
 ### Use cases
 
-- **An aggregator** holds organizations and competitions from one server on `0.3.0` and another on `0.5.0`, and presents them together in `0.5.0`. Opportunities join this once their follow-up step ships.
+- **An aggregator** holds organizations from `0.3.0` records, such as a proposal's primary organization (`0.3.0` servers have no `/orgs` route), and competitions from a server on `0.4.0`, alongside a server on `0.5.0`, and presents them together in `0.5.0`. Opportunities join this once their follow-up step ships.
 - **An adopter pinned to an older version** reads a newer server and needs `0.4.0` records it can store without changing its own code.
 - **A plugin author** publishes one step, `0.5.0 ↔ 0.6.0`, without touching earlier steps.
 - **A source plugin author** pins their plugin to `0.3.0` (ADR 0033) and wants consumers on `0.5.0` to use it without a second plugin, or pins it to `0.5.0` and wants consumers on `0.3.0` to use it.
@@ -167,7 +167,7 @@ A chain exposes every object that at least one of its steps declares. A step tha
 
 #### What happens to data that can't survive a step?
 
-A step never throws because data was lost, and never drops it silently. It adds a `TransformError` to `errors` for each field it couldn't carry, with one of three codes, the `sourceValue` where a value was lost, and a `path` that names the field in the version where it exists: the source version for `migration.dropped` and `migration.narrowed`, and the target version for `migration.unresolved`. This ADR introduces a path format: dot notation, with keys that contain dots or colons in brackets, such as `identifiers["org:us:ein"].allIds`. Paths use wire names in both SDKs. The migration validation wrapper formats its validation paths the same way, so one `errors` array never mixes formats. ADR 0022 transforms keep their current formatting.
+A step never throws because data was lost, and never drops it silently. It adds a `TransformError` to `errors` for each field it couldn't carry, with one of three codes, the `sourceValue` where a value was lost, and a `path` that names the field in the version where it exists: the source version for `migration.dropped` and `migration.narrowed`, and the target version for `migration.unresolved`. This ADR introduces a path format: dot notation, with keys that contain dots or colons in brackets, such as `identifiers["org:us:ein"].allIds`. Paths use wire names in both SDKs. The migration validation wrapper formats its validation paths the same way, so a step's or chain's `errors` array never mixes formats. ADR 0022 transforms keep their current formatting.
 
 One exception: fields of a reference that only preview the referenced record, such as `CompetitionBase.opportunity.title`, aren't reported when a downgrade replaces the reference with an ID, because the ID still points to the same record.
 
@@ -217,8 +217,8 @@ out = v0_4_to_v0_5.schemas.Competition.to_common(
     MigrationContext(resolvers=Resolvers(opportunity=by_id.get)),
 )
 # With a match: out.result.opportunity has id and title, and out.errors is [].
-# Without one: out.result.opportunity.id is set, and out.errors has
-# a TransformError with code "migration.unresolved" and path "opportunity.title".
+# Without one: out.result is a dict with out.result["opportunity"]["id"] set
+# (validation failed), and out.errors has a TransformError with code "migration.unresolved" and path "opportunity.title".
 ```
 
 </TabItem>
@@ -233,7 +233,7 @@ A chain passes the same context to every step. A resolver that raises, or return
 - **Plugin at the chain's `from` (target is newer).** Per object, `toCommon` runs the plugin's `toCommon` and then the chain's `toCommon`; `fromCommon` runs the chain's `fromCommon` and then the plugin's `fromCommon`.
 - **Plugin at the chain's `to` (target is older).** Per object, `toCommon` runs the plugin's `toCommon` and then the chain's `fromCommon`; `fromCommon` runs the chain's `toCommon` and then the plugin's `fromCommon`.
 
-So `toCommon` always means "from the source system to the target version", whichever way the chain points. Errors from both are concatenated. It throws `MigrationChainError` if `plugin.protocolVersion` is neither the chain's `from` nor its `to` version. The result exposes only objects that both the plugin and the chain declare; an object the plugin declares but no step in the chain declares is left out rather than passed through in the wrong version.
+So `toCommon` always means "from the source system to the target version", whichever way the chain points. Both functions take an optional `MigrationContext` and forward it to the chain, so a `0.4.0` plugin upgrading a competition to `0.5.0` can supply `resolvers.opportunity`. Errors from both are concatenated. It throws `MigrationChainError` if `plugin.protocolVersion` is neither the chain's `from` nor its `to` version. The result exposes only objects for which the plugin declares transforms (not a schema-only entry) and the chain declares a step; an object the plugin declares but no step in the chain declares is left out rather than passed through in the wrong version.
 
 Because the result isn't a plugin, ADR 0033's rule that a plugin binds one protocol version still holds:
 
@@ -245,7 +245,7 @@ Because the result isn't a plugin, ADR 0033's rule that a plugin binds one proto
 
 #### How do I write a migration step?
 
-Declare the pair and, per object, the schema on each side and the two directions. `defineMigration()` compiles this into a `Migration`, an ADR 0022 plugin whose `meta.capabilities` is `["transforms"]`: it declares no routes, filters, or custom fields. Per object, `fromSchema` becomes `sourceSchema`, `toSchema` becomes `commonSchema`, `upgrade` becomes `toCommon`, and `downgrade` becomes `fromCommon`. The step's `protocolVersion` is its `to` version, and its `from` version is recorded on `meta` as `migratesFrom` (`migrates_from`) for the adjacency check. When `meta` is omitted, it defaults to a `name` such as `commongrants-migration-v0.4-v0.5` and a `sourceSystem` of `commongrants`. A compiled step works anywhere a plugin does and is published and listed in the plugin catalog like one. Like every plugin, it has a `getClient()`, which returns the standard client for its `to` version; steps never call it. Chains and `withMigration` use only the objects a step declares, so in Python a step's default schema slots are never exposed.
+Declare the pair and, per object, the schema on each side and the two directions. `defineMigration()` compiles this into a `Migration`, an ADR 0022 plugin whose `meta.capabilities` is `["transforms"]`: it declares no routes, filters, or custom fields. Per object, `fromSchema` becomes `sourceSchema`, `toSchema` becomes `commonSchema`, `upgrade` becomes `toCommon`, and `downgrade` becomes `fromCommon`. The step's `protocolVersion` is its `to` version, and its `from` version is recorded on `meta` as `migratesFrom` (`migrates_from`) for the adjacency check. When `meta` is omitted, it defaults to a `name` such as `commongrants-migration-v0.4-v0.5` and a `sourceSystem` of `commongrants`. A compiled step works anywhere a plugin does and is published and listed in the plugin catalog like one. Like every plugin, it has a `getClient()`, which returns a plain versioned client for its `to` version; steps never call it. Both SDKs fill default schema-only slots for every extensible object, but chains and `withMigration` use only the objects a step declares, so those defaults are never exposed.
 
 Interface sketch:
 
@@ -317,7 +317,7 @@ declare function chainMigrations<
 declare function withMigration<
   P extends Plugin,
   M extends Migration<ProtocolVersion, ProtocolVersion, unknown>,
->(plugin: P, migration: M): MigratedTransforms<P, M>; // plugin at either end; objects both declare; not a Plugin
+>(plugin: P, migration: M): MigratedTransforms<P, M>; // per object: toCommon(record, context?), fromCommon(record, context?); not a Plugin
 
 declare class MigrationChainError extends Error {
   readonly reason: "not-adjacent" | "empty" | "version-mismatch";
@@ -353,8 +353,8 @@ class MigrationContext:
 
 class MigrationTransform(Protocol[InT, OutT]):  # context is optional at every call site
     def __call__(
-        self, record: InT, context: MigrationContext | None = None
-    ) -> TransformResult[OutT]: ...
+        self, record: InT | dict[str, Any], context: MigrationContext | None = None
+    ) -> TransformResult[OutT | dict[str, Any]]: ...  # dict after a failed validation
 
 @dataclass(frozen=True)
 class MigrationObjectInput(Generic[FromT, ToT]):
@@ -382,7 +382,7 @@ def define_migration(
 
 def chain_migrations(*steps: Migration[Any]) -> Migration[Any]: ...  # raises MigrationChainError
 
-def with_migration(plugin: Plugin, migration: Migration[Any]) -> MigratedTransforms: ...  # plugin at either end; not a Plugin
+def with_migration(plugin: Plugin, migration: Migration[Any]) -> MigratedTransforms: ...  # per object: to_common / from_common(record, context=None); not a Plugin
 
 class MigrationChainError(ValueError):
     reason: Literal["not-adjacent", "empty", "version-mismatch"]
