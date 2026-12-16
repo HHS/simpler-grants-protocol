@@ -556,6 +556,12 @@ describe("experimental types", () => {
       customFields: null,
     };
     expect(V04Schema.parse(nullCustomFieldsInput).customFields).toBeUndefined();
+    const wrongCustomFieldsInput: z.input<typeof V04Schema> = {
+      ...minimalOutput,
+      // @ts-expect-error customFields input must be a record, null or undefined
+      customFields: 12345,
+    };
+    expect(() => V04Schema.parse(wrongCustomFieldsInput)).toThrow();
   });
 });
 

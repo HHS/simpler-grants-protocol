@@ -741,6 +741,74 @@ describe("withCustomFields", () => {
       expect(parsed.customFields?.category?.description).toBeNull();
     });
 
+    it("types the codec input and encode output for generated bases", () => {
+      const Extended = withCustomFields(V06.OpportunityBaseSchema, {
+        legacyId: { fieldType: "integer", value: z.number().int() },
+      } as const);
+      type CustomFieldsInput = z.input<typeof Extended>["customFields"];
+
+      const nullInput: CustomFieldsInput = null;
+      const nullDescription: CustomFieldsInput = {
+        legacyId: { name: "legacyId", fieldType: "integer", value: 1, description: null },
+      };
+      // @ts-expect-error customFields input must be a record, null or undefined
+      const wrongInput: CustomFieldsInput = 12345;
+      expect([nullInput, nullDescription, wrongInput]).toHaveLength(3);
+
+      const parsed = Extended.parse({
+        id: "ac201443-5480-4e36-9799-a39765225153",
+        title: "Opportunity",
+        description: "Description",
+        status: { value: "open" },
+        customFields: {
+          legacyId: { name: "legacyId", fieldType: "integer", value: 7, description: null },
+        },
+        createdAt: "2025-01-01T00:00:00Z",
+        lastModifiedAt: "2025-01-01T00:00:00Z",
+      });
+      const encoded = Extended.encode(parsed);
+      expectTypeOf(encoded.customFields?.legacyId?.value).toEqualTypeOf<number | undefined>();
+      expect(encoded.customFields?.legacyId?.value).toBe(7);
+    });
+
+    it("keeps ZodOptional typing for a caller-built base whose customFields is a plain transform", () => {
+      const Base = z.object({
+        customFields: z
+          .record(z.string(), CustomFieldSchema)
+          .nullable()
+          .optional()
+          .transform(v => v ?? undefined),
+      });
+      const Schema = withCustomFields(Base, specs);
+
+      expectTypeOf(Schema.shape.customFields).toExtend<z.ZodOptional>();
+      expectTypeOf(Schema.shape.customFields).not.toExtend<z.ZodPipe>();
+      expectTypeOf<Category<typeof Schema>["description"]>().toEqualTypeOf<
+        string | null | undefined
+      >();
+      // Runtime matches: the plain branch, so `customFields` is a nullable optional, not a codec.
+      expect(Schema.shape.customFields).not.toBeInstanceOf(z.ZodCodec);
+      expect(Schema.shape.customFields.def.type).toBe("optional");
+      expect(Schema.parse({ customFields: null }).customFields).toBeNull();
+    });
+
+    it("keeps ZodOptional typing for a caller-built base whose customFields is a non-codec pipe", () => {
+      const Base = z.object({
+        customFields: z
+          .record(z.string(), CustomFieldSchema)
+          .nullable()
+          .optional()
+          .pipe(z.record(z.string(), CustomFieldSchema).optional()),
+      });
+      const Schema = withCustomFields(Base, specs);
+
+      expectTypeOf(Schema.shape.customFields).toExtend<z.ZodOptional>();
+      expectTypeOf(Schema.shape.customFields).not.toExtend<z.ZodPipe>();
+      // Runtime matches: only codecs take the drop-null branch.
+      expect(Schema.shape.customFields).not.toBeInstanceOf(z.ZodCodec);
+      expect(Schema.shape.customFields.def.type).toBe("optional");
+    });
+
     it("keeps the drop-null codec when chaining on a generated base", () => {
       const Once = withCustomFields(V06.OpportunityBaseSchema, specs);
       const Twice = withCustomFields(Once, {
