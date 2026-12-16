@@ -713,6 +713,20 @@ class TestCustomFields:
             else:
                 pytest.fail(f"{label} was accepted")
 
+        # The untyped generated model holds the same boundary for these entries.
+        for label, entry in {
+            "typed entry": other.custom_fields.priority_score,
+            "extra entry": other.custom_fields.model_extra["extraNote"],
+        }.items():
+            with pytest.raises(ValidationError, match="go through the wire"):
+                v0_5.OpportunityBase.model_validate(
+                    {**MINIMAL_OPPORTUNITY, "customFields": {"k": entry}}
+                )
+            converted = v0_4.OpportunityBase.model_validate(
+                {**MINIMAL_OPPORTUNITY, "customFields": {"k": entry}}
+            )
+            assert converted.custom_fields is not None, label
+
     def test_with_custom_fields_converts_same_version_instances(self):
         from common_grants_sdk.schemas.generated import v0_5_0
 
