@@ -822,4 +822,65 @@ describe("withCustomFields", () => {
       expect(Twice.shape.customFields.parse(null)).toBeUndefined();
     });
   });
+
+  // ############################################################################
+  // Value schemas run once on every base
+  // ############################################################################
+
+  describe("custom-field value schemas run once", () => {
+    const bases = [
+      { label: "generated v0.6 base", base: V06.AwdRecipientIndividualSchema },
+      { label: "unversioned base", base: AwdRecipientIndividualSchema },
+    ] as const;
+
+    /** Input record for a single custom field named `amount`. */
+    const amountInput = (value: unknown) => ({
+      customFields: { amount: { name: "amount", fieldType: "number", value } },
+    });
+
+    it.each(bases)("applies a transform once on the $label", ({ base }) => {
+      const Schema = withCustomFields(base, {
+        amount: { fieldType: "number", value: z.number().transform(n => n * 100) },
+      } as const);
+
+      expect(Schema.parse(amountInput(5)).customFields?.amount?.value).toBe(500);
+    });
+
+    it.each(bases)("parses a string-to-number transform once on the $label", ({ base }) => {
+      const Schema = withCustomFields(base, {
+        amount: { fieldType: "number", value: z.string().transform(Number) },
+      } as const);
+
+      expect(Schema.parse(amountInput("42")).customFields?.amount?.value).toBe(42);
+    });
+
+    it.each(bases)("round-trips a codec value on the $label", ({ base }) => {
+      const Schema = withCustomFields(base, {
+        amount: {
+          fieldType: "number",
+          value: z.codec(z.string(), z.number(), { decode: Number, encode: String }),
+        },
+      } as const);
+
+      const parsed = Schema.parse(amountInput("42"));
+      expect(parsed.customFields?.amount?.value).toBe(42);
+      // Runtime encode works on both bases. The unversioned branch types its encode
+      // result's customFields as unknown, so read it through a narrow cast here; typed
+      // encode access on generated bases is covered in the typing tests above.
+      const encoded = Schema.encode(parsed) as {
+        customFields?: Record<string, { value?: unknown } | undefined>;
+      };
+      expect(encoded.customFields?.amount?.value).toBe("42");
+    });
+
+    it("reports an invalid value at customFields.<key>.value on the generated base", () => {
+      const Schema = withCustomFields(V06.AwdRecipientIndividualSchema, {
+        amount: { fieldType: "number", value: z.number() },
+      } as const);
+
+      const result = Schema.safeParse(amountInput("not a number"));
+      expect(result.success).toBe(false);
+      expect(result.error?.issues[0]?.path).toEqual(["customFields", "amount", "value"]);
+    });
+  });
 });

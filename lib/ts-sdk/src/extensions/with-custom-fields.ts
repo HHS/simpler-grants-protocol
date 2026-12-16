@@ -45,24 +45,24 @@ export type WithCustomFieldsResult<
   TSpecs extends Record<string, CustomFieldSpec>,
 > = z.ZodObject<
   Omit<TSchema["shape"], "customFields"> & {
-    customFields: IsDropNullPipe<TSchema["shape"]["customFields"]> extends true
+    customFields: IsDropNullCodec<TSchema["shape"]["customFields"]> extends true
       ? z.ZodCodec<
           z.ZodOptional<
             z.ZodNullable<
               z.ZodType<
-                TypedCustomFields<TSpecs, BaseCustomField<TSchema>>,
+                TypedCustomFields<TSpecs, DropNullCustomField>,
                 TypedCustomFieldsInput<TSpecs>
               >
             >
           >,
           z.ZodOptional<
             z.ZodType<
-              TypedCustomFields<TSpecs, BaseCustomField<TSchema>>,
-              TypedCustomFields<TSpecs, BaseCustomField<TSchema>>
+              TypedCustomFields<TSpecs, DropNullCustomField>,
+              TypedCustomFields<TSpecs, DropNullCustomField>
             >
           >
         >
-      : z.ZodOptional<z.ZodType<TypedCustomFields<TSpecs, BaseCustomField<TSchema>>>>;
+      : z.ZodOptional<z.ZodType<TypedCustomFields<TSpecs>>>;
   }
 >;
 
@@ -164,7 +164,16 @@ export function withCustomFields<
   let customFieldsSchema: z.ZodType = z.object(typedFieldSchemas).catchall(fieldBase);
 
   if (useDropNull) {
-    customFieldsSchema = dropNullOptional(customFieldsSchema);
+    // Only the output side runs the typed record, so caller value schemas run once
+    // per decode or encode; the input side just admits a record, `null` or nothing.
+    customFieldsSchema = z.codec(
+      z.record(z.string(), z.unknown()).nullable().optional(),
+      customFieldsSchema.optional(),
+      {
+        decode: v => (v ?? undefined) as never,
+        encode: v => v as never,
+      }
+    );
   } else {
     if (baseCustomFields.isNullable()) {
       customFieldsSchema = customFieldsSchema.nullable();
@@ -321,7 +330,7 @@ type DropNullCustomField = Omit<CustomField, "schema" | "description"> & {
  * Type-level mirror of the runtime `dropsNullOnOptional()` check: `true` when `T` is a
  * codec whose input accepts `null` and whose output is optional but not nullable.
  */
-type IsDropNullPipe<T> =
+type IsDropNullCodec<T> =
   T extends z.ZodCodec<infer TIn, infer TOut>
     ? null extends z.output<TIn>
       ? undefined extends z.output<TOut>
@@ -331,9 +340,6 @@ type IsDropNullPipe<T> =
         : false
       : false
     : false;
-
-type BaseCustomField<TSchema extends HasCustomFields> =
-  IsDropNullPipe<TSchema["shape"]["customFields"]> extends true ? DropNullCustomField : CustomField;
 
 /**
  * Builds the complete TypeScript type for a single custom field object.
