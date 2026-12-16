@@ -636,50 +636,107 @@ class TestCustomFields:
             },
         }
 
-    def test_with_custom_fields_rejects_other_version_custom_field_instances(self):
-        from common_grants_sdk.schemas.generated import v0_4_0, v0_5_0
-
-        model = v0_5.OpportunityBase.with_custom_fields(
+    @staticmethod
+    def _typed_model(module: ModuleType, model_name: str) -> Any:
+        return module.OpportunityBase.with_custom_fields(
             custom_fields={
                 "priorityScore": CustomFieldSpec(
                     field_type=CustomFieldType.INTEGER, value=int
                 )
             },
-            model_name="VersionedOpportunityOtherVersion",
+            model_name=model_name,
         )
-        for key in ("priorityScore", "extraNote"):
-            entry = {"name": key, "fieldType": "integer", "value": 7}
-            with pytest.raises(ValidationError, match="go through the wire"):
-                model.model_validate(
-                    {
-                        **MINIMAL_OPPORTUNITY,
-                        "customFields": {key: v0_4_0.CustomField.model_validate(entry)},
-                    }
-                )
-            same = model.model_validate(
-                {
-                    **MINIMAL_OPPORTUNITY,
-                    "customFields": {key: v0_5_0.CustomField.model_validate(entry)},
-                }
-            )
-            assert same.get_custom_field_value(key, int) == 7
 
-        class CustomField(BaseModel):  # an unrelated model with the same name
+    def _typed_opportunity(self, module: ModuleType, model_name: str) -> Any:
+        return self._typed_model(module, model_name).model_validate(
+            {
+                **MINIMAL_OPPORTUNITY,
+                "customFields": {
+                    "priorityScore": {
+                        "name": "priorityScore",
+                        "fieldType": "integer",
+                        "value": 7,
+                    },
+                    "extraNote": {
+                        "name": "extraNote",
+                        "fieldType": "string",
+                        "value": "x",
+                    },
+                },
+            }
+        )
+
+    def test_with_custom_fields_rejects_other_version_instances(self):
+        from types import MappingProxyType
+
+        from common_grants_sdk.schemas.generated import v0_4_0
+
+        target = self._typed_model(v0_5, "VersionedOpportunityTarget")
+        other = self._typed_opportunity(v0_4, "VersionedOpportunityOther")
+        generated_entry = v0_4_0.CustomField.model_validate(
+            {"name": "extraNote", "fieldType": "integer", "value": 7}
+        )
+
+        class Unrelated(BaseModel):
+            # Has every CustomField attribute, so from_attributes would read it.
             name: str
             field_type: str
             value: int
+            schema_url: Optional[str] = None
+            description: Optional[str] = None
 
-        with pytest.raises(ValidationError):
-            model.model_validate(
-                {
-                    **MINIMAL_OPPORTUNITY,
-                    "customFields": {
-                        "extraNote": CustomField(
-                            name="extraNote", field_type="integer", value=7
-                        )
-                    },
-                }
-            )
+        rejected = {
+            "container": other.custom_fields,
+            "typed entry": {"priorityScore": other.custom_fields.priority_score},
+            "extra entry": {"extraNote": other.custom_fields.model_extra["extraNote"]},
+            "generated entry": {"extraNote": generated_entry},
+            "generated entry in a mapping": MappingProxyType(
+                {"extraNote": generated_entry}
+            ),
+            "unrelated container": Unrelated(
+                name="extraNote", field_type="integer", value=7
+            ),
+            "unrelated entry": {
+                "priorityScore": Unrelated(
+                    name="priorityScore", field_type="integer", value=7
+                ),
+                "extraNote": Unrelated(name="extraNote", field_type="integer", value=7),
+            },
+        }
+        for label, custom_fields in rejected.items():
+            try:
+                target.model_validate(
+                    {**MINIMAL_OPPORTUNITY, "customFields": custom_fields}
+                )
+            except ValidationError as error:
+                assert "go through the wire" in str(error), label
+            else:
+                pytest.fail(f"{label} was accepted")
+
+    def test_with_custom_fields_converts_same_version_instances(self):
+        from common_grants_sdk.schemas.generated import v0_5_0
+
+        target = self._typed_model(v0_5, "VersionedOpportunitySameTarget")
+        source = self._typed_opportunity(v0_5, "VersionedOpportunitySameSource")
+        expected = wire(source)["customFields"]
+
+        from_container = target.model_validate(
+            {**MINIMAL_OPPORTUNITY, "customFields": source.custom_fields}
+        )
+        assert wire(from_container)["customFields"] == expected
+
+        from_entries = target.model_validate(
+            {
+                **MINIMAL_OPPORTUNITY,
+                "customFields": {
+                    "priorityScore": source.custom_fields.priority_score,
+                    "extraNote": v0_5_0.CustomField.model_validate(
+                        expected["extraNote"]
+                    ),
+                },
+            }
+        )
+        assert wire(from_entries)["customFields"] == expected
 
 
 class TestCrossVersionRejection:
