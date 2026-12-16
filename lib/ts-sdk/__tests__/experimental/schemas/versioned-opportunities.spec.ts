@@ -4,7 +4,7 @@
  *
  * Covers the ISO-string date contract, per-version field boundaries, validation
  * of parsed output against the published OpenAPI spec for each version,
- * declared-property parity with that spec, default unversioned v0.6 alignment,
+ * declared-property parity with that spec, unversioned default schema independence,
  * and the rule that stable SDK code never imports from `experimental/`.
  */
 
@@ -450,6 +450,19 @@ describe.each(versions)("$label opportunity schemas", ({ schemas, hasV05Fields }
         "description" in JSON.parse(JSON.stringify(encodedDirect.data)).customFields.legacyId
       ).toBe(false);
     }
+    const encodedWithUndefinedDesc = Extended.safeEncode({
+      ...constructed,
+      customFields: {
+        legacyId: { name: "legacyId", fieldType: "integer", value: 42, description: undefined },
+      },
+    });
+    expect(encodedWithUndefinedDesc.success).toBe(true);
+    if (encodedWithUndefinedDesc.success) {
+      expect(
+        "description" in
+          JSON.parse(JSON.stringify(encodedWithUndefinedDesc.data)).customFields.legacyId
+      ).toBe(false);
+    }
 
     expect(
       Extended.safeParse({
@@ -534,6 +547,21 @@ describe("experimental types", () => {
     >().toEqualTypeOf<number>();
     expect(V04Schema.parse(v04Opportunity).customFields?.legacyId?.value).toBe(42);
     expect(V05Schema.parse(v05Opportunity).funders).toEqual(funders);
+    const minimalOutput: V04Custom = {
+      id: v04Opportunity.id,
+      title: v04Opportunity.title,
+      description: v04Opportunity.description,
+      status: { value: "open" },
+      createdAt: v04Opportunity.createdAt,
+      lastModifiedAt: v04Opportunity.lastModifiedAt,
+    };
+    expect(minimalOutput.customFields).toBeUndefined();
+    const nullCustomFieldsInput: z.input<typeof V04Schema> = {
+      ...minimalOutput,
+      customFields: null,
+    };
+    expect(V04Schema.parse(nullCustomFieldsInput).customFields).toBeUndefined();
+    expect(V04Schema.shape.customFields.def.type).toBe("pipe");
   });
 });
 

@@ -26,7 +26,7 @@ import type { CustomFieldSpec, HasCustomFields } from "./types.js";
  *
  * The result is that `z.infer<WithCustomFieldsResult<...>>` produces a type where:
  * - All base schema properties remain unchanged
- * - `customFields` is optional (via `ZodOptional`)
+ * - `customFields` is optional (preserving a drop-null `ZodCodec` for generated bases and `ZodOptional` for unversioned bases)
  * - Registered custom fields have strongly-typed `value` properties
  * - Unregistered fields pass through with base `CustomField` type
  *
@@ -45,7 +45,14 @@ export type WithCustomFieldsResult<
   TSpecs extends Record<string, CustomFieldSpec>,
 > = z.ZodObject<
   Omit<TSchema["shape"], "customFields"> & {
-    customFields: z.ZodOptional<z.ZodType<TypedCustomFields<TSpecs, BaseCustomField<TSchema>>>>;
+    customFields: null extends BaseCustomField<TSchema>["description"]
+      ? z.ZodOptional<z.ZodType<TypedCustomFields<TSpecs, BaseCustomField<TSchema>>>>
+      : z.ZodCodec<
+          z.ZodOptional<
+            z.ZodNullable<z.ZodType<TypedCustomFields<TSpecs, BaseCustomField<TSchema>>>>
+          >,
+          z.ZodOptional<z.ZodType<TypedCustomFields<TSpecs, BaseCustomField<TSchema>>>>
+        >;
   }
 >;
 
@@ -120,7 +127,7 @@ export function withCustomFields<
   for (const [key, spec] of Object.entries(specs)) {
     const descriptionSchema = useDropNull
       ? spec.description !== undefined
-        ? z.codec(z.string().nullable().default(spec.description), z.string().optional(), {
+        ? z.codec(z.string().nullish().default(spec.description), z.string().optional(), {
             decode: v => (v ?? spec.description) as never,
             encode: v => v as never,
           })
@@ -287,6 +294,20 @@ type InferValueType<T extends CustomFieldSpec> = T["value"] extends z.ZodType
   ? InferFromValueSchema<T>
   : DefaultValueType<T>;
 
+type DropNullCustomField = Omit<CustomField, "schema" | "description"> & {
+  schema?: string;
+  description?: string;
+};
+
+type BaseCustomField<TSchema extends HasCustomFields> =
+  NonNullable<z.infer<TSchema["shape"]["customFields"]>> extends Record<string, infer TField>
+    ? TField extends { description?: infer D }
+      ? null extends D
+        ? CustomField
+        : DropNullCustomField
+      : CustomField
+    : CustomField;
+
 /**
  * Builds the complete TypeScript type for a single custom field object.
  *
@@ -295,8 +316,8 @@ type InferValueType<T extends CustomFieldSpec> = T["value"] extends z.ZodType
  *   name: string;
  *   fieldType: "string" | "number" | ... (literal type from spec);
  *   value: <inferred from value schema or DefaultFieldTypeMap>;
- *   schema?: string | null;
- *   description?: string | null;
+ *   schema?: string | null;       // `string` when base schema drops null on optionals
+ *   description?: string | null;  // `string` when base schema drops null on optionals
  * }
  *
  * @example
@@ -314,32 +335,12 @@ type InferValueType<T extends CustomFieldSpec> = T["value"] extends z.ZodType
  * // }
  * ```
  */
-type DropNullCustomField = Omit<CustomField, "schema" | "description"> & {
-  schema?: string;
-  description?: string;
-};
-
-type BaseCustomField<TSchema extends HasCustomFields> =
-  NonNullable<z.infer<TSchema["shape"]["customFields"]>> extends Record<string, infer TField>
-    ? TField extends { description?: infer D }
-      ? null extends D
-        ? CustomField
-        : DropNullCustomField
-      : CustomField
-    : CustomField;
-
-type OptionalFieldString<TBaseField> = TBaseField extends { description?: infer D }
-  ? null extends D
-    ? string | null
-    : string
-  : string | null;
-
-type TypedCustomField<T extends CustomFieldSpec, TBaseField = CustomField> = {
+type TypedCustomField<T extends CustomFieldSpec, TBaseField extends CustomField = CustomField> = {
   name: string;
   fieldType: T["fieldType"];
   value: InferValueType<T>;
-  schema?: OptionalFieldString<TBaseField>;
-  description?: OptionalFieldString<TBaseField>;
+  schema?: Exclude<TBaseField["schema"], undefined>;
+  description?: Exclude<TBaseField["description"], undefined>;
 };
 
 /**
@@ -374,6 +375,9 @@ type TypedCustomField<T extends CustomFieldSpec, TBaseField = CustomField> = {
  *   - `fields.category?.value` → typed as `string` ✅
  *   - `fields.unknownField?.value` → typed as `unknown` (passthrough)
  */
-type TypedCustomFields<TSpecs extends Record<string, CustomFieldSpec>, TBaseField = CustomField> = {
+type TypedCustomFields<
+  TSpecs extends Record<string, CustomFieldSpec>,
+  TBaseField extends CustomField = CustomField,
+> = {
   [K in keyof TSpecs]?: TypedCustomField<TSpecs[K], TBaseField>;
 } & Record<string, TBaseField>;
