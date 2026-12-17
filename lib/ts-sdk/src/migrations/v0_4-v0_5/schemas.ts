@@ -30,7 +30,10 @@ export const OrganizationV05Schema = OrganizationV04Schema.extend({
     })
     .loose()
     .optional(),
-  aliases: z.array(z.string().min(1)).optional(),
+  aliases: z
+    .array(z.string().min(1))
+    .refine(aliases => new Set(aliases).size === aliases.length, "aliases must be unique")
+    .optional(),
   relationships: z.object({}).loose().optional(),
 });
 
@@ -38,6 +41,7 @@ export const OrganizationV05Schema = OrganizationV04Schema.extend({
 // FormBase
 // ############################################################################
 
+// Keeps ISO strings, unlike the stable `SystemMetadataSchema`, which parses to `Date`.
 const TimestampsSchema = z.object({
   createdAt: z.iso.datetime({ offset: true }),
   lastModifiedAt: z.iso.datetime({ offset: true }),

@@ -165,6 +165,19 @@ describe("OrganizationV05Schema", () => {
     expect(result.success).toBe(false);
   });
 
+  it("rejects duplicate aliases", () => {
+    const result = OrganizationV05Schema.safeParse({ ...v05Example, aliases: ["Acme", "Acme"] });
+    expect(result.success).toBe(false);
+  });
+
+  it("parses relationships and keeps unknown keys inside them", () => {
+    const result = OrganizationV05Schema.parse({
+      ...v05Example,
+      relationships: { parents: [], unknownKey: "kept" },
+    });
+    expect(result.relationships).toHaveProperty("unknownKey", "kept");
+  });
+
   it("rejects an empty alias", () => {
     const result = OrganizationV05Schema.safeParse({ ...v05Example, aliases: [""] });
     expect(result.success).toBe(false);

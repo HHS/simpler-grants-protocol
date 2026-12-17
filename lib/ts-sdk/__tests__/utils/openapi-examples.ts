@@ -9,7 +9,7 @@ import * as path from "path";
 
 const OPENAPI_DIR = path.resolve(import.meta.dirname, "../../../../website/public/openapi");
 
-export type OpenApiSpec = {
+type OpenApiSpec = {
   components: { schemas: Record<string, { example?: Record<string, unknown> }> };
 };
 
@@ -17,7 +17,7 @@ export type OpenApiSpec = {
 export function loadExample(version: string, model: string): Record<string, unknown> {
   const file = path.join(OPENAPI_DIR, `openapi.${version}.yaml`);
   const spec = yaml.load(fs.readFileSync(file, "utf8")) as OpenApiSpec;
-  const example = spec.components.schemas[`CommonGrants.Models.${model}`].example;
+  const example = spec.components.schemas[`CommonGrants.Models.${model}`]?.example;
   if (!example) throw new Error(`No ${model} example in openapi.${version}.yaml`);
   return example;
 }
