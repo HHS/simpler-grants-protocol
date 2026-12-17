@@ -5,7 +5,7 @@
 
 import { describe, it, expect, expectTypeOf, beforeAll, afterAll, afterEach } from "vitest";
 import { http, HttpResponse, setupServer, createPaginatedHandler } from "../utils/mock-fetch.js";
-import { Auth, VersionError, VersionMismatchError } from "@/client";
+import { Auth, VersionError, VersionMismatchError, VersionUnsupportedError } from "@/client";
 import {
   VersionedClient,
   SUPPORTED_VERSIONS,
@@ -357,6 +357,7 @@ describe("VersionedClient", () => {
       const client = new VersionedClient({ baseUrl: BASE_URL });
 
       await expect(client.opportunities.get(OPP_ID)).rejects.toThrow(VersionError);
+      await expect(client.opportunities.get(OPP_ID)).rejects.toThrow(VersionUnsupportedError);
     });
   });
 });

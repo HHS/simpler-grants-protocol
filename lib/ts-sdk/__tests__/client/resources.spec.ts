@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
 import { z } from "zod";
 import { http, HttpResponse, setupServer } from "../utils/mock-fetch.js";
-import { Client, Resource } from "../../src/client/index.js";
+import { ApiError, Client, Resource } from "../../src/client/index.js";
 
 const server = setupServer();
 const client = new Client({ baseUrl: "https://api.example.org" });
@@ -67,5 +67,17 @@ describe("Resource.mutate", () => {
     const widgets = new Widgets(client, WidgetItemSchema);
 
     await expect(widgets.replace("w-1", { name: "New Widget" })).rejects.toThrow(z.ZodError);
+  });
+
+  it("throws ApiError with the parsed body on a non-2xx response", async () => {
+    const notFound = { status: 404, message: "Widget not found", errors: [] };
+    server.use(http.put("/widgets/w-1", () => HttpResponse.json(notFound, { status: 404 })));
+
+    const widgets = new Widgets(client, WidgetItemSchema);
+    const error = await widgets.replace("w-1", { name: "New Widget" }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(404);
+    expect((error as ApiError).error).toEqual(notFound);
   });
 });

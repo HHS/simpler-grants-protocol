@@ -14,7 +14,7 @@ import {
   VersionErrorResponseSchema,
 } from "../schemas/index.js";
 import { parseBatch, type OnParseError, type ParseFailure } from "./results.js";
-import { VersionError, VersionMismatchError } from "./errors.js";
+import { ApiError, VersionMismatchError, createVersionError, withHttpStatus } from "./errors.js";
 import type { Paginated, VersionDiscovery } from "../types.js";
 import type { z } from "zod";
 
@@ -136,7 +136,10 @@ export class Client {
    * @param path - API path (will be appended to baseUrl)
    * @param init - Fetch init options
    * @returns Fetch Response
+   *
    * @throws {VersionError} If the API rejects the requested protocol version
+   *   (as `VersionMalformedError`, `VersionConflictError`,
+   *   `VersionUnsupportedError`, or `VersionRetiredError`)
    * @throws {VersionMismatchError} If the API serves a different major or minor version than the one sent
    *
    * @example
@@ -188,9 +191,14 @@ export class Client {
     } catch {
       return;
     }
-    const parsed = VersionErrorResponseSchema.safeParse(body);
+    const parsed = VersionErrorResponseSchema.safeParse(withHttpStatus(body, response.status));
     if (parsed.success) {
-      throw new VersionError(response.status, parsed.data.errors[0]);
+      throw createVersionError(
+        response.status,
+        response.headers,
+        parsed.data,
+        parsed.data.errors[0]
+      );
     }
   }
 
@@ -318,7 +326,8 @@ export class Client {
    * @param options - Request options
    * @returns The parsed discovery document, or `null` if the API doesn't publish
    *   one (a 404 means it serves a single version it doesn't advertise)
-   * @throws {Error} If the request fails or the response doesn't match the schema
+   * @throws {ApiError} If the API answers with a status other than 2xx or 404
+   * @throws {ZodError} If the response doesn't match the schema
    *
    * @example
    * ```ts
@@ -330,7 +339,7 @@ export class Client {
     const response = await this.get(DISCOVERY_PATH, options);
     if (response.status === 404) return null;
     if (!response.ok) {
-      throw new Error(`Failed to get versions: ${response.status} ${response.statusText}`);
+      throw await ApiError.fromResponse(response, "Failed to get versions");
     }
     return VersionDiscoveryResponseSchema.parse(await response.json()).data;
   }
@@ -446,7 +455,7 @@ export class Client {
 
     // Throw an error if the response is not OK.
     if (!response.ok) {
-      throw new Error(`Failed to fetch ${path}: ${response.status} ${response.statusText}`);
+      throw await ApiError.fromResponse(response, `Failed to fetch ${path}`);
     }
 
     // Parse/validate items if schema is provided; valid rows partition into

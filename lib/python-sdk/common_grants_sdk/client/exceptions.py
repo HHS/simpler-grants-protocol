@@ -1,4 +1,15 @@
-"""Exception classes for the CommonGrants API client."""
+"""Exception classes for the CommonGrants API client.
+
+::
+
+    APIError                         status, headers, parsed error body
+    └── VersionError                 supported, default_version, discovery (optional)
+        ├── VersionMalformedError    400 version.malformed; adds requested
+        ├── VersionConflictError     400 version.conflict
+        └── VersionUnsupportedError  406 version.unsupported; adds requested, scope
+            └── VersionRetiredError  406 version.retired; adds sunset
+    VersionMismatchError             client-side: served major.minor differs
+"""
 
 from typing import Optional
 
@@ -19,16 +30,23 @@ class APIError(Exception):
     """Exception raised when an API request fails.
 
     Attributes:
-        error: Instance of pydantic Error class
+        error: Instance of pydantic Error class. A body that isn't an error
+            envelope, such as a proxy's HTML page, becomes one with the raw text
+            as its message.
+        status: The HTTP status code, or 0 when no response was received
+        headers: The response headers, or None when no response was received
     """
 
-    def __init__(self, error: Error):
+    def __init__(self, error: Error, headers: Optional[httpx.Headers] = None):
         """Initialize class instance.
 
         Args:
             error: Instance of pydantic Error class
+            headers: The response headers, when a response was received
         """
         self.error = error
+        self.status: int = error.status
+        self.headers = headers
         super().__init__(error.message)
 
     def __str__(self) -> str:
@@ -38,8 +56,9 @@ class APIError(Exception):
 class VersionError(APIError):
     """Raised when the API rejects the requested protocol version (ADR 0032).
 
-    Branch on ``code``; retry with a version from ``supported``. Treat
-    ``version.retired`` and ``version.unsupported`` the same way.
+    Branch on the subclass or ``code``; retry with a version from ``supported``.
+    ``VersionRetiredError`` subclasses ``VersionUnsupportedError``, so one check
+    covers both.
 
     Attributes:
         error: The full error response
@@ -55,15 +74,22 @@ class VersionError(APIError):
         discovery: URL of the API's version discovery route, if it publishes one
     """
 
-    def __init__(self, error: Error, detail: VersionErrorDetail, status: int):
+    def __init__(
+        self,
+        error: Error,
+        detail: VersionErrorDetail,
+        status: int,
+        headers: Optional[httpx.Headers] = None,
+    ):
         """Initialize class instance.
 
         Args:
             error: The full error response
             detail: The version error detail that describes the rejection
             status: The HTTP status code of the response
+            headers: The response headers
         """
-        super().__init__(error)
+        super().__init__(error, headers)
         self.detail = detail
         self.code: str = detail.code
         self.status = status
@@ -86,6 +112,63 @@ class VersionError(APIError):
 
     def __str__(self) -> str:
         return f"{self.status} {self.code}: {self.detail.message}"
+
+
+class VersionMalformedError(VersionError):
+    """``CG-Version`` wasn't a ``MAJOR.MINOR.PATCH`` version (400 ``version.malformed``).
+
+    Attributes:
+        requested: The raw header value the server received
+    """
+
+    requested: str
+
+
+class VersionConflictError(VersionError):
+    """The request carried more than one ``CG-Version`` value (400 ``version.conflict``)."""
+
+
+class VersionUnsupportedError(VersionError):
+    """The requested version isn't served (406 ``version.unsupported``).
+
+    Also the base of ``VersionRetiredError``: ADR 0032 handles both the same way.
+
+    Attributes:
+        requested: The version requested
+        scope: ``deployment`` or ``operation``
+    """
+
+    requested: str
+    scope: VersionErrorScope
+
+
+class VersionRetiredError(VersionUnsupportedError):
+    """The requested version has been retired (406 ``version.retired``).
+
+    Attributes:
+        sunset: When the version was retired, as the raw RFC 3339 string
+    """
+
+    sunset: str
+
+
+_VERSION_ERROR_CLASSES: dict[str, type[VersionError]] = {
+    "version.malformed": VersionMalformedError,
+    "version.conflict": VersionConflictError,
+    "version.unsupported": VersionUnsupportedError,
+    "version.retired": VersionRetiredError,
+}
+
+
+def version_error_for(
+    error: Error,
+    detail: VersionErrorDetail,
+    status: int,
+    headers: Optional[httpx.Headers] = None,
+) -> VersionError:
+    """Build the ``VersionError`` subclass matching ``detail.code``."""
+    cls = _VERSION_ERROR_CLASSES[detail.code]
+    return cls(error, detail, status, headers)
 
 
 class VersionMismatchError(Exception):
@@ -144,7 +227,7 @@ def raise_api_error(httpx_error: httpx.HTTPError) -> None:
             )
         # The HTTP status is what failed; a body status can be missing or stale
         error.status = response.status_code
-        raise APIError(error) from httpx_error
+        raise APIError(error, response.headers) from httpx_error
 
     # Handle errors that do not contain HTTP responses (e.g. network errors etc.)
     raise APIError(

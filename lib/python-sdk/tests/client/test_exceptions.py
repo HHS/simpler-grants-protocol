@@ -96,3 +96,65 @@ class TestRaiseApiError:
         cause = exc_info.value.__cause__
         assert isinstance(cause, httpx.HTTPStatusError)
         assert cause.response.text == page
+
+
+class TestApiErrorAttributes:
+    """APIError exposes the HTTP status and headers directly."""
+
+    def test_404_carries_status_headers_and_body(self):
+        """A 404 envelope surfaces status, headers and the parsed body."""
+        body = {"status": 404, "message": "Not found", "errors": []}
+        client = make_client(
+            httpx.Response(404, json=body, headers={"X-Request-Id": "req-1"})
+        )
+        with pytest.raises(APIError) as exc_info:
+            client.opportunities.get(OPP_ID)
+        err = exc_info.value
+        assert err.status == 404
+        assert err.headers is not None
+        assert err.headers["X-Request-Id"] == "req-1"
+        assert err.error.message == "Not found"
+
+    def test_500_carries_status(self):
+        """A 500 surfaces as APIError with status 500."""
+        client = make_client(
+            httpx.Response(500, json={"message": "boom", "errors": []})
+        )
+        with pytest.raises(APIError) as exc_info:
+            client.opportunities.list(page=1)
+        assert exc_info.value.status == 500
+
+    def test_non_json_body_carries_headers(self):
+        """A proxy page still produces an APIError with headers."""
+        client = make_client(
+            httpx.Response(
+                502, text="<html>Bad Gateway</html>", headers={"Via": "proxy"}
+            )
+        )
+        with pytest.raises(APIError) as exc_info:
+            client.opportunities.search(page=1)
+        assert exc_info.value.status == 502
+        assert exc_info.value.headers is not None
+        assert exc_info.value.headers["Via"] == "proxy"
+
+    def test_network_error_has_no_headers(self):
+        """A transport failure has status 0 and no headers."""
+
+        def fail(request: httpx.Request) -> httpx.Response:
+            raise httpx.ConnectError("refused", request=request)
+
+        client = Client(config=Config(base_url=BASE_URL, api_key="test-key"))
+        client.http = httpx.Client(transport=httpx.MockTransport(fail))
+        with pytest.raises(APIError) as exc_info:
+            client.opportunities.get(OPP_ID)
+        assert exc_info.value.status == 0
+        assert exc_info.value.headers is None
+
+    def test_constructor_stays_backwards_compatible(self):
+        """APIError(error) still works without headers."""
+        from common_grants_sdk.schemas.pydantic.responses import Error
+
+        err = APIError(Error(status=418, message="teapot", errors=[]))
+        assert err.status == 418
+        assert err.headers is None
+        assert str(err) == "418: teapot"

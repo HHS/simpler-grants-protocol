@@ -21,6 +21,7 @@ import type { CustomFilterType, PluginRoutes } from "../../extensions/types.js";
 import { parseBatch } from "../results.js";
 import type { ListResult, OnParseError, SearchResult } from "../results.js";
 import { Resource } from "./base.js";
+import { ApiError } from "../errors.js";
 
 /** Any schema whose parsed output satisfies the base award contract. */
 type AwardSchema = z.ZodType<AwardBase, unknown>;
@@ -119,7 +120,8 @@ export class Awards<
    * @param id - The award ID
    * @param options - Optional settings; use `schema` to parse and type the response.
    * @returns The award data
-   * @throws {Error} If the request fails or the response does not parse
+   * @throws {ApiError} If the API answers with a non-2xx status
+   * @throws {ZodError} If the response does not parse
    *
    * @example
    * ```ts
@@ -135,7 +137,7 @@ export class Awards<
     const response = await this.client.get(`${this.basePath}/${encodeURIComponent(id)}`);
 
     if (!response.ok) {
-      throw new Error(`Failed to get award ${id}: ${response.status} ${response.statusText}`);
+      throw await ApiError.fromResponse(response, `Failed to get award ${id}`);
     }
 
     const json = await response.json();
@@ -151,7 +153,7 @@ export class Awards<
    *
    * @param options - Pagination and schema options. If `page` is specified, fetches only that page.
    * @returns Paginated list of awards plus per-row parse failures
-   * @throws {Error} If the request fails
+   * @throws {ApiError} If the API answers with a non-2xx status
    *
    * @example
    * ```ts
@@ -180,7 +182,7 @@ export class Awards<
       });
 
       if (!response.ok) {
-        throw new Error(`Failed to list awards: ${response.status} ${response.statusText}`);
+        throw await ApiError.fromResponse(response, `Failed to list awards`);
       }
 
       const envelope = PaginatedSchema(z.unknown()).parse(await response.json());
@@ -213,7 +215,7 @@ export class Awards<
    * @param options - Search options including query text, filters, pagination, and schema
    * @returns Filtered list of awards plus per-row parse failures
    * @throws {FilterError} If a filter value is invalid (before any request)
-   * @throws {Error} If the request fails
+   * @throws {ApiError} If the API answers with a non-2xx status
    *
    * @example
    * ```ts
@@ -294,7 +296,7 @@ export class Awards<
 
     const response = await this.client.post(`${this.basePath}/search`, requestBody, { signal });
     if (!response.ok) {
-      throw new Error(`Failed to search awards: ${response.status} ${response.statusText}`);
+      throw await ApiError.fromResponse(response, `Failed to search awards`);
     }
 
     // Validate the envelope with raw rows, then partition rows individually.

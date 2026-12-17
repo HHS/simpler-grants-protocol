@@ -246,15 +246,16 @@ or set the environment variables below and construct `Config()` with no argument
 
 `Config` reads these when the corresponding argument is omitted:
 
-| Variable                | Description                          | Default              |
-| ----------------------- | ------------------------------------ | -------------------- |
-| `CG_API_BASE_URL`       | The base URL of the CommonGrants API | none — required      |
-| `CG_API_KEY`            | Your API key for authentication      | none — required      |
-| `CG_API_TIMEOUT`        | Request timeout in seconds           | `10.0`               |
-| `CG_API_PAGE_SIZE`      | Response max page size               | `100`                |
+| Variable           | Description                          | Default                  |
+| ------------------ | ------------------------------------ | ------------------------ |
+| `CG_API_BASE_URL`  | The base URL of the CommonGrants API | none — required          |
+| `CG_API_KEY`       | Your API key for authentication      | _unset_ (no credentials) |
+| `CG_API_TIMEOUT`   | Request timeout in seconds           | `10.0`                   |
+| `CG_API_PAGE_SIZE` | Response max page size               | `100`                    |
 
-`base_url` and `api_key` have no fallback default: `Config()` raises `ValueError`
-when neither the argument nor the environment variable is set.
+`base_url` has no fallback default: `Config()` raises `ValueError` when neither
+the argument nor `CG_API_BASE_URL` is set. Without `api_key` (or `CG_API_KEY`),
+requests carry no credentials.
 
 **Example** — `examples/typed_custom_filters.py` constructs `Config()` with no
 arguments, so it picks the environment values up (with the mock server running):
