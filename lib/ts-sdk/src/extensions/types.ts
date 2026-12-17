@@ -424,6 +424,48 @@ export interface SchemaOnlyInput {
  */
 export type SchemaInput = MappingsSchemaInput | FunctionsSchemaInput | SchemaOnlyInput;
 
+// ############################################################################
+// Public types - TransformSlotName, TransformOnlySchemaInput
+// ############################################################################
+
+/**
+ * Plugin schema slots that carry transforms only.
+ *
+ * These models have no base Zod schema in the SDK and no `customFields`
+ * extension point, so the author supplies the `commonSchema` alongside the
+ * `sourceSchema` and both transform directions. They exist so migration
+ * chains can declare objects outside `ExtensibleSchemaName`.
+ *
+ * @internal
+ */
+export const TRANSFORM_SLOT_NAMES = ["Organization", "Competition"] as const;
+
+/** Names of the transform-only plugin schema slots. */
+export type TransformSlotName = (typeof TRANSFORM_SLOT_NAMES)[number];
+
+/**
+ * Author-provided input for a transform-only slot (see {@link TransformSlotName}).
+ *
+ * Functions path only: `sourceSchema`, `commonSchema`, and hand-written
+ * `toCommon` / `fromCommon` are all required; `customFields` and `mappings`
+ * are compile errors. `definePlugin()` validates `toCommon` output against
+ * `commonSchema` and `fromCommon` output against `sourceSchema`.
+ */
+export interface TransformOnlySchemaInput {
+  /** Source-system Zod schema (the shape a source system returns). */
+  sourceSchema: z.ZodType;
+  /** Common-schema Zod schema the transforms map to and from. */
+  commonSchema: z.ZodType;
+  customFields?: never;
+  mappings?: never;
+  /** Map a source record to the common-schema shape. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  toCommon: (source: any) => TransformResult<unknown>;
+  /** Map a common-schema record back to the source shape. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  fromCommon: (common: any) => TransformResult<unknown>;
+}
+
 /**
  * Compiled output for a schema-only entry — no transforms configured.
  *
