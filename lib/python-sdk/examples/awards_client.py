@@ -284,7 +284,7 @@ def demo() -> Outcome:
         client.awards.get("00000000-0000-4000-8000-00000000dead")
         missing_status = 200
     except APIError as exc:
-        missing_status = exc.error.status
+        missing_status = exc.status
 
     award = client.awards.get(AWARD_ID)  # the plugin's typed award, by default
     base_award = client.awards.get(AWARD_ID, schema=AwardBase)  # per-call override
