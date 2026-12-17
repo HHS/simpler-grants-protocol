@@ -1007,6 +1007,12 @@ describe("definePlugin: transform-only slots (Organization, Competition)", () =>
     const back = plugin.schemas.Organization.fromCommon({ name: "Acme" });
     const orgName: string = back.result.org_name;
     expect(orgName).toBe("Acme");
+
+    expect("Competition" in plugin.schemas).toBe(false);
+    if (false as boolean) {
+      // @ts-expect-error: source is typed from sourceSchema
+      plugin.schemas.Organization.toCommon({ org_name: 42 });
+    }
   });
 
   it("reports a TransformError when toCommon output fails the commonSchema", () => {

@@ -687,7 +687,7 @@ const plugin = definePlugin({
 const { result, errors } = plugin.schemas.Organization.toCommon(sourceOrg);
 ```
 
-As with the other slots, `toCommon` output is validated against `commonSchema` and `fromCommon` output against `sourceSchema`. Only declared transform-only slots appear on `plugin.schemas`, and `plugin.getClient()` does not bind them.
+As with the other slots, `toCommon` output is validated against `commonSchema` and `fromCommon` output against `sourceSchema`. Inline transform parameters are not inferred from the schemas (annotate them, as with the other slots' hand-written functions), but the compiled `plugin.schemas.Organization.toCommon` / `fromCommon` are fully typed from `sourceSchema` and `commonSchema`. Only declared transform-only slots appear on `plugin.schemas`, and `plugin.getClient()` does not bind them.
 
 ### Error handling
 
