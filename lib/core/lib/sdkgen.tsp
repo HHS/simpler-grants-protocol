@@ -16,12 +16,12 @@ import "typespec-sdkgen";
 // Python's `extra="forbid"` classes reject them.
 @@SdkGen.unknownProps(CommonGrants, "drop");
 
-// Scoped ADR 0024 exception for frozen 0.3.0-0.6.0 contracts (ADR 0033): read `null` on a
-// plain optional property as unset rather than rejecting or serializing it. JSON Merge Patch
-// models (`CommonGrants.Patch` / `OrgPatchData`) are currently excluded; when Organizations
-// are enabled, required-on-model patch fields (such as `OrgPatchData.name`) need a
-// property-level `"reject"` override.
-@@SdkGen.nullOnOptionalProps(CommonGrants, "drop");
+// Optional-property null handling (`null-on-optional-props`: `reject` | `drop` | `keep`) is
+// left to each SDK's `tspconfig.sdkgen.yaml` or CLI `--option`. Setting it on `CommonGrants`
+// overrides emitter options (blocking alternate modes) and misses anonymous request bodies
+// synthesized outside the namespace. Property-level `@@SdkGen.nullOnOptionalProps` remains
+// available here for spec invariants (such as `"reject"` on required-on-model patch fields
+// like `OrgPatchData.name` once Organizations are enabled).
 
 // Accept any 8-4-4-4-12 hex string, as both SDKs do today (TS `z.regexes.guid`, Python
 // `uuid.UUID`) and as JSON Schema's `format: uuid` does. Some source systems issue IDs
