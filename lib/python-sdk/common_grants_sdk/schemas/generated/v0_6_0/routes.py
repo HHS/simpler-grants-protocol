@@ -46,6 +46,8 @@ class OpportunitiesReadPathParams(GeneratedBaseModel):
 
 
 class OpportunitiesSearchBody(GeneratedBaseModel):
+    __cg_null_as_omitted__ = frozenset({"filters", "pagination", "search", "sorting"})
+
     search: StrictStr | None = Field(default=None, exclude_if=is_none, examples=["Pre-school education"])
     """Opportunity search query"""
     filters: OppFilters | None = Field(default=None, exclude_if=is_none)
@@ -75,6 +77,8 @@ class AwardsReadPathParams(GeneratedBaseModel):
 
 
 class AwardsSearchBody(GeneratedBaseModel):
+    __cg_null_as_omitted__ = frozenset({"filters", "pagination", "search", "sorting"})
+
     search: StrictStr | None = Field(default=None, exclude_if=is_none, examples=["Community health center"])
     """Award search query"""
     filters: AwdFilters | None = Field(default=None, exclude_if=is_none)
