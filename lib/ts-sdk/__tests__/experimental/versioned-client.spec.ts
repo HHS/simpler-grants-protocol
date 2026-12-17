@@ -88,7 +88,7 @@ describe("VersionedClient", () => {
       expect(client.protocolVersion).toBe("0.6.0");
       expect(received).toBe("0.6.0");
       expect(LATEST_VERSION).toBe("0.6.0");
-      expect(SUPPORTED_VERSIONS).toEqual(["0.4.0", "0.5.0", "0.6.0"]);
+      expect(SUPPORTED_VERSIONS).toEqual(["0.3.0", "0.4.0", "0.5.0", "0.6.0"]);
     });
 
     it.each(["0.5", "0.5.0", "0.5.3"] as const)("normalizes %s to 0.5.0", async input => {
@@ -107,13 +107,32 @@ describe("VersionedClient", () => {
       expect(received).toBe("0.5.0");
     });
 
-    it.each(["0.3.0", "1.0", "abc"])("throws listing supported versions for %s", input => {
+    it.each(["0.2.0", "1.0", "abc"])("throws listing supported versions for %s", input => {
       const create = () =>
         new VersionedClient({ baseUrl: BASE_URL, protocolVersion: input as never });
 
+      expect(create).toThrow(/0\.3/);
       expect(create).toThrow(/0\.4/);
       expect(create).toThrow(/0\.5/);
       expect(create).toThrow(/0\.6/);
+    });
+
+    it("accepts 0.3.0 and sends it as CG-Version", async () => {
+      let received: string | null = null;
+      server.use(
+        http.get(getUrl, ({ request }) => {
+          received = request.headers.get("CG-Version");
+          return HttpResponse.json(detailsEnvelope);
+        })
+      );
+
+      const client = new VersionedClient({ baseUrl: BASE_URL, protocolVersion: "0.3" });
+      const opp = await client.opportunities.get(OPP_ID);
+
+      expect(client.protocolVersion).toBe("0.3.0");
+      expect(received).toBe("0.3.0");
+      expect("funders" in opp).toBe(false);
+      expect("awards" in opp).toBe(false);
     });
   });
 
@@ -304,7 +323,7 @@ describe("VersionedClient", () => {
     it("throws for an unsupported version", () => {
       const client = new VersionedClient({ baseUrl: BASE_URL });
 
-      expect(() => client.forVersion("0.3" as never)).toThrow(/0\.4\.0, 0\.5\.0, 0\.6\.0/);
+      expect(() => client.forVersion("0.2" as never)).toThrow(/0\.3\.0, 0\.4\.0, 0\.5\.0, 0\.6\.0/);
     });
   });
 
