@@ -6,6 +6,6 @@ options:
   "typespec-sdkgen-zod":
     versions: ["0.3.0", "0.4.0", "0.5.0", "0.6.0"]
     emitter-output-dir: "{project-root}/src/schemas/generated"
-    # Matches Core's `nullOnOptionalProps(CommonGrants, "drop")`; also covers request
-    # bodies synthesized outside the namespace when headers are stripped.
+    # Drop `null` on optional non-nullable properties across all generated schemas
+    # (including request bodies synthesized outside the `CommonGrants` namespace).
     null-on-optional-props: drop
