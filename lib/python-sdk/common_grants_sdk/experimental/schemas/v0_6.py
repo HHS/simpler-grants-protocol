@@ -1,13 +1,104 @@
 """Opportunity schemas for CommonGrants protocol version ``0.6.0``.
 
 Experimental: these schemas may change in any minor release.
-
-Core ``0.6.0`` made no changes to ``OppRef``, ``OpportunityBase``,
-``OpportunityDetails`` or the models they reference (see
-https://github.com/HHS/simpler-grants-protocol/issues/1474), so this module
-re-exports ``v0_5``'s models unchanged: ``v0_6.OpportunityBase is
-v0_5.OpportunityBase``.
+Backed by the TypeSpec-generated ``common_grants_sdk.schemas.generated.v0_6_0`` models.
 """
 
-from .v0_5 import *  # noqa: F403
-from .v0_5 import __all__ as __all__
+from common_grants_sdk.schemas.generated.v0_6_0 import (
+    ApplicantType,
+    ApplicantTypeOptions,
+    AwdIdFain,
+    AwdIds,
+    AwdRef,
+    CustomFieldType,
+    DateRangeEvent,
+    DecimalString,
+    Duns,
+    EmployerTaxId,
+    Event,
+    EventBase,
+    EventType,
+    Identifier,
+    IdentifierCollection,
+    IdentifierStatus,
+    IdentifierTAllIdsItem as IdentifierValue,
+    IdentifierTRegistry as IdentifierRegistry,
+    IsoDate as ISODate,
+    Money,
+    OppFunding,
+    OppIdAln,
+    OppIdFon,
+    OppIds,
+    OpportunityBase,
+    OpportunityDetails,
+    OppRef,
+    OppStatus,
+    OppStatusOptions,
+    OppTimeline,
+    OrgIdDuns,
+    OrgIdEin,
+    OrgIdUei,
+    OrgIds,
+    OrgRef,
+    OrgRefCollection,
+    OtherEvent,
+    SamUEI,
+    SingleDateEvent,
+    SystemId,
+    SystemMetadata,
+)
+from common_grants_sdk.schemas.pydantic.fields.custom import CustomField
+from common_grants_sdk.schemas.pydantic.types import ISOTime, UTCDateTime
+
+__all__ = [
+    # Opportunity and reference models
+    "OppRef",
+    "OpportunityBase",
+    "OpportunityDetails",
+    # Opportunity sub-models
+    "ApplicantType",
+    "ApplicantTypeOptions",
+    "OppFunding",
+    "OppStatus",
+    "OppStatusOptions",
+    "OppTimeline",
+    # Fields
+    "CustomField",
+    "CustomFieldType",
+    "DateRangeEvent",
+    "Event",
+    "EventBase",
+    "EventType",
+    "Money",
+    "OtherEvent",
+    "SingleDateEvent",
+    "SystemMetadata",
+    # Scalar types
+    "DecimalString",
+    "ISODate",
+    "ISOTime",
+    "UTCDateTime",
+    # Added in 0.5.0: identifiers
+    "Identifier",
+    "IdentifierCollection",
+    "IdentifierRegistry",
+    "IdentifierStatus",
+    "IdentifierValue",
+    "SystemId",
+    "OppIdAln",
+    "OppIdFon",
+    "OppIds",
+    "OrgIdDuns",
+    "OrgIdEin",
+    "OrgIdUei",
+    "OrgIds",
+    "AwdIdFain",
+    "AwdIds",
+    "Duns",
+    "EmployerTaxId",
+    "SamUEI",
+    # Added in 0.5.0: references
+    "AwdRef",
+    "OrgRef",
+    "OrgRefCollection",
+]

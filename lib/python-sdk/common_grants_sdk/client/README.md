@@ -348,7 +348,7 @@ with VersionedClient(protocol_version="0.4", config=config) as client:
     latest = client.for_version("0.6").opportunities.get(opp.id)  # a v0_6.OpportunityDetails
 ```
 
-- `protocol_version` accepts `"0.4"`, `"0.5"`, or `"0.6"`, with or without a patch (`"0.5"` and `"0.5.0"` match the same version). It defaults to the latest supported version, `0.6.0`, and overrides any `version` set on `config`. Without `config`, the client reads the usual `CG_API_*` settings from the environment, except `CG_API_VERSION`.
+- `protocol_version` accepts `"0.3"`, `"0.4"`, `"0.5"`, or `"0.6"`, with or without a patch (`"0.5"` and `"0.5.0"` match the same version). It defaults to the latest supported version, `0.6.0`, and overrides any `version` set on `config`. Without `config`, the client reads the usual `CG_API_*` settings from the environment, except `CG_API_VERSION`.
 - The client sends the version as `CG-Version` (exposed as `client.protocol_version`, e.g. `"0.6.0"`) and parses with the matching [experimental models](../schemas/README.md#experimental-versioned-opportunity-schemas).
 - `client.for_version(version)` returns a view for another version that shares the client's config, auth and connection pool, and leaves the original unchanged. Closing a view does nothing; close the client it came from, after which its views stop working.
 - An unsupported version raises `ValueError` at construction or from `for_version`, listing the supported ones. `VersionError` and `VersionMismatchError` behave as described above.

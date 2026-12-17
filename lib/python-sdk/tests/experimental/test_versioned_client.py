@@ -1,4 +1,4 @@
-"""Tests for the experimental VersionedClient (Core 0.4.0, 0.5.0 and 0.6.0)."""
+"""Tests for the experimental VersionedClient (Core 0.3.0 through 0.6.0)."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ with warnings.catch_warnings():
         SUPPORTED_VERSIONS,
         VersionedClient,
     )
-    from common_grants_sdk.experimental.schemas import v0_4, v0_5, v0_6
+    from common_grants_sdk.experimental.schemas import v0_3, v0_4, v0_5, v0_6
 
 from tests.schemas.experimental_helpers import (
     PACKAGE_ROOT,
@@ -112,9 +112,9 @@ class TestConstants:
     """Tests for the module constants."""
 
     def test_latest_and_supported(self):
-        """LATEST_VERSION and SUPPORTED_VERSIONS name the three Core versions."""
+        """LATEST_VERSION and SUPPORTED_VERSIONS name the four Core versions."""
         assert LATEST_VERSION == "0.6.0"
-        assert SUPPORTED_VERSIONS == ("0.4.0", "0.5.0", "0.6.0")
+        assert SUPPORTED_VERSIONS == ("0.3.0", "0.4.0", "0.5.0", "0.6.0")
 
 
 class TestVersionResolution:
@@ -129,7 +129,13 @@ class TestVersionResolution:
 
     @pytest.mark.parametrize(
         "given, canonical",
-        [("0.4", "0.4.0"), ("0.5", "0.5.0"), ("0.5.0", "0.5.0"), ("0.6", "0.6.0")],
+        [
+            ("0.3", "0.3.0"),
+            ("0.4", "0.4.0"),
+            ("0.5", "0.5.0"),
+            ("0.5.0", "0.5.0"),
+            ("0.6", "0.6.0"),
+        ],
     )
     def test_short_and_full_forms_resolve(self, make_client, given, canonical):
         """Short and full forms resolve to the canonical version and header."""
@@ -139,7 +145,7 @@ class TestVersionResolution:
         assert seen[0].headers["CG-Version"] == canonical
 
     @pytest.mark.parametrize(
-        "bad", ["0.3.0", "1.0", "abc", "", "0.5.x", "0.5.0-rc1", "0.6.0.1"]
+        "bad", ["0.2.0", "1.0", "abc", "", "0.5.x", "0.5.0-rc1", "0.6.0.1"]
     )
     def test_rejects_unsupported_version(self, bad):
         """Unsupported or malformed versions raise ValueError listing support."""
@@ -182,7 +188,9 @@ class TestVersionedParsing:
             assert result.items[0].identifiers is not None
 
     @pytest.mark.parametrize(
-        "version, module", [("0.4", v0_4), ("0.6", v0_6)], ids=["v0_4", "v0_6"]
+        "version, module",
+        [("0.3", v0_3), ("0.4", v0_4), ("0.5", v0_5), ("0.6", v0_6)],
+        ids=["v0_3", "v0_4", "v0_5", "v0_6"],
     )
     def test_same_payload_parses_per_version(self, make_client, version, module):
         """Two clients given the same payload each return their version's model."""
@@ -194,7 +202,7 @@ class TestVersionedParsing:
         for result in (listed, searched):
             assert type(result.items[0]) is module.OpportunityBase
         has_identifiers = hasattr(detail, "identifiers")
-        assert has_identifiers is (module is not v0_4)
+        assert has_identifiers is (module not in (v0_3, v0_4))
 
     def test_v0_4_drops_v0_5_additions(self, make_client):
         """A v0.5-shaped payload read at v0.4 yields a model without identifiers."""
@@ -330,8 +338,8 @@ class TestForVersion:
     def test_rejects_unsupported_version(self, make_client):
         """An unsupported version raises and lists the supported ones."""
         vc, _ = make_client()
-        with pytest.raises(ValueError, match="0.4.0, 0.5.0, 0.6.0"):
-            vc.for_version("0.3")
+        with pytest.raises(ValueError, match="0.3.0, 0.4.0, 0.5.0, 0.6.0"):
+            vc.for_version("0.2")
 
 
 class TestEnvironment:

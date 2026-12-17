@@ -9,7 +9,7 @@ from typing import Any, Generic
 from pydantic import BaseModel
 from typing_extensions import TypeVar
 
-from ..schemas import v0_4, v0_5, v0_6
+from ..schemas import v0_3, v0_4, v0_5, v0_6
 
 BaseT = TypeVar("BaseT", bound=BaseModel, default=Any)
 DetailsT = TypeVar("DetailsT", bound=BaseModel, default=Any)
@@ -24,6 +24,7 @@ class VersionModels(Generic[BaseT, DetailsT]):
 
 
 VERSIONS: dict[str, VersionModels[Any, Any]] = {
+    "0.3.0": VersionModels(v0_3.OpportunityBase, v0_3.OpportunityDetails),
     "0.4.0": VersionModels(v0_4.OpportunityBase, v0_4.OpportunityDetails),
     "0.5.0": VersionModels(v0_5.OpportunityBase, v0_5.OpportunityDetails),
     "0.6.0": VersionModels(v0_6.OpportunityBase, v0_6.OpportunityDetails),

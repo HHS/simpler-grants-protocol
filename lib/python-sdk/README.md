@@ -155,7 +155,7 @@ HTTP client with built-in authentication, auto-pagination, and environment varia
 
 Anything under experimental may change in any minor release. Importing `common_grants_sdk.experimental` emits an `ExperimentalWarning`.
 
-- `common_grants_sdk.experimental.schemas` (`v0_4`, `v0_5`, `v0_6`): per-version opportunity schemas for protocol versions `0.4.0`, `0.5.0` and `0.6.0`; see [Experimental versioned opportunity schemas](https://github.com/HHS/simpler-grants-protocol/blob/main/lib/python-sdk/common_grants_sdk/schemas/README.md#experimental-versioned-opportunity-schemas).
+- `common_grants_sdk.experimental.schemas` (`v0_3`, `v0_4`, `v0_5`, `v0_6`): per-version opportunity schemas for protocol versions `0.3.0`, `0.4.0`, `0.5.0` and `0.6.0`; see [Experimental versioned opportunity schemas](https://github.com/HHS/simpler-grants-protocol/blob/main/lib/python-sdk/common_grants_sdk/schemas/README.md#experimental-versioned-opportunity-schemas).
 - `common_grants_sdk.experimental.client`: `VersionedClient`, which reads opportunities at a chosen protocol version; see [Experimental versioned client](https://github.com/HHS/simpler-grants-protocol/blob/main/lib/python-sdk/common_grants_sdk/client/README.md#experimental-versioned-client).
 
 ```python

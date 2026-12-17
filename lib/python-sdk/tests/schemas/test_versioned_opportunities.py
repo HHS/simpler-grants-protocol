@@ -1,4 +1,4 @@
-"""Experimental per-version opportunity schemas (Core 0.4.0, 0.5.0 and 0.6.0).
+"""Experimental per-version opportunity schemas (Core 0.3.0, 0.4.0, 0.5.0 and 0.6.0).
 
 Covers the experimental package's warning and lazy loading, each version's model
 boundaries, declared-property parity with the published OpenAPI documents, and
@@ -23,7 +23,7 @@ from common_grants_sdk.schemas.pydantic import CustomFieldType
 with warnings.catch_warnings():
     warnings.simplefilter("ignore")
     from common_grants_sdk.experimental import ExperimentalWarning
-    from common_grants_sdk.experimental.schemas import v0_4, v0_5, v0_6
+    from common_grants_sdk.experimental.schemas import v0_3, v0_4, v0_5, v0_6
 
 from .experimental_helpers import (
     PACKAGE_ROOT,
@@ -132,15 +132,16 @@ class TestExperimentalPackage:
     def test_schemas_barrel_lists_versions(self):
         import common_grants_sdk.experimental.schemas as schemas
 
-        assert schemas.__all__ == ["v0_4", "v0_5", "v0_6"]
-        assert {"v0_4", "v0_5", "v0_6"} <= set(dir(schemas))
+        assert schemas.__all__ == ["v0_3", "v0_4", "v0_5", "v0_6"]
+        assert {"v0_3", "v0_4", "v0_5", "v0_6"} <= set(dir(schemas))
+        assert schemas.v0_3 is v0_3
         assert schemas.v0_4 is v0_4
 
     def test_unknown_version_raises_attribute_error(self):
         import common_grants_sdk.experimental.schemas as schemas
 
-        with pytest.raises(AttributeError, match="v0_3"):
-            getattr(schemas, "v0_3")
+        with pytest.raises(AttributeError, match="v0_2"):
+            getattr(schemas, "v0_2")
         with pytest.raises(ImportError):
             exec("from common_grants_sdk.experimental.schemas import v0_7")
 
@@ -200,6 +201,10 @@ V05_ADDED = {
 
 
 class TestModuleSurface:
+    def test_v0_3_exports(self):
+        assert set(v0_3.__all__) == V04_ALL
+        assert len(v0_3.__all__) == len(V04_ALL)
+
     def test_v0_4_exports(self):
         assert set(v0_4.__all__) == V04_ALL
         assert len(v0_4.__all__) == len(V04_ALL)
@@ -208,30 +213,37 @@ class TestModuleSurface:
         assert set(v0_5.__all__) == V04_ALL | V05_ADDED
         assert len(v0_5.__all__) == len(V04_ALL | V05_ADDED)
 
-    def test_v0_6_reexports_v0_5(self):
+    def test_v0_6_exports(self):
         assert v0_6.__all__ == v0_5.__all__
-        for name in v0_5.__all__:
-            assert getattr(v0_6, name) is getattr(v0_5, name), name
 
-    @pytest.mark.parametrize("module", [v0_4, v0_5, v0_6])
+    @pytest.mark.parametrize("module", [v0_3, v0_4, v0_5, v0_6])
     def test_every_export_resolves(self, module: ModuleType):
         for name in module.__all__:
             assert getattr(module, name) is not None, name
 
-    def test_v0_5_reuses_the_unversioned_models(self):
+    def test_v0_6_is_backed_by_generated_models_and_distinct_from_unversioned(self):
         from common_grants_sdk.schemas import pydantic as stable
-
-        for name in v0_5.__all__:
-            assert getattr(v0_5, name) is getattr(stable, name), name
-
-    def test_v0_4_defines_its_own_opportunity_models(self):
-        from common_grants_sdk.schemas import pydantic as stable
+        from common_grants_sdk.schemas.generated import v0_6_0
 
         for name in ("OppRef", "OpportunityBase", "OpportunityDetails"):
-            assert getattr(v0_4, name) is not getattr(stable, name), name
-        shared = V04_ALL - {"OppRef", "OpportunityBase", "OpportunityDetails"}
-        for name in shared:
-            assert getattr(v0_4, name) is getattr(stable, name), name
+            assert getattr(v0_6, name) is getattr(v0_6_0, name), name
+            assert getattr(v0_6, name) is not getattr(stable, name), name
+
+    @pytest.mark.parametrize("module", [v0_3, v0_4, v0_5, v0_6])
+    def test_version_modules_have_distinct_generated_models(self, module: ModuleType):
+        from common_grants_sdk.schemas import pydantic as stable
+        from common_grants_sdk.schemas.pydantic.base import GeneratedCommonGrantsBase
+
+        assert not issubclass(stable.OpportunityBase, GeneratedCommonGrantsBase)
+        for name in ("OppRef", "OpportunityBase", "OpportunityDetails"):
+            model = getattr(module, name)
+            assert model is not getattr(stable, name), name
+            assert issubclass(model, GeneratedCommonGrantsBase), name
+
+        others = [m for m in (v0_3, v0_4, v0_5, v0_6) if m is not module]
+        for other in others:
+            for name in ("OppRef", "OpportunityBase", "OpportunityDetails"):
+                assert getattr(module, name) is not getattr(other, name), name
 
 
 # ############################################################
@@ -240,15 +252,16 @@ class TestModuleSurface:
 
 
 class TestOppRef:
-    def test_v0_4_rejects_identifiers(self):
-        with pytest.raises(ValidationError, match="identifiers"):
-            v0_4.OppRef.model_validate(REF_WITH_IDENTIFIERS)
-        assert "identifiers" not in v0_4.OppRef.model_fields
+    @pytest.mark.parametrize("module", [v0_3, v0_4])
+    def test_pre_v0_5_drops_identifiers(self, module: ModuleType):
+        ref = module.OppRef.model_validate(REF_WITH_IDENTIFIERS)
+        assert "identifiers" not in module.OppRef.model_fields
+        assert wire(ref) == REF
 
-    def test_v0_4_rejects_null_identifiers(self):
-        # Sealed: an undeclared key is rejected even when null.
-        with pytest.raises(ValidationError):
-            v0_4.OppRef.model_validate({**REF, "identifiers": None})
+    @pytest.mark.parametrize("module", [v0_3, v0_4])
+    def test_pre_v0_5_drops_null_identifiers(self, module: ModuleType):
+        ref = module.OppRef.model_validate({**REF, "identifiers": None})
+        assert wire(ref) == REF
 
     @pytest.mark.parametrize("module", V05_LINE)
     def test_v0_5_line_accepts_identifiers(self, module: ModuleType):
@@ -257,9 +270,9 @@ class TestOppRef:
         assert wire(ref) == REF_WITH_IDENTIFIERS
 
     @pytest.mark.parametrize("_, module", ALL_VERSIONS)
-    def test_every_version_rejects_unknown_properties(self, _, module: ModuleType):
-        with pytest.raises(ValidationError):
-            module.OppRef.model_validate({**REF, "url": "https://example.org"})
+    def test_every_version_drops_unknown_properties(self, _, module: ModuleType):
+        ref = module.OppRef.model_validate({**REF, "url": "https://example.org"})
+        assert wire(ref) == REF
 
     @pytest.mark.parametrize("version, module", ALL_VERSIONS)
     def test_round_trip(self, version: str, module: ModuleType):
@@ -437,12 +450,16 @@ class OpportunityFields(CustomFieldSet):
 class TestCustomFields:
     @pytest.mark.parametrize("_, module", ALL_VERSIONS)
     def test_typed_custom_fields_generic(self, _, module: ModuleType):
-        typed = module.OpportunityBase[OpportunityFields]
-        opp = typed.model_validate(RICH_OPPORTUNITY)
-        assert opp.custom_fields is not None
-        assert opp.custom_fields.priority_score is not None
-        assert opp.custom_fields.priority_score.value == 7
-        assert wire(opp) == RICH_OPPORTUNITY
+        class ModuleScopedFields(CustomFieldSet):
+            priority_score: Optional[module.CustomField[int]] = None  # type: ignore[name-defined]
+
+        for fields_cls in (OpportunityFields, ModuleScopedFields):
+            typed = module.OpportunityBase[fields_cls]
+            opp = typed.model_validate(RICH_OPPORTUNITY)
+            assert opp.custom_fields is not None
+            assert opp.custom_fields.priority_score is not None
+            assert opp.custom_fields.priority_score.value == 7
+            assert wire(opp) == RICH_OPPORTUNITY
 
     @pytest.mark.parametrize("_, module", ALL_VERSIONS)
     def test_typed_custom_fields_reject_wrong_value_type(self, _, module: ModuleType):
@@ -480,10 +497,57 @@ class TestCustomFields:
         opp = model.model_validate(RICH_OPPORTUNITY)
         assert opp.custom_fields.priority_score.value == 7
         assert opp.get_custom_field_value("priorityScore", int) == 7
-        if module is v0_4:
+        if module in (v0_3, v0_4):
             assert "funders" not in model.model_fields
         else:
             assert "funders" in model.model_fields
+
+    def test_with_custom_fields_wire_dump_omits_unset_and_null_optionals(self):
+        model = v0_5.OpportunityBase.with_custom_fields(
+            custom_fields={
+                "priorityScore": CustomFieldSpec(
+                    field_type=CustomFieldType.INTEGER, value=int
+                )
+            },
+            model_name="VersionedOpportunityWire",
+        )
+        opp = model.model_validate(
+            {
+                **MINIMAL_OPPORTUNITY,
+                "funding": None,
+                "customFields": {
+                    "priorityScore": {
+                        "name": "priorityScore",
+                        "fieldType": "integer",
+                        "description": None,
+                        "value": None,
+                    }
+                },
+            }
+        )
+        dumped = wire(opp)
+        assert "funding" not in dumped
+        assert dumped["customFields"] == {
+            "priorityScore": {
+                "name": "priorityScore",
+                "fieldType": "integer",
+                "value": None,
+            }
+        }
+
+        full_dump = opp.model_dump(mode="json", by_alias=True)
+        assert full_dump["customFields"] == {
+            "priorityScore": {
+                "name": "priorityScore",
+                "fieldType": "integer",
+                "value": None,
+            }
+        }
+
+        ser_schema = model.model_json_schema(by_alias=True, mode="serialization")
+        cf_prop = ser_schema["properties"]["customFields"]
+        assert cf_prop.get("type") != "null"
+        assert {"type": "null"} not in cf_prop.get("anyOf", [])
 
 
 class TestCrossVersionRejection:
@@ -638,6 +702,28 @@ class TestCrossVersionRejection:
         from_plain = module.OpportunityBase.model_validate(PlainOpp())
         assert from_plain.title == MINIMAL_OPPORTUNITY["title"]
 
+    def test_handwritten_opportunity_is_rejected_while_custom_field_converts(self):
+        from common_grants_sdk.schemas import OpportunityBase as HandwrittenOpp
+
+        handwritten = HandwrittenOpp.model_validate(MINIMAL_OPPORTUNITY)
+        with pytest.raises(ValidationError, match="exclude_unset=True"):
+            v0_4.OpportunityBase.model_validate(handwritten)
+
+        opp = v0_4.OpportunityBase.model_validate(
+            {
+                **MINIMAL_OPPORTUNITY,
+                "custom_fields": {
+                    "priorityScore": v0_4.CustomField(
+                        name="priorityScore",
+                        field_type=CustomFieldType.INTEGER,
+                        value=7,
+                    )
+                },
+            }
+        )
+        assert opp.custom_fields is not None
+        assert opp.custom_fields["priorityScore"].value == 7
+
 
 # ############################################################
 # Declared-property parity with the published OpenAPI documents
@@ -702,6 +788,8 @@ class TestPublishedParity:
     )
     def test_declared_properties_match(self, published, model_name, schema_name):
         module, spec = published
+        if schema_name not in spec["components"]["schemas"]:
+            pytest.skip(f"{schema_name} is not emitted in {module.__name__} OpenAPI")
         spec_props, spec_required = declared(spec, schema_name)
         model_props, model_required = wire_fields(getattr(module, model_name))
         unmodeled = UNMODELED.get(schema_name, set())
@@ -713,16 +801,22 @@ class TestPublishedParity:
         module, spec = published
         base_props, _ = declared(spec, "CommonGrants.Models.OpportunityBase")
         detail_props, _ = declared(spec, "CommonGrants.Models.OpportunityDetails")
-        ref_props, _ = declared(spec, "CommonGrants.Models.OppRef")
-        has_v05 = module is not v0_4
+        has_v05 = module not in (v0_3, v0_4)
         assert ({"identifiers", "funders"} <= base_props) is has_v05
         assert ("awards" in detail_props) is has_v05
-        assert ("identifiers" in ref_props) is has_v05
+        if "CommonGrants.Models.OppRef" in spec["components"]["schemas"]:
+            ref_props, _ = declared(spec, "CommonGrants.Models.OppRef")
+            assert ("identifiers" in ref_props) is has_v05
 
     def test_oracle_cases_cover_every_version_and_schema(self):
         seen = {(c["version"], c["schemaName"], c["expect"]) for c in cases()}
         for version in VERSIONS:
-            for schema in ("OpportunityBase", "OpportunityDetails", "OppRef"):
+            schemas = (
+                ("OpportunityBase", "OpportunityDetails")
+                if version == "0.3.0"
+                else ("OpportunityBase", "OpportunityDetails", "OppRef")
+            )
+            for schema in schemas:
                 name = f"CommonGrants.Models.{schema}"
                 assert (version, name, "valid") in seen
                 assert (version, name, "invalid") in seen
