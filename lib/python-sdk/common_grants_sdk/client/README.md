@@ -394,16 +394,19 @@ from common_grants_sdk.client import APIError
 try:
     opp = client.opportunities.get("invalid-id")
 except APIError as e:
-    print(f"API error ({e.error.status}): {e.error.message}")
-    if e.error.status == 404:
+    print(f"API error ({e.status}): {e.message}")
+    if e.status == 404:
         print("Opportunity not found")
-    elif e.error.status == 401:
+    elif e.status == 401:
         print("Authentication failure")
+    if e.error is not None:
+        # The response was a CommonGrants error envelope
+        print(f"Details: {e.error.errors}")
 except ValidationError as e:
     print(f"Response validation failure: {e}")
 ```
 
-`e.status` and `e.error.status` are always the HTTP status of the response, and `e.headers` holds the response headers. When an error response isn't the standard `{status, message, errors}` body, such as a gateway's HTML page or an empty body, `APIError` still raises: its `message` is the body text (cut to 1,000 characters), or the HTTP reason phrase when the body is empty, and `errors` is empty. For any error response, the full response stays reachable through `e.__cause__.response`. A request that gets no response, such as a network failure, raises `APIError` with `status` 0, `headers` `None`, and no `__cause__`. A successful response that doesn't match the expected model raises `ValidationError`, or `json.JSONDecodeError` if its body isn't JSON. The exception is opportunity and award `list` and `search`, which put rows that don't parse in `.errors` instead of raising (see [Award methods](#award-methods)).
+`e.status` is always the HTTP status of the response, `e.message` is always a string, and `e.headers` holds the response headers. `e.error` is the parsed `Error` body when the response matched the standard `{status, message, errors}` envelope, with `e.error.status` equal to `e.status`, and `None` otherwise. When an error response isn't that envelope, such as a gateway's HTML page or an empty body, `APIError` still raises with `e.error` set to `None`: `e.message` is the body text (trimmed and cut to 1,000 characters), or the HTTP reason phrase when the body is empty. For any error response, the full response stays reachable through `e.__cause__.response`. A request that gets no response, such as a network failure, raises `APIError` with `status` 0, `headers` `None`, `error` `None`, the transport error as its `message`, and no `__cause__`. On a `VersionError`, `e.error` is always the parsed `Error`, never `None`. A successful response that doesn't match the expected model raises `ValidationError`, or `json.JSONDecodeError` if its body isn't JSON. The exception is opportunity and award `list` and `search`, which put rows that don't parse in `.errors` instead of raising (see [Award methods](#award-methods)).
 
 ## API reference
 
