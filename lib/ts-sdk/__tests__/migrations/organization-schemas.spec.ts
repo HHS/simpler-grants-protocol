@@ -8,10 +8,8 @@
  */
 
 import { describe, it, expect } from "vitest";
-import * as yaml from "js-yaml";
-import * as fs from "fs";
-import * as path from "path";
 
+import { loadExample, without } from "../utils/openapi-examples.js";
 import { OrganizationV03Schema, OrganizationV04Schema } from "@/migrations/v0_3-v0_4/schemas";
 import { OrganizationV05Schema } from "@/migrations/v0_4-v0_5/schemas";
 
@@ -19,30 +17,8 @@ import { OrganizationV05Schema } from "@/migrations/v0_4-v0_5/schemas";
 // Fixtures
 // ############################################################################
 
-const OPENAPI_DIR = path.resolve(import.meta.dirname, "../../../../website/public/openapi");
-
-type OpenApiSpec = {
-  components: { schemas: Record<string, { example?: Record<string, unknown> }> };
-};
-
-/** Reads the `OrganizationBase` example from the published OpenAPI spec for a version. */
-function loadOrganizationExample(version: string): Record<string, unknown> {
-  const file = path.join(OPENAPI_DIR, `openapi.${version}.yaml`);
-  const spec = yaml.load(fs.readFileSync(file, "utf8")) as OpenApiSpec;
-  const example = spec.components.schemas["CommonGrants.Models.OrganizationBase"].example;
-  if (!example) throw new Error(`No OrganizationBase example in openapi.${version}.yaml`);
-  return example;
-}
-
-const v04Example = loadOrganizationExample("0.4.0");
-const v05Example = loadOrganizationExample("0.5.0");
-
-/** Returns a shallow copy of a record without the given key. */
-function without(record: Record<string, unknown>, key: string): Record<string, unknown> {
-  const copy = { ...record };
-  delete copy[key];
-  return copy;
-}
+const v04Example = loadExample("0.4.0", "OrganizationBase");
+const v05Example = loadExample("0.5.0", "OrganizationBase");
 
 // openapi.0.3.0.yaml has no OrganizationBase, so the 0.3.0 fixture is hand-written.
 // Identifier values come from the `exampleOrg` in `@common-grants/core@0.3.5`.

@@ -12,6 +12,8 @@
  */
 
 import { z } from "zod";
+import { OppRefSchema } from "../../schemas/zod/references.js";
+import { UuidSchema } from "../../schemas/zod/types.js";
 import { OrganizationV04Schema } from "../v0_3-v0_4/schemas.js";
 
 // ############################################################################
@@ -31,3 +33,55 @@ export const OrganizationV05Schema = OrganizationV04Schema.extend({
   aliases: z.array(z.string().min(1)).optional(),
   relationships: z.object({}).loose().optional(),
 });
+
+// ############################################################################
+// FormBase
+// ############################################################################
+
+const TimestampsSchema = z.object({
+  createdAt: z.iso.datetime({ offset: true }),
+  lastModifiedAt: z.iso.datetime({ offset: true }),
+});
+
+/** `FormBase` at `v0.4.0`, identified by `name`. */
+export const FormV04Schema = TimestampsSchema.extend({
+  id: UuidSchema,
+  name: z.string(),
+}).loose();
+
+/** `FormBase` at `v0.5.0`, which renames `name` to `title`. */
+export const FormV05Schema = TimestampsSchema.extend({
+  id: UuidSchema,
+  title: z.string(),
+}).loose();
+
+// ############################################################################
+// CompetitionBase
+// ############################################################################
+
+const CompetitionStatusSchema = z
+  .object({
+    value: z.enum(["open", "closed", "custom"]),
+    customValue: z.string().optional(),
+    description: z.string().optional(),
+  })
+  .loose();
+
+/** The fields `CompetitionBase` shares across `v0.4.0` and `v0.5.0`. */
+const CompetitionCommonSchema = TimestampsSchema.extend({
+  id: UuidSchema,
+  title: z.string(),
+  status: CompetitionStatusSchema,
+});
+
+/** `CompetitionBase` at `v0.4.0`, which points to its opportunity by `opportunityId`. */
+export const CompetitionV04Schema = CompetitionCommonSchema.extend({
+  opportunityId: UuidSchema,
+  forms: z.object({ forms: z.record(z.string(), FormV04Schema) }).loose(),
+}).loose();
+
+/** `CompetitionBase` at `v0.5.0`, which replaces `opportunityId` with an `opportunity` reference. */
+export const CompetitionV05Schema = CompetitionCommonSchema.extend({
+  opportunity: OppRefSchema,
+  forms: z.object({ forms: z.record(z.string(), FormV05Schema) }).loose(),
+}).loose();
