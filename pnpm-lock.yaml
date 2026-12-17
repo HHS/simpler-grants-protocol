@@ -287,6 +287,12 @@ importers:
       typescript-eslint:
         specifier: 'catalog:'
         version: 8.70.1(eslint@10.11.0(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3)
+      typespec-sdkgen:
+        specifier: 0.1.0-alpha.0
+        version: 0.1.0-alpha.0(@typespec/compiler@1.18.1(@types/node@22.20.4))(@typespec/http@1.17.0(@typespec/compiler@1.18.1(@types/node@22.20.4)))(@typespec/versioning@0.87.0(@typespec/compiler@1.18.1(@types/node@22.20.4)))
+      typespec-sdkgen-pydantic:
+        specifier: 0.1.0-alpha.0
+        version: 0.1.0-alpha.0(@typespec/compiler@1.18.1(@types/node@22.20.4))(typespec-sdkgen@0.1.0-alpha.0(@typespec/compiler@1.18.1(@types/node@22.20.4))(@typespec/http@1.17.0(@typespec/compiler@1.18.1(@types/node@22.20.4)))(@typespec/versioning@0.87.0(@typespec/compiler@1.18.1(@types/node@22.20.4))))
 
   lib/ts-sdk:
     dependencies:
@@ -5039,6 +5045,21 @@ packages:
     resolution: {integrity: sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw==}
     engines: {node: '>=14.17'}
     hasBin: true
+
+  typespec-sdkgen-pydantic@0.1.0-alpha.0:
+    resolution: {integrity: sha512-8wrnCccVWuSFiMLmehFMxJ0QI8DU9tj1/gqcB9ECqN/3WKEy7/FJGb3SxcdszTpkliJlze5iR0Dh4EMfdupVQg==}
+    engines: {node: '>=22.0.0'}
+    peerDependencies:
+      '@typespec/compiler': '>=1.17.0 <2.0.0'
+      typespec-sdkgen: ^0.1.0-alpha.0
+
+  typespec-sdkgen@0.1.0-alpha.0:
+    resolution: {integrity: sha512-N29UuTCXSE77T5MHe3lz2wwrAtGCIXFgP67DvY+eKNB5pZ//V5/KteyjTmvMHEf8w67c8WOP1xMogHXYBx7vLw==}
+    engines: {node: '>=22.0.0'}
+    peerDependencies:
+      '@typespec/compiler': '>=1.17.0 <2.0.0'
+      '@typespec/http': '>=1.17.0 <2.0.0'
+      '@typespec/versioning': '>=0.87.0 <1.0.0'
 
   ufo@1.6.4:
     resolution: {integrity: sha512-JFNbkD1Svwe0KvGi8GOeLcP4kAWQ609twvCdcHxq1oSL8svv39ZuSvajcD8B+5D0eL4+s1Is2D/O6KN3qcTeRA==}
@@ -10481,6 +10502,17 @@ snapshots:
       - supports-color
 
   typescript@6.0.3: {}
+
+  typespec-sdkgen-pydantic@0.1.0-alpha.0(@typespec/compiler@1.18.1(@types/node@22.20.4))(typespec-sdkgen@0.1.0-alpha.0(@typespec/compiler@1.18.1(@types/node@22.20.4))(@typespec/http@1.17.0(@typespec/compiler@1.18.1(@types/node@22.20.4)))(@typespec/versioning@0.87.0(@typespec/compiler@1.18.1(@types/node@22.20.4)))):
+    dependencies:
+      '@typespec/compiler': 1.18.1(@types/node@22.20.4)
+      typespec-sdkgen: 0.1.0-alpha.0(@typespec/compiler@1.18.1(@types/node@22.20.4))(@typespec/http@1.17.0(@typespec/compiler@1.18.1(@types/node@22.20.4)))(@typespec/versioning@0.87.0(@typespec/compiler@1.18.1(@types/node@22.20.4)))
+
+  typespec-sdkgen@0.1.0-alpha.0(@typespec/compiler@1.18.1(@types/node@22.20.4))(@typespec/http@1.17.0(@typespec/compiler@1.18.1(@types/node@22.20.4)))(@typespec/versioning@0.87.0(@typespec/compiler@1.18.1(@types/node@22.20.4))):
+    dependencies:
+      '@typespec/compiler': 1.18.1(@types/node@22.20.4)
+      '@typespec/http': 1.17.0(@typespec/compiler@1.18.1(@types/node@22.20.4))
+      '@typespec/versioning': 0.87.0(@typespec/compiler@1.18.1(@types/node@22.20.4))
 
   ufo@1.6.4: {}
 
