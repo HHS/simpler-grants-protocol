@@ -9,7 +9,16 @@ from typing import Any, Callable
 import httpx
 import pytest
 
-from common_grants_sdk.client import Config, VersionError, VersionMismatchError
+from common_grants_sdk.client import (
+    Auth,
+    Config,
+    UnconfirmedVersionError,
+    VersionError,
+    VersionMismatchError,
+)
+from common_grants_sdk.client import (
+    VersionNegotiationError as RootVersionNegotiationError,
+)
 from common_grants_sdk.client.results import ListResult, SearchResult
 from common_grants_sdk.extensions.types import FilterError
 
@@ -19,6 +28,7 @@ with warnings.catch_warnings():
         LATEST_VERSION,
         SUPPORTED_VERSIONS,
         VersionedClient,
+        VersionNegotiationError,
     )
     from common_grants_sdk.experimental.schemas import v0_4, v0_5, v0_6
 
@@ -98,7 +108,12 @@ def make_client() -> Callable[..., tuple[VersionedClient, list[httpx.Request]]]:
 
         def handler(request: httpx.Request) -> httpx.Response:
             seen.append(request)
-            return respond(request)
+            response = respond(request)
+            # Confirm the requested version, like an ADR 0032 server
+            requested = request.headers.get("CG-Version")
+            if requested and "CG-Version-Served" not in response.headers:
+                response.headers["CG-Version-Served"] = requested
+            return response
 
         cfg = config or Config(base_url=BASE_URL, api_key="test-key")
         vc = VersionedClient(config=cfg, protocol_version=protocol_version)
@@ -388,3 +403,146 @@ class TestBoundaries:
             )
         }
         assert offenders == {}
+
+
+def _discovery(versions: list[str]) -> Callable[[httpx.Request], httpx.Response]:
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/common-grants/versions":
+            return httpx.Response(
+                200,
+                json={
+                    "status": 200,
+                    "message": "Success",
+                    "data": {"versions": versions, "defaultVersion": versions[-1]},
+                },
+            )
+        return _respond_ok(request)
+
+    return respond
+
+
+def _no_discovery(request: httpx.Request) -> httpx.Response:
+    if request.url.path == "/common-grants/versions":
+        return httpx.Response(404, json={"message": "Not found", "errors": []})
+    return _respond_ok(request)
+
+
+class TestNegotiate:
+    """Tests for get_versions() and negotiate()."""
+
+    def test_get_versions_forwards(self, make_client):
+        """get_versions() reads discovery without CG-Version."""
+        vc, seen = make_client(respond=_discovery(["0.5.0"]))
+        discovery = vc.get_versions()
+        assert discovery is not None
+        assert discovery.versions == ["0.5.0"]
+        assert "CG-Version" not in seen[0].headers
+
+    def test_get_versions_returns_none_on_404(self, make_client):
+        """A 404 means no discovery document."""
+        vc, _ = make_client(respond=_no_discovery)
+        assert vc.get_versions() is None
+
+    def test_picks_newest_shared_version(self, make_client):
+        """negotiate() returns a view at the newest version both sides list."""
+        vc, _ = make_client(respond=_discovery(["0.3.0", "0.4.0", "0.5.0"]))
+        scoped = vc.negotiate()
+        assert scoped.protocol_version == "0.5.0"
+        assert vc.protocol_version == "0.6.0"
+
+    def test_matches_on_major_minor(self, make_client):
+        """Patch differences don't matter; unknown versions are skipped."""
+        vc, _ = make_client(respond=_discovery(["0.4.2", "0.6.3", "9.0.0"]))
+        assert vc.negotiate().protocol_version == "0.6.0"
+
+    def test_view_sends_the_negotiated_version_and_auth(self, make_client):
+        """The view shares the transport and auth and sends its version."""
+        vc, seen = make_client(
+            respond=_discovery(["0.4.0"]),
+            config=Config(base_url=BASE_URL, api_key="secret"),
+        )
+        scoped = vc.negotiate()
+        scoped.opportunities.get(OPP_ID)
+        assert seen[-1].headers["CG-Version"] == "0.4.0"
+        assert seen[-1].headers["X-API-Key"] == "secret"
+
+    def test_discovery_not_found(self, make_client):
+        """A 404 raises VersionNegotiationError(discovery_not_found)."""
+        vc, _ = make_client(respond=_no_discovery)
+        with pytest.raises(VersionNegotiationError) as exc_info:
+            vc.negotiate()
+        err = exc_info.value
+        assert isinstance(err, RootVersionNegotiationError)
+        assert err.reason == "discovery_not_found"
+        assert err.server_versions == ()
+        assert err.supported_versions == SUPPORTED_VERSIONS
+        assert "for_version" in str(err)
+
+    def test_no_supported_version(self, make_client):
+        """No overlap raises VersionNegotiationError(no_supported_version)."""
+        vc, _ = make_client(respond=_discovery(["0.2.0", "1.0.0"]))
+        with pytest.raises(VersionNegotiationError) as exc_info:
+            vc.negotiate()
+        err = exc_info.value
+        assert err.reason == "no_supported_version"
+        assert err.server_versions == ("0.2.0", "1.0.0")
+        assert err.supported_versions == SUPPORTED_VERSIONS
+        assert "0.2.0, 1.0.0" in str(err)
+
+    def test_works_without_an_api_key(self, monkeypatch):
+        """Discovery and negotiation work with Auth.none()."""
+        monkeypatch.delenv("CG_API_KEY", raising=False)
+        seen: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return _discovery(["0.5.0"])(request)
+
+        vc = VersionedClient(config=Config(base_url=BASE_URL), auth=Auth.none())
+        vc._client.http = httpx.Client(transport=httpx.MockTransport(handler))
+        assert vc.negotiate().protocol_version == "0.5.0"
+        assert "X-API-Key" not in seen[0].headers
+
+
+class TestPolicyPassthrough:
+    """unconfirmed_version and on_version_lifecycle reach the base client and views."""
+
+    def test_unconfirmed_version_reaches_views(self):
+        """A copied config keeps unconfirmed_version in for_version views."""
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            return _respond_ok(request)  # never confirms the version
+
+        strict = VersionedClient(
+            config=Config(base_url=BASE_URL, unconfirmed_version="error"),
+            protocol_version="0.4",
+        )
+        strict._client.http = httpx.Client(transport=httpx.MockTransport(handler))
+        with pytest.raises(UnconfirmedVersionError):
+            strict.for_version("0.5").opportunities.get(OPP_ID)
+
+        relaxed = VersionedClient(
+            config=Config(base_url=BASE_URL, unconfirmed_version="allow")
+        )
+        relaxed._client.http = httpx.Client(transport=httpx.MockTransport(handler))
+        assert relaxed.opportunities.get(OPP_ID) is not None
+
+    def test_on_version_lifecycle_reaches_views(self, make_client):
+        """The callback fires for the client and its views."""
+        events: list[str | None] = []
+
+        def respond(request: httpx.Request) -> httpx.Response:
+            response = _respond_ok(request)
+            response.headers["Deprecation"] = "@1767225600"
+            return response
+
+        vc, _ = make_client(
+            respond=respond,
+            config=Config(
+                base_url=BASE_URL,
+                on_version_lifecycle=lambda e: events.append(e.requested_version),
+            ),
+        )
+        vc.opportunities.get(OPP_ID)
+        vc.for_version("0.4").opportunities.get(OPP_ID)
+        assert events == ["0.6.0", "0.4.0"]

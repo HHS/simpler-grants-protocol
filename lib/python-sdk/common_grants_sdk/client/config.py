@@ -1,11 +1,15 @@
 """Configuration management for the CommonGrants HTTP client."""
 
 import os
-from typing import Optional, cast
+from typing import Literal, Optional, cast, get_args
 
 from pydantic import TypeAdapter, ValidationError
 
 from ..schemas.pydantic.types import ProtocolVersion
+from .lifecycle import OnVersionLifecycle
+
+UnconfirmedVersionPolicy = Literal["error", "warn", "allow"]
+"""How the client treats a successful response with no ``CG-Version-Served``."""
 
 _PROTOCOL_VERSION = TypeAdapter(ProtocolVersion)
 
@@ -25,22 +29,39 @@ class Config:
         page_size: Optional[int] = None,
         list_items_limit: Optional[int] = LIST_ITEMS_LIMIT,
         version: Optional[str] = None,
+        unconfirmed_version: Optional[UnconfirmedVersionPolicy] = None,
+        on_version_lifecycle: OnVersionLifecycle = None,
     ):
         """Initialize configuration.
 
         Args:
             base_url: Base URL for the API
-            api_key: API key for authentication
+            api_key: API key for authentication. Optional: without one (and
+                without ``CG_API_KEY``) the client sends no credentials, which is
+                enough for discovery and public APIs.
             timeout: Request timeout in seconds
             page_size: Response max page size
             list_items_limit: Maximum items to fetch when auto-paginating
             version: Protocol version to request (e.g. ``"0.6.0"``), sent as the
                 ``CG-Version`` header on protocol routes. When unset, no header is
                 sent and the API serves its default version.
+            unconfirmed_version: What to do when a successful protocol response
+                doesn't confirm the requested version with ``CG-Version-Served``:
+                ``"error"`` raises ``UnconfirmedVersionError``, ``"warn"`` logs one
+                warning per base URL and version and reads the response, and
+                ``"allow"`` reads it silently. When None, ``"warn"`` for versions
+                before ``0.6.0`` (their servers predate the header) and ``"error"``
+                from ``0.6.0``.
+            on_version_lifecycle: Called with every protocol response that carries
+                ``Deprecation``, ``Sunset`` or a lifecycle ``Link`` relation. When
+                None, the client logs one warning per base URL, served version and
+                signal to the ``common_grants_sdk.client`` logger. Pass ``False``
+                to turn that off.
 
         Raises:
-            ValueError: If base_url or api_key is missing, base_url isn't http(s),
-                or version isn't a ``MAJOR.MINOR.PATCH`` protocol version.
+            ValueError: If base_url is missing or isn't http(s), version isn't a
+                ``MAJOR.MINOR.PATCH`` protocol version, or unconfirmed_version
+                isn't ``"error"``, ``"warn"`` or ``"allow"``.
         """
 
         # set base_url value from param or env var
@@ -54,12 +75,9 @@ class Config:
         # use type narrowing to avoid type validation errors in client
         self.base_url: str = cast(str, base_url_value)
 
-        # set api_key value from param or env var
+        # set api_key value from param or env var; None means no credentials
         api_key_value = api_key if api_key is not None else os.getenv("CG_API_KEY")
-        if not api_key_value:
-            raise ValueError("api_key is required")
-        # use type narrowing to avoid type validation errors in client
-        self.api_key: str = cast(str, api_key_value)
+        self.api_key: Optional[str] = api_key_value or None
 
         # set timeout value from param, env var, or default
         timeout_value = timeout or float(
@@ -93,3 +111,15 @@ class Config:
                     'Must be a protocol version such as "0.6.0".'
                 ) from None
         self.version: Optional[str] = version_value
+
+        if unconfirmed_version is not None and unconfirmed_version not in get_args(
+            UnconfirmedVersionPolicy
+        ):
+            raise ValueError(
+                f'Invalid unconfirmed_version: "{unconfirmed_version}". '
+                'Must be "error", "warn" or "allow".'
+            )
+        self.unconfirmed_version: Optional[UnconfirmedVersionPolicy] = (
+            unconfirmed_version
+        )
+        self.on_version_lifecycle: OnVersionLifecycle = on_version_lifecycle

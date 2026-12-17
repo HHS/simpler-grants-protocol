@@ -57,6 +57,7 @@ def _client_with_response(payload):
     )
     mock_http = Mock(spec=httpx.Client)
     mock_response = Mock()
+    mock_response.headers = httpx.Headers()
     mock_response.status_code = 200
     mock_response.text = json.dumps(payload)
     mock_response.json = Mock(return_value=payload)

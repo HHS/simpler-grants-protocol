@@ -358,6 +358,8 @@ class TestClient:
             }
 
             mock_response = Mock()
+
+            mock_response.headers = httpx.Headers()
             mock_response.raise_for_status = Mock()
             mock_response.json = Mock(return_value=page_response)
             client.get = Mock(return_value=mock_response)
@@ -528,6 +530,8 @@ class TestClientList:
             client = Client(config=config)
 
             mock_response = Mock()
+
+            mock_response.headers = httpx.Headers()
             mock_response.raise_for_status = Mock()
             mock_response.json = Mock(return_value=sample_list_response)
             client.get = Mock(return_value=mock_response)
@@ -548,6 +552,8 @@ class TestClientList:
             client = Client(config=config)
 
             mock_response = Mock()
+
+            mock_response.headers = httpx.Headers()
             mock_response.raise_for_status = Mock()
             mock_response.json = Mock(return_value=sample_list_response)
             client.get = Mock(return_value=mock_response)
@@ -568,6 +574,8 @@ class TestClientList:
             client = Client(config=config)
 
             mock_response = Mock()
+
+            mock_response.headers = httpx.Headers()
             mock_response.raise_for_status = Mock()
             mock_response.json = Mock(return_value=sample_list_response)
             client.get = Mock(return_value=mock_response)
@@ -584,6 +592,8 @@ class TestClientList:
             client = Client(config=config)
 
             mock_response = Mock()
+
+            mock_response.headers = httpx.Headers()
             mock_response.raise_for_status = Mock()
             mock_response.json = Mock(return_value=sample_list_response)
             client.get = Mock(return_value=mock_response)
@@ -601,6 +611,7 @@ class TestClientList:
 
             error_data = {"status": 404, "message": "Not found", "errors": []}
             mock_response = Mock()
+            mock_response.headers = httpx.Headers()
             mock_response.status_code = 404
             mock_response.text = json.dumps(error_data)
             mock_response.json = Mock(return_value=error_data)
@@ -639,6 +650,8 @@ class TestClientListSomeItems:
             client = Client(config=config)
 
             mock_response = Mock()
+
+            mock_response.headers = httpx.Headers()
             mock_response.raise_for_status = Mock()
             mock_response.json = Mock(return_value=sample_list_response)
             client.get = Mock(return_value=mock_response)
@@ -669,6 +682,7 @@ class TestClientListSomeItems:
                 },
             }
             mock_response = Mock()
+            mock_response.headers = httpx.Headers()
             mock_response.raise_for_status = Mock()
             mock_response.json = Mock(return_value=empty_response)
             client.get = Mock(return_value=mock_response)
@@ -695,6 +709,7 @@ class TestClientListSomeItems:
                 },
             }
             mock_response = Mock()
+            mock_response.headers = httpx.Headers()
             mock_response.raise_for_status = Mock()
             mock_response.json = Mock(return_value=response_without_items)
             client.get = Mock(return_value=mock_response)
@@ -710,6 +725,8 @@ class TestClientListSomeItems:
             client = Client(config=config)
 
             mock_response = Mock()
+
+            mock_response.headers = httpx.Headers()
             mock_response.raise_for_status = Mock()
             mock_response.json = Mock(return_value=sample_list_response)
             client.get = Mock(return_value=mock_response)
@@ -728,6 +745,8 @@ class TestClientListSomeItems:
             client = Client(config=config)
 
             mock_response = Mock()
+
+            mock_response.headers = httpx.Headers()
             mock_response.raise_for_status = Mock()
             mock_response.json = Mock(return_value=sample_list_response)
             client.get = Mock(return_value=mock_response)
@@ -748,6 +767,8 @@ class TestClientListAllItems:
             client = Client(config=config)
 
             mock_response = Mock()
+
+            mock_response.headers = httpx.Headers()
             mock_response.raise_for_status = Mock()
             mock_response.json = Mock(return_value=sample_list_response)
             client.get = Mock(return_value=mock_response)
@@ -838,6 +859,7 @@ class TestClientListAllItems:
                 },
             }
             mock_response = Mock()
+            mock_response.headers = httpx.Headers()
             mock_response.raise_for_status = Mock()
             mock_response.json = Mock(return_value=empty_response)
             client.get = Mock(return_value=mock_response)
@@ -858,6 +880,7 @@ class TestClientListAllItems:
 
             error_data = {"status": 500, "message": "Server error", "errors": []}
             mock_response = Mock()
+            mock_response.headers = httpx.Headers()
             mock_response.status_code = 500
             mock_response.text = json.dumps(error_data)
             mock_response.json = Mock(return_value=error_data)
@@ -891,6 +914,7 @@ class TestClientListAllItems:
             }
             error_data = {"status": 500, "message": "Server error", "errors": []}
             error_response = Mock()
+            error_response.headers = httpx.Headers()
             error_response.status_code = 500
             error_response.text = json.dumps(error_data)
             error_response.json = Mock(return_value=error_data)
@@ -932,6 +956,8 @@ class TestClientGetItem:
             sample_get_response["data"]["id"] = str(item_id)
 
             mock_response = Mock()
+
+            mock_response.headers = httpx.Headers()
             mock_response.raise_for_status = Mock()
             mock_response.json = Mock(return_value=sample_get_response)
             client.get = Mock(return_value=mock_response)
@@ -955,6 +981,8 @@ class TestClientGetItem:
             sample_get_response["data"]["id"] = item_id
 
             mock_response = Mock()
+
+            mock_response.headers = httpx.Headers()
             mock_response.raise_for_status = Mock()
             mock_response.json = Mock(return_value=sample_get_response)
             client.get = Mock(return_value=mock_response)
@@ -977,6 +1005,7 @@ class TestClientGetItem:
                 "message": "Success",
             }
             mock_response = Mock()
+            mock_response.headers = httpx.Headers()
             mock_response.raise_for_status = Mock()
             mock_response.json = Mock(return_value=response_without_data)
             client.get = Mock(return_value=mock_response)
@@ -994,6 +1023,7 @@ class TestClientGetItem:
             item_id = uuid4()
             error_data = {"status": 404, "message": "Not found", "errors": []}
             mock_response = Mock()
+            mock_response.headers = httpx.Headers()
             mock_response.status_code = 404
             mock_response.text = json.dumps(error_data)
             mock_response.json = Mock(return_value=error_data)
@@ -1030,6 +1060,7 @@ class TestClientGetItem:
 
             item_id = uuid4()
             mock_response = Mock()
+            mock_response.headers = httpx.Headers()
             mock_response.raise_for_status = Mock()
             mock_response.json = Mock(return_value=sample_get_response)
             client.get = Mock(return_value=mock_response)
@@ -1054,6 +1085,8 @@ class TestClientSearch:
             client = Client(config=config)
 
             mock_response = Mock()
+
+            mock_response.headers = httpx.Headers()
             mock_response.raise_for_status = Mock()
             mock_response.json = Mock(return_value=sample_search_response)
             client.post = Mock(return_value=mock_response)
@@ -1076,6 +1109,8 @@ class TestClientSearch:
             client = Client(config=config)
 
             mock_response = Mock()
+
+            mock_response.headers = httpx.Headers()
             mock_response.raise_for_status = Mock()
             mock_response.json = Mock(return_value=sample_search_response)
             client.post = Mock(return_value=mock_response)
@@ -1100,6 +1135,8 @@ class TestClientSearch:
             client = Client(config=config)
 
             mock_response = Mock()
+
+            mock_response.headers = httpx.Headers()
             mock_response.raise_for_status = Mock()
             mock_response.json = Mock(return_value=sample_search_response)
             client.post = Mock(return_value=mock_response)
@@ -1117,6 +1154,8 @@ class TestClientSearch:
             client = Client(config=config)
 
             mock_response = Mock()
+
+            mock_response.headers = httpx.Headers()
             mock_response.raise_for_status = Mock()
             mock_response.json = Mock(return_value=sample_search_response)
             client.post = Mock(return_value=mock_response)
@@ -1136,6 +1175,7 @@ class TestClientSearch:
 
             error_data = {"status": 404, "message": "Not found", "errors": []}
             mock_response = Mock()
+            mock_response.headers = httpx.Headers()
             mock_response.status_code = 404
             mock_response.text = json.dumps(error_data)
             mock_response.json = Mock(return_value=error_data)
@@ -1176,6 +1216,8 @@ class TestClientSearchSomeItems:
             client = Client(config=config)
 
             mock_response = Mock()
+
+            mock_response.headers = httpx.Headers()
             mock_response.raise_for_status = Mock()
             mock_response.json = Mock(return_value=sample_search_response)
             client.post = Mock(return_value=mock_response)
@@ -1213,6 +1255,7 @@ class TestClientSearchSomeItems:
                 "filterInfo": {"filters": {}, "errors": []},
             }
             mock_response = Mock()
+            mock_response.headers = httpx.Headers()
             mock_response.raise_for_status = Mock()
             mock_response.json = Mock(return_value=empty_response)
             client.post = Mock(return_value=mock_response)
@@ -1239,6 +1282,7 @@ class TestClientSearchSomeItems:
                 },
             }
             mock_response = Mock()
+            mock_response.headers = httpx.Headers()
             mock_response.raise_for_status = Mock()
             mock_response.json = Mock(return_value=response_without_items)
             client.post = Mock(return_value=mock_response)
@@ -1256,6 +1300,8 @@ class TestClientSearchSomeItems:
             client = Client(config=config)
 
             mock_response = Mock()
+
+            mock_response.headers = httpx.Headers()
             mock_response.raise_for_status = Mock()
             mock_response.json = Mock(return_value=sample_search_response)
             client.post = Mock(return_value=mock_response)
@@ -1277,6 +1323,8 @@ class TestClientSearchSomeItems:
             client = Client(config=config)
 
             mock_response = Mock()
+
+            mock_response.headers = httpx.Headers()
             mock_response.raise_for_status = Mock()
             mock_response.json = Mock(return_value=sample_search_response)
             client.post = Mock(return_value=mock_response)
@@ -1301,6 +1349,8 @@ class TestClientSearchAllItems:
             client = Client(config=config)
 
             mock_response = Mock()
+
+            mock_response.headers = httpx.Headers()
             mock_response.raise_for_status = Mock()
             mock_response.json = Mock(return_value=sample_search_response)
             client.post = Mock(return_value=mock_response)
@@ -1419,6 +1469,7 @@ class TestClientSearchAllItems:
                 "filterInfo": {"filters": {}, "errors": []},
             }
             mock_response = Mock()
+            mock_response.headers = httpx.Headers()
             mock_response.raise_for_status = Mock()
             mock_response.json = Mock(return_value=empty_response)
             client.post = Mock(return_value=mock_response)
@@ -1439,6 +1490,7 @@ class TestClientSearchAllItems:
 
             error_data = {"status": 500, "message": "Server error", "errors": []}
             mock_response = Mock()
+            mock_response.headers = httpx.Headers()
             mock_response.status_code = 500
             mock_response.text = json.dumps(error_data)
             mock_response.json = Mock(return_value=error_data)
@@ -1481,6 +1533,7 @@ class TestClientSearchAllItems:
             }
             error_data = {"status": 500, "message": "Server error", "errors": []}
             error_response = Mock()
+            error_response.headers = httpx.Headers()
             error_response.status_code = 500
             error_response.text = json.dumps(error_data)
             error_response.json = Mock(return_value=error_data)

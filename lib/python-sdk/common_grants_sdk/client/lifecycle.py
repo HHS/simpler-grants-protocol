@@ -1,0 +1,221 @@
+"""Version lifecycle signals (ADR 0032): ``Deprecation``, ``Sunset`` and ``Link``.
+
+The client reads these headers from protocol responses into a
+``VersionLifecycleEvent`` and passes it to ``on_version_lifecycle``. With no
+callback, it logs one warning per base URL, served version and signal through
+the ``common_grants_sdk.client`` logger.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import threading
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from typing import Callable, Literal, Optional, Union
+
+import httpx
+
+logger = logging.getLogger("common_grants_sdk.client")
+
+VersionLifecycleSignal = Literal[
+    "deprecation", "sunset", "successor-version", "version-history"
+]
+
+_SIGNALS: tuple[VersionLifecycleSignal, ...] = (
+    "deprecation",
+    "sunset",
+    "successor-version",
+    "version-history",
+)
+
+
+@dataclass(frozen=True)
+class VersionLifecycleDate:
+    """A lifecycle date header: the raw value and, when it parses, the date."""
+
+    raw: str
+    date: Optional[datetime] = None
+
+
+@dataclass(frozen=True)
+class VersionLifecycleEvent:
+    """The lifecycle headers of one protocol response.
+
+    Carries routes, versions and dates only, never response bodies.
+
+    Attributes:
+        base_url: The client's base URL
+        path: The request path, without the query string
+        status: The HTTP status of the response
+        requested_version: The version sent in ``CG-Version``, if any
+        served_version: The version in ``CG-Version-Served``, if any
+        signals: The signals present, in a fixed order
+        deprecation: ``Deprecation``: ``@<unix-timestamp>``, else kept raw
+        sunset: ``Sunset``: an HTTP-date
+        links: Targets of the lifecycle ``Link`` relations, as sent
+    """
+
+    base_url: str
+    path: str
+    status: int
+    signals: tuple[VersionLifecycleSignal, ...]
+    requested_version: Optional[str] = None
+    served_version: Optional[str] = None
+    deprecation: Optional[VersionLifecycleDate] = None
+    sunset: Optional[VersionLifecycleDate] = None
+    links: dict[str, str] = field(default_factory=dict)
+
+
+VersionLifecycleHandler = Callable[[VersionLifecycleEvent], None]
+"""A callback that receives lifecycle events."""
+
+OnVersionLifecycle = Union[VersionLifecycleHandler, Literal[False], None]
+"""``on_version_lifecycle``: a callback, ``None`` to log by default, or ``False`` to
+turn the default logging off."""
+
+
+def _parse_http_date(raw: str) -> VersionLifecycleDate:
+    try:
+        parsed = parsedate_to_datetime(raw.strip())
+    except (TypeError, ValueError, IndexError):
+        return VersionLifecycleDate(raw=raw)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return VersionLifecycleDate(raw=raw, date=parsed)
+
+
+def _parse_deprecation(raw: str) -> VersionLifecycleDate:
+    """``@<seconds>`` (RFC 9745), else an HTTP-date, else raw only."""
+    match = re.fullmatch(r"@(-?\d+)", raw.strip())
+    if match:
+        try:
+            date = datetime.fromtimestamp(int(match.group(1)), tz=timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            return VersionLifecycleDate(raw=raw)
+        return VersionLifecycleDate(raw=raw, date=date)
+    return _parse_http_date(raw)
+
+
+_LINK_SPLIT = re.compile(r",(?=\s*<)")
+_LINK_VALUE = re.compile(r"\s*<([^>]*)>(.*)", re.DOTALL)
+_REL_PARAM = re.compile(r';\s*rel\s*=\s*(?:"([^"]*)"|([^\s;,]+))', re.IGNORECASE)
+
+
+def _parse_links(header: str) -> dict[str, str]:
+    """The lifecycle relations of a ``Link`` header (RFC 8288)."""
+    links: dict[str, str] = {}
+    for part in _LINK_SPLIT.split(header):
+        match = _LINK_VALUE.match(part)
+        if not match:
+            continue
+        rel = _REL_PARAM.search(match.group(2))
+        raw_rel = (
+            (rel.group(1) if rel.group(1) is not None else rel.group(2)) if rel else ""
+        )
+        relations = raw_rel.lower().split()
+        for relation in relations:
+            if relation in _SIGNALS and relation not in links:
+                links[relation] = match.group(1)
+    return links
+
+
+def read_lifecycle(
+    headers: httpx.Headers,
+    *,
+    base_url: str,
+    path: str,
+    status: int,
+    requested_version: Optional[str],
+) -> Optional[VersionLifecycleEvent]:
+    """Build a lifecycle event from response headers, or None when there is none."""
+    deprecation_header = headers.get("Deprecation")
+    sunset_header = headers.get("Sunset")
+    # httpx joins repeated Link headers into one comma-separated value
+    link_header = headers.get("Link")
+    links = _parse_links(link_header) if link_header else {}
+    deprecation = _parse_deprecation(deprecation_header) if deprecation_header else None
+    sunset = _parse_http_date(sunset_header) if sunset_header else None
+
+    signals: tuple[VersionLifecycleSignal, ...] = tuple(
+        signal
+        for signal in _SIGNALS
+        if signal in links
+        or (signal == "deprecation" and deprecation is not None)
+        or (signal == "sunset" and sunset is not None)
+    )
+    if not signals:
+        return None
+    served = (headers.get("CG-Version-Served") or "").strip() or None
+    return VersionLifecycleEvent(
+        base_url=base_url,
+        path=path,
+        status=status,
+        signals=signals,
+        requested_version=requested_version,
+        served_version=served,
+        deprecation=deprecation,
+        sunset=sunset,
+        links=links,
+    )
+
+
+# Default logging is deduplicated across every client in the process, so
+# pagination and for_version() views don't repeat a warning.
+_logged: set[tuple[str, str, str]] = set()
+_logged_lock = threading.Lock()
+
+
+def _first_time(key: tuple[str, str, str]) -> bool:
+    with _logged_lock:
+        if key in _logged:
+            return False
+        _logged.add(key)
+        return True
+
+
+def log_lifecycle(event: VersionLifecycleEvent) -> None:
+    """The default handler: one warning per base URL, served version and signal.
+
+    Only ``deprecation`` and ``sunset`` warn; the other ``Link`` relations are
+    informational and reach only a configured callback.
+    """
+    version = event.served_version or event.requested_version or "default"
+    for signal in event.signals:
+        if signal not in ("deprecation", "sunset"):
+            continue
+        if not _first_time((event.base_url, version, signal)):
+            continue
+        when = event.deprecation if signal == "deprecation" else event.sunset
+        date = (when.date.isoformat() if when.date else when.raw) if when else None
+        parts = [
+            f"Protocol version {version} at {event.base_url} "
+            + ("is deprecated" if signal == "deprecation" else "has a sunset date")
+            + (f" ({date})" if date else "")
+        ]
+        if signal in event.links:
+            parts.append(f"see {event.links[signal]}")
+        if "successor-version" in event.links:
+            parts.append(f"successor: {event.links['successor-version']}")
+        logger.warning(
+            "%s. Pass on_version_lifecycle to handle this, or False to silence it.",
+            "; ".join(parts),
+        )
+
+
+def warn_unconfirmed(base_url: str, requested: str) -> None:
+    """Log one warning per base URL and version for an unconfirmed response."""
+    if not _first_time((base_url, requested, "unconfirmed")):
+        return
+    logger.warning(
+        "%s didn't confirm protocol version %s with CG-Version-Served; reading the "
+        "response as %s. The server may predate version negotiation, or a "
+        "cross-origin response's Access-Control-Expose-Headers may hide "
+        'CG-Version-Served. Set unconfirmed_version to "allow" to silence this or '
+        '"error" to reject it.',
+        base_url,
+        requested,
+        requested,
+    )
