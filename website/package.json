@@ -54,7 +54,7 @@
     "react-dom": "^18.3.1",
     "sharp": "^0.35.6",
     "swagger-ui-dist": "^5.36.0",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "typescript": "catalog:",
     "typespec-versioning-changelog": "workspace:*",
     "zod": "catalog:"
