@@ -78,7 +78,7 @@ class OrganizationV05(BaseModel):
 
 # The calendar-date prefix of an ISO 8601 date-time; ``AwareDatetime`` validates
 # the rest (calendar bounds, time parts and the required offset).
-_ISO_DATE_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2}[Tt ]")
+_ISO_DATE_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}")
 
 
 def _require_iso_str(value: Any) -> Any:

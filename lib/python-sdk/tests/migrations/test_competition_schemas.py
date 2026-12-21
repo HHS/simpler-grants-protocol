@@ -7,11 +7,9 @@ properties outside the contract, and that the models stay private to the
 migration steps (not reachable from the public schema or experimental packages).
 """
 
-import ast
 import importlib
 import warnings
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -23,6 +21,8 @@ from common_grants_sdk.migrations.v0_4_v0_5.schemas import (
     FormV04,
     FormV05,
 )
+
+from tests.schemas.experimental_helpers import PACKAGE_ROOT, imports_of, module_name
 
 from ._openapi_examples import load_example, without
 
@@ -90,6 +90,8 @@ class TestFormV04:
             "0",
             "-1700000000",
             "1700000000.5",
+            "2025-01-01 17:01:01Z",
+            "2025-01-01T17:01Z",
         ],
     )
     def test_rejects_non_iso_timestamp_value(self, key: str, value: object) -> None:
@@ -332,38 +334,8 @@ MIGRATION_MODELS = [
     "CompetitionV05",
 ]
 
-PACKAGE_ROOT = Path(__file__).resolve().parents[2] / "common_grants_sdk"
 MIGRATIONS_DIR = PACKAGE_ROOT / "migrations"
 MIGRATIONS_MODULE = "common_grants_sdk.migrations"
-
-
-def migrations_imports(source: str, module: str) -> list[str]:
-    """Absolute names of every ``common_grants_sdk.migrations`` import in ``source``,
-    the code of dotted ``module`` (``pkg.__init__`` for a package), with relative
-    imports resolved. Comments and strings are not imports, so they never match."""
-    package = module.split(".")[:-1]
-    found: list[str] = []
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Import):
-            targets = [alias.name for alias in node.names]
-        elif isinstance(node, ast.ImportFrom):
-            name = node.module or ""
-            if node.level:
-                base = package[: len(package) - node.level + 1]
-                name = ".".join(base + ([name] if name else []))
-            targets = [name] + [f"{name}.{alias.name}" for alias in node.names]
-        else:
-            continue
-        found += [
-            t
-            for t in targets
-            if t == MIGRATIONS_MODULE or t.startswith(f"{MIGRATIONS_MODULE}.")
-        ]
-    return found
-
-
-def module_name(path: Path) -> str:
-    return ".".join(path.relative_to(PACKAGE_ROOT.parent).with_suffix("").parts)
 
 
 class TestMigrationModelPrivacy:
@@ -392,34 +364,12 @@ class TestMigrationModelPrivacy:
             if MIGRATIONS_DIR not in path.parents
         ]
         assert sources
+        # The scanner resolves relative imports, which a text search would miss.
+        assert imports_of(
+            "from . import migrations\n",
+            "common_grants_sdk.__init__",
+            MIGRATIONS_MODULE,
+        )
         for path in sources:
             source = path.read_text(encoding="utf-8")
-            assert not migrations_imports(source, module_name(path)), path
-
-    @pytest.mark.parametrize(
-        ("source", "module", "caught"),
-        [
-            ("from . import migrations", "common_grants_sdk.__init__", True),
-            ("from .. import migrations", "common_grants_sdk.schemas.__init__", True),
-            ("from .. import migrations", "common_grants_sdk.schemas.base", True),
-            ("from . import migrations", "common_grants_sdk.schemas.base", False),
-            (
-                "from common_grants_sdk.migrations import OrganizationV04",
-                "common_grants_sdk.client.client",
-                True,
-            ),
-            (
-                "import common_grants_sdk.migrations.v0_4_v0_5",
-                "common_grants_sdk.x",
-                True,
-            ),
-            ("# see common_grants_sdk.migrations", "common_grants_sdk.__init__", False),
-            (
-                '"""Uses common_grants_sdk.migrations later."""',
-                "common_grants_sdk.__init__",
-                False,
-            ),
-        ],
-    )
-    def test_import_scanner(self, source: str, module: str, caught: bool) -> None:
-        assert bool(migrations_imports(source, module)) is caught
+            assert not imports_of(source, module_name(path), MIGRATIONS_MODULE), path
