@@ -8,6 +8,7 @@ replaced by the generated per-version schemas once
 https://github.com/HHS/simpler-grants-protocol/issues/1449 lands.
 """
 
+import re
 from datetime import datetime
 from typing import Annotated, Any, Literal, Optional
 from uuid import UUID
@@ -75,10 +76,17 @@ class OrganizationV05(BaseModel):
 # ############################################################################
 
 
+# The calendar-date prefix of an ISO 8601 date-time; ``AwareDatetime`` validates
+# the rest (calendar bounds, time parts and the required offset).
+_ISO_DATE_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2}[Tt ]")
+
+
 def _require_iso_str(value: Any) -> Any:
-    """Reject non-string wire input, such as Unix epoch numbers, that lax
-    ``AwareDatetime`` would otherwise coerce; ``datetime`` objects still pass."""
-    if not isinstance(value, (str, datetime)):
+    """Reject input that lax ``AwareDatetime`` would otherwise coerce from a Unix
+    epoch, whether a number or a numeric string; ``datetime`` objects still pass."""
+    if isinstance(value, datetime):
+        return value
+    if not isinstance(value, str) or not _ISO_DATE_PREFIX.match(value):
         raise ValueError("must be an ISO 8601 datetime string")
     return value
 
@@ -92,7 +100,8 @@ class _Timestamps(BaseModel):
 
     ``AwareDatetime`` requires an offset but, unlike the stable ``UTCDateTime``,
     keeps the numeric offset the record carried rather than converting to UTC.
-    Pydantic still normalizes formatting on dump (``.000Z`` becomes ``Z``).
+    Pydantic still normalizes formatting on dump (``.000Z`` becomes ``Z``), and
+    Python's ``datetime`` truncates precision finer than a microsecond.
     """
 
     model_config = STEP_MODEL_CONFIG
