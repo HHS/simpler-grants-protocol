@@ -152,6 +152,15 @@ class TestUpgrade:
         assert "identifiers" not in dumped
         assert out.result.identifiers is None
 
+    def test_reports_an_overwritten_out_of_contract_identifiers(self) -> None:
+        out = to_common({**V03_ORGANIZATION, "identifiers": {"legacy": "x"}})
+        assert isinstance(out.result, OrganizationV04)
+        ids = out.result.identifiers
+        assert ids is not None
+        assert ids.org_us_ein is not None and ids.org_us_ein.id == "123456789"
+        assert codes_and_paths(out.errors) == [("migration.dropped", "identifiers")]
+        assert out.errors[0].source_value == {"legacy": "x"}
+
     def test_does_not_mutate_the_input(self) -> None:
         record = copy.deepcopy(V03_ORGANIZATION)
         to_common(record)
@@ -291,6 +300,33 @@ class TestDowngrade:
             ]
         )
 
+    def test_reads_python_keys_on_a_partial_dict(self) -> None:
+        record = {
+            "id": ORG_ID,
+            "identifiers": {
+                "org_us_ein": {
+                    "id": "123456789",
+                    "all_ids": [{"id": "987654321", "status": "archived"}],
+                    "registry": {"code": "org:us:ein"},
+                },
+                "system_id": {"id": ORG_ID},
+            },
+        }
+        out = from_common(record)
+        assert isinstance(out.result, dict)
+        assert out.result["ein"] == "12-3456789"
+        dropped = [
+            p for c, p in codes_and_paths(out.errors) if c == "migration.dropped"
+        ]
+        assert sorted(dropped) == sorted(
+            [
+                'identifiers["org:us:ein"].allIds',
+                'identifiers["org:us:ein"].registry',
+                "identifiers.systemId",
+            ]
+        )
+        assert "name" in [e.path for e in out.errors if e.code is None]
+
     def test_published_example_reports_its_registries(self) -> None:
         out = from_common(V04_EXAMPLE)
         assert out.result.ein == "12-3456789"
@@ -405,8 +441,10 @@ class TestValidationFailures:
     def test_non_mapping_input_is_reported_not_raised(self) -> None:
         out = to_common("not an organization")
         assert out.errors
+        assert out.result == "not an organization"
         out = from_common(["not", "an", "organization"])
         assert out.errors
+        assert out.result == ["not", "an", "organization"]
 
 
 # ############################################################################

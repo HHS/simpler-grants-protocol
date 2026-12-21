@@ -9,7 +9,6 @@ fields and reports any identifier data ``0.3.0`` can't carry.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from enum import Enum
 from typing import Any
 
 from pydantic import BaseModel
@@ -79,10 +78,8 @@ def _first_present(mapping: Mapping[str, Any], *keys: str) -> Any:
 
 
 def _is_active(value: Any) -> bool:
-    status = value.get("status") if isinstance(value, Mapping) else None
-    if isinstance(status, Enum):
-        status = status.value
-    return status == "active"
+    # ``IdentifierStatus`` is a ``StrEnum``, so a parsed status equals its wire value.
+    return isinstance(value, Mapping) and value.get("status") == "active"
 
 
 def _dropped(message: str, path: str, value: Any) -> TransformError:
@@ -99,14 +96,25 @@ def upgrade(
     data = _as_dict(record)
     if data is None:
         return TransformResult(result=record, errors=[])
+    errors: list[TransformError] = []
     identifiers: dict[str, Any] = {}
     for key, field, to_v04, _to_v03 in _IDENTIFIERS:
         value = data.pop(field, None)
         if value is not None:
             identifiers[key] = {"id": to_v04(value)}
     if identifiers:
+        existing = data.get("identifiers")
+        if existing is not None:
+            # 0.3.0 declares no ``identifiers``; an out-of-contract one is replaced.
+            errors.append(
+                _dropped(
+                    "overwrote out-of-contract 0.3.0 identifiers field",
+                    "identifiers",
+                    existing,
+                )
+            )
         data["identifiers"] = identifiers
-    return TransformResult(result=data, errors=[])
+    return TransformResult(result=data, errors=errors)
 
 
 def downgrade(
@@ -127,22 +135,20 @@ def downgrade(
             data["identifiers"] = identifiers
         return TransformResult(result=data, errors=errors)
 
-    for wire, python, label in (
-        ("systemId", "system_id", "systemId"),
-        ("otherIds", "other_ids", "otherIds"),
-    ):
+    for wire, python in (("systemId", "system_id"), ("otherIds", "other_ids")):
         value = _first_present(identifiers, wire, python)
         if value is not None:
             errors.append(
                 _dropped(
-                    f"0.3.0 organizations have no identifiers.{label}",
-                    f"identifiers.{label}",
+                    f"0.3.0 organizations have no identifiers.{wire}",
+                    f"identifiers.{wire}",
                     value,
                 )
             )
 
     for key, field, _to_v04, to_v03 in _IDENTIFIERS:
-        entry = identifiers.get(key)
+        # Wire key first, then the Python name a partial (unparsed) dict may use.
+        entry = _first_present(identifiers, key, key.replace(":", "_"))
         if not isinstance(entry, Mapping):
             continue
         all_ids_path = f'identifiers["{key}"].allIds'
