@@ -13,16 +13,7 @@ describe("CLI Integration Tests", () => {
       const { stdout } = await execAsync(`${CLI_PATH} --help`);
       expect(stdout).toContain("Usage: cg [options] [command]");
       expect(stdout).toContain("CommonGrants CLI tools");
-    });
-  });
-
-  describe("init command", () => {
-    it("should list templates", async () => {
-      const { stdout } = await execAsync(`${CLI_PATH} init --list`);
-      expect(stdout).toContain("Available templates:");
-      expect(stdout).toContain("grants-api");
-      expect(stdout).toContain("custom-fields");
-      expect(stdout).toContain("minimal-api");
+      expect(stdout).not.toMatch(/^\s*init\b/m);
     });
   });
 

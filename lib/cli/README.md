@@ -32,27 +32,20 @@ Options:
   -h, --help              display help for command
 
 Commands:
-  init [options]          Initialize a new CommonGrants project
   preview <specPath>      Preview an OpenAPI specification
   check                   Validate APIs and specifications
   compile <typespecPath>  Compile a TypeSpec file to OpenAPI
   help [command]          display help for command
 ```
 
-### Initialize a Project
+### Start a New Project
 
-Create a new CommonGrants project from a template:
+The `cg init` command was removed in v0.7.0. To start a new CommonGrants API, use one of the standalone template repositories:
 
-```bash
-# Initialize interactively
-cg init
+- [cg-api-template-hono](https://github.com/common-grants/cg-api-template-hono) (Hono / TypeScript)
+- [cg-api-template-fastapi](https://github.com/common-grants/cg-api-template-fastapi) (FastAPI / Python)
 
-# List available templates
-cg init --list
-
-# Use a specific template
-cg init --template custom-api
-```
+See the [Getting Started quickstart](https://commongrants.org/getting-started/) for a walkthrough.
 
 ### Compile TypeSpec to OpenAPI
 
@@ -97,7 +90,6 @@ Findings are reported as either errors or warnings. Errors fail the command with
 
 This CLI is under active development and only supports the following commands:
 
-- `cg init` with a limited set of templates
 - `cg compile`
 - `cg preview`
 - `cg check spec`
