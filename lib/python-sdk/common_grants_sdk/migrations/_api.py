@@ -69,9 +69,11 @@ class Migration(Plugin[SchemasT], Generic[SchemasT]):
     routes: PluginRoutes[Any, Any] = field(default_factory=PluginRoutes)
 
     def __post_init__(self) -> None:
-        super().__post_init__()
-        if self.protocol_version is None:
+        # Default to to_version before Plugin syncs the version onto meta, so a
+        # directly constructed step gets it on both.
+        if self.protocol_version is None and self.meta.protocol_version is None:
             object.__setattr__(self, "protocol_version", self.to_version)
+        super().__post_init__()
         if self.protocol_version != self.to_version:
             raise PluginDefinitionError(
                 "migration",
@@ -196,10 +198,11 @@ def define_migration(
     for label, version in (("from_version", from_version), ("to_version", to_version)):
         if version not in _VERSIONS:
             errors.append(f"{label} {version!r} is not one of {list(_VERSIONS)}")
-    if not errors and _VERSIONS.index(from_version) >= _VERSIONS.index(to_version):
+    if not errors and _VERSIONS.index(to_version) != _VERSIONS.index(from_version) + 1:
         errors.append(
-            f"from_version {from_version!r} must be older than "
-            f"to_version {to_version!r}"
+            f"from_version {from_version!r} and to_version {to_version!r} must be "
+            f"adjacent versions, oldest first; chain_migrations() composes steps "
+            f"across more than one version"
         )
     for name, inp in schemas.items():
         if not isinstance(inp, MigrationObjectInput):
@@ -394,8 +397,7 @@ def _then(
         if isinstance(a, _PluginCrash):
             return TransformResult(result={}, errors=list(a.errors))
         b = second(a.result, context)
-        result = {} if isinstance(b, _PluginCrash) else b.result
-        return TransformResult(result=result, errors=[*a.errors, *b.errors])
+        return TransformResult(result=b.result, errors=[*a.errors, *b.errors])
 
     return run
 

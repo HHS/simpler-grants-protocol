@@ -147,6 +147,12 @@ def is_covered_by(path: str, reported_paths: Iterable[str]) -> bool:
     ``opportunity["x"]``; ``opportunityId`` is not covered by ``opportunity``.
     """
     for reported in reported_paths:
+        if not reported:
+            # The root path covers only itself: "" + "[" would otherwise match
+            # every bracketed top-level key.
+            if path == "":
+                return True
+            continue
         if (
             path == reported
             or path.startswith(reported + ".")

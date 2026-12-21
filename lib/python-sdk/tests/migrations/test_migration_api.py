@@ -372,6 +372,20 @@ class TestDefineMigration:
             )
         with pytest.raises(PluginDefinitionError):
             define_migration(from_version="0.5.0", to_version="0.4.0", schemas={})
+        with pytest.raises(PluginDefinitionError, match="adjacent"):
+            define_migration(from_version="0.3.0", to_version="0.5.0", schemas={})
+
+    def test_direct_construction_sets_both_versions(self) -> None:
+        step = Migration(
+            schemas=MigrationSchemas({}),
+            meta=MigrationMeta(
+                name="direct", source_system="commongrants", migrates_from="0.4.0"
+            ),
+            from_version="0.4.0",
+            to_version="0.5.0",
+        )
+        assert step.protocol_version == "0.5.0"
+        assert step.meta.protocol_version == "0.5.0"
 
     def test_transform_failure_inside_step_is_reported(self) -> None:
         def boom(record: Any, context: MigrationContext | None = None) -> Any:
@@ -656,6 +670,11 @@ class TestPathFormat:
     def test_unknown_shapes_do_not_crash(self) -> None:
         assert format_validation_path(("x", 1, "y-z"), None) == 'x[1]["y-z"]'
         assert format_validation_path((), OrgV4) == ""
+
+    def test_root_path_covers_only_itself(self) -> None:
+        assert not is_covered_by('["org:us:ein"]', [""])
+        assert not is_covered_by("[0]", [""])
+        assert is_covered_by("", [""])
 
     def test_is_covered_by(self) -> None:
         reported = ["opportunity.title", 'identifiers["org:us:ein"]']
