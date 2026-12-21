@@ -116,8 +116,10 @@ class Config:
         self.unconfirmed_version: Optional[UnconfirmedVersionPolicy] = (
             unconfirmed_version
         )
-        if on_version_lifecycle not in (None, False) and not callable(
-            on_version_lifecycle
+        if (
+            on_version_lifecycle is not None
+            and on_version_lifecycle is not False
+            and not callable(on_version_lifecycle)
         ):
             raise ValueError(
                 f"Invalid on_version_lifecycle: {on_version_lifecycle!r}. "

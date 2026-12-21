@@ -186,10 +186,11 @@ class TestVersionPolicyOptions:
         with pytest.raises(ValueError, match="unconfirmed_version"):
             Config(base_url="https://api.example.com", unconfirmed_version="sometimes")  # type: ignore[arg-type]
 
-    def test_rejects_a_non_callable_lifecycle_handler(self):
+    @pytest.mark.parametrize("handler", [True, 0, 0.0])
+    def test_rejects_a_non_callable_lifecycle_handler(self, handler):
         """on_version_lifecycle must be a callable, None or False."""
         with pytest.raises(ValueError, match="on_version_lifecycle"):
-            Config(base_url="https://api.example.com", on_version_lifecycle=True)  # type: ignore[arg-type]
+            Config(base_url="https://api.example.com", on_version_lifecycle=handler)
 
     def test_copy_keeps_the_options(self):
         """copy.copy (used by VersionedClient) keeps both options."""
