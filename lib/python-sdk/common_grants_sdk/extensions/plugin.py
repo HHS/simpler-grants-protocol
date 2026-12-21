@@ -137,6 +137,32 @@ class Plugin(Generic[_SchemasT_co, FiltersT, AwardFiltersT]):
     # ``meta.protocol_version``. ``None`` when the plugin doesn't declare one.
     protocol_version: str | None = None
 
+    def __post_init__(self) -> None:
+        """Keep ``protocol_version`` and ``meta.protocol_version`` in step.
+
+        Whichever is set is copied onto the other; both set and different is an
+        error, so a directly constructed plugin behaves like ``define_plugin``'s.
+        """
+        meta_version = self.meta.protocol_version
+        if self.protocol_version is None:
+            object.__setattr__(self, "protocol_version", meta_version)
+        elif meta_version is None:
+            object.__setattr__(
+                self,
+                "meta",
+                self.meta.model_copy(
+                    update={"protocol_version": self.protocol_version}
+                ),
+            )
+        elif meta_version != self.protocol_version:
+            raise PluginDefinitionError(
+                "plugin",
+                [
+                    f"protocol_version {self.protocol_version!r} conflicts with "
+                    f"meta.protocol_version {meta_version!r}"
+                ],
+            )
+
     # One signature for every entry-kind combination: the self-type reads each
     # slot's common model through _PluginSchemasView, whichever entry kind holds it.
     def get_client(

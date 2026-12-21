@@ -24,6 +24,7 @@ from ._types import (
     MigrationObjectInput,
     MigrationSchemaEntry,
     MigrationSchemas,
+    MigrationTransform,
     ProtocolVersion,
     _Stage,
 )
@@ -68,6 +69,7 @@ class Migration(Plugin[SchemasT], Generic[SchemasT]):
     routes: PluginRoutes[Any, Any] = field(default_factory=PluginRoutes)
 
     def __post_init__(self) -> None:
+        super().__post_init__()
         if self.protocol_version is None:
             object.__setattr__(self, "protocol_version", self.to_version)
         if self.protocol_version != self.to_version:
@@ -152,13 +154,18 @@ def _resolve_meta(
             f"meta.migrates_from {declared_from!r} must equal "
             f"from_version {from_version!r}"
         )
+    if meta.capabilities not in (None, ["transforms"]):
+        errors.append(
+            f"meta.capabilities {meta.capabilities!r} must be ['transforms']: "
+            f"a migration step declares no routes, filters or custom fields"
+        )
     if errors:
         raise PluginDefinitionError("migration", errors)
     return MigrationMeta(
         name=meta.name,
         source_system=meta.source_system,
         version=meta.version,
-        capabilities=meta.capabilities or ["transforms"],
+        capabilities=["transforms"],
         migrates_from=from_version,
         protocol_version=to_version,
     )
@@ -220,18 +227,6 @@ def define_migration(
     )
 
 
-def _stages_of(
-    entry: MigrationSchemaEntry[Any, Any], step: str
-) -> tuple[tuple[_Stage, ...], tuple[_Stage, ...]]:
-    """The stages behind an entry, or one stage per direction if it has none."""
-    if entry._upgrade and entry._downgrade:
-        return entry._upgrade, entry._downgrade
-    return (
-        (_Stage(entry.source_schema, entry.common_schema, entry.to_common, step),),
-        (_Stage(entry.common_schema, entry.source_schema, entry.from_common, step),),
-    )
-
-
 def chain_migrations(*steps: Migration[Any]) -> Migration[MigrationSchemas]:
     """Compose adjacent steps (or chains) into one migration.
 
@@ -257,29 +252,28 @@ def chain_migrations(*steps: Migration[Any]) -> Migration[MigrationSchemas]:
                 reason="not-adjacent",
             )
 
-    entries: dict[str, MigrationSchemaEntry[Any, Any]] = {}
+    declared_by_step = [(step, _declared(step)) for step in steps]
     names: list[str] = []
-    for step in steps:
-        for name in _declared(step):
+    for _step, declared_names in declared_by_step:
+        for name in declared_names:
             if name not in names:
                 names.append(name)
+    entries: dict[str, MigrationSchemaEntry[Any, Any]] = {}
     for name in names:
-        declared = [
-            (getattr(step.schemas, name), step)
-            for step in steps
-            if name in _declared(step)
+        declared: list[MigrationSchemaEntry[Any, Any]] = [
+            getattr(step.schemas, name)
+            for step, declared_names in declared_by_step
+            if name in declared_names
         ]
-        upgrade: list[_Stage] = []
-        downgrade: list[_Stage] = []
-        for entry, step in declared:
-            up, _down = _stages_of(entry, step.meta.name)
-            upgrade.extend(up)
-        for entry, step in reversed(declared):
-            _up, down = _stages_of(entry, step.meta.name)
-            downgrade.extend(down)
+        # Every entry is compiled by define_migration or a chain, so it carries
+        # its stages; nested chains contribute theirs already flattened.
+        upgrade = [stage for entry in declared for stage in entry._upgrade]
+        downgrade = [
+            stage for entry in reversed(declared) for stage in entry._downgrade
+        ]
         entries[name] = _entry(
-            declared[0][0].source_schema,
-            declared[-1][0].common_schema,
+            declared[0].source_schema,
+            declared[-1].common_schema,
             upgrade,
             downgrade,
         )
@@ -305,9 +299,6 @@ def _declared(migration: Migration[Any]) -> list[str]:
     )
 
 
-Transform = Callable[..., TransformResult[Any]]
-
-
 @dataclass(frozen=True)
 class MigratedEntry:
     """One object's translation from a source plugin to the other end of a chain.
@@ -317,8 +308,8 @@ class MigratedEntry:
     it to the chain.
     """
 
-    to_common: Callable[..., TransformResult[Any]]
-    from_common: Callable[..., TransformResult[Any]]
+    to_common: MigrationTransform[Any, Any]
+    from_common: MigrationTransform[Any, Any]
 
 
 class MigratedTransforms:
@@ -365,13 +356,23 @@ class MigratedTransforms:
         return list(self._entries)
 
 
-def _call_plugin(fn: Transform, record: Any, label: str) -> TransformResult[Any]:
-    """Run an ADR 0022 plugin transform, turning an exception into an error."""
+class _PluginCrash(TransformResult[Any]):
+    """The result of an ADR 0022 plugin transform that raised."""
+
+
+def _call_plugin(
+    fn: Callable[[Any], TransformResult[Any]], record: Any, label: str
+) -> TransformResult[Any]:
+    """Run an ADR 0022 plugin transform, turning an exception into an error.
+
+    A crash returns an empty result (as ``extensions/transforms.py`` does), marked
+    so ``_then`` stops instead of handing a foreign record to a migration step.
+    """
     try:
         return fn(record)
     except Exception as exc:
-        return TransformResult(
-            result=record,
+        return _PluginCrash(
+            result={},
             errors=[
                 TransformError(
                     f"{label} raised {exc!r}",
@@ -385,13 +386,16 @@ def _call_plugin(fn: Transform, record: Any, label: str) -> TransformResult[Any]
 def _then(
     first: Callable[[Any, MigrationContext | None], TransformResult[Any]],
     second: Callable[[Any, MigrationContext | None], TransformResult[Any]],
-) -> Callable[..., TransformResult[Any]]:
+) -> MigrationTransform[Any, Any]:
     def run(
         record: Any, context: MigrationContext | None = None
     ) -> TransformResult[Any]:
         a = first(record, context)
+        if isinstance(a, _PluginCrash):
+            return TransformResult(result={}, errors=list(a.errors))
         b = second(a.result, context)
-        return TransformResult(result=b.result, errors=[*a.errors, *b.errors])
+        result = {} if isinstance(b, _PluginCrash) else b.result
+        return TransformResult(result=result, errors=[*a.errors, *b.errors])
 
     return run
 

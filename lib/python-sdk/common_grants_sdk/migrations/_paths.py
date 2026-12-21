@@ -12,11 +12,11 @@ import json
 import re
 import types
 from collections.abc import Iterable, Mapping, Sequence
-from typing import Annotated, Any, Union, get_args, get_origin
+from typing import Annotated, Any, Union, get_args, get_origin, get_type_hints
 
 from pydantic import BaseModel
 
-_IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_IDENTIFIER = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]*\Z")
 
 
 def _wire_name(info: Any, name: str) -> str:
@@ -78,10 +78,20 @@ def _element_type(tp: Any) -> Any:
 
 
 def _model_extra_type(model: type[BaseModel]) -> Any:
-    """The declared type of a model's extra entries, if it annotates one."""
+    """The declared type of a model's extra entries, if it annotates one.
+
+    Annotations may be strings (``from __future__ import annotations``), so each
+    class's hints are resolved with ``get_type_hints``; a class whose hints don't
+    resolve is skipped.
+    """
     for klass in model.__mro__:
-        hint = getattr(klass, "__annotations__", {}).get("__pydantic_extra__")
-        if hint is not None and not isinstance(hint, str):
+        if "__pydantic_extra__" not in getattr(klass, "__annotations__", {}):
+            continue
+        try:
+            hint = get_type_hints(klass).get("__pydantic_extra__")
+        except Exception:
+            continue
+        if hint is not None:
             return _element_type(hint)
     return None
 
@@ -92,14 +102,6 @@ def _segment(seg: str | int, first: bool) -> str:
     if _IDENTIFIER.match(seg):
         return seg if first else f".{seg}"
     return f"[{json.dumps(seg)}]"
-
-
-def join_path(segments: Iterable[str | int]) -> str:
-    """Join wire-name segments in the ADR 0034 path format."""
-    out = ""
-    for seg in segments:
-        out += _segment(seg, not out)
-    return out
 
 
 def format_validation_path(loc: Sequence[str | int], model: Any) -> str:
@@ -131,7 +133,10 @@ def format_validation_path(loc: Sequence[str | int], model: Any) -> str:
             continue
         segments.append(raw)
         current = _element_type(tp) if tp is not None else None
-    return join_path(segments)
+    path = ""
+    for seg in segments:
+        path += _segment(seg, not path)
+    return path
 
 
 def is_covered_by(path: str, reported_paths: Iterable[str]) -> bool:

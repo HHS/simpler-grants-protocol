@@ -67,6 +67,27 @@ step = define_migration(
     },
 )
 
+
+def upgrade_model(
+    record: OldOrg | dict[str, Any], context: MigrationContext | None = None
+) -> TransformResult[NewOrg]:
+    return TransformResult(result=NewOrg(name="x"), errors=[])
+
+
+def upgrade_dict(
+    record: OldOrg | dict[str, Any], context: MigrationContext | None = None
+) -> TransformResult[dict[str, Any]]:
+    return TransformResult(result={"name": "x"}, errors=[])
+
+
+# Positive: a step may return the model, a dict, or either.
+MigrationObjectInput(
+    from_schema=OldOrg, to_schema=NewOrg, upgrade=upgrade_model, downgrade=downgrade
+)
+MigrationObjectInput(
+    from_schema=OldOrg, to_schema=NewOrg, upgrade=upgrade_dict, downgrade=downgrade
+)
+
 # Positive: one-argument and two-argument calls both type-check.
 step.schemas.Organization.to_common({"name": "a"})
 step.schemas.Organization.to_common({"name": "a"}, MigrationContext())

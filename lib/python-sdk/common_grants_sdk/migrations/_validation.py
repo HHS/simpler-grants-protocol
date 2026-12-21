@@ -10,73 +10,19 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Callable, Sequence
-from typing import Any, TypeVar
+from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
 from ..extensions.types import TransformError, TransformResult
 from ._paths import format_validation_path, is_covered_by
-from ._types import MigrationContext, _Stage
-
-R = TypeVar("R")
+from ._types import MigrationContext, Resolvers, _Stage
 
 _UNRESOLVED = "migration.unresolved"
 
 # Where an unresolved lookup lands when the step itself didn't report it: the
 # target-version field the resolver exists to fill.
 _RESOLVER_PATHS: dict[str, str] = {"opportunity": "opportunity.title"}
-
-
-def safe_resolve(
-    resolver: Callable[[Any], R | None] | None,
-    key: Any,
-    *,
-    path: str,
-    message: str | None = None,
-) -> tuple[R | None, TransformError | None]:
-    """Call a resolver without letting it raise.
-
-    Returns ``(value, None)`` when the resolver returns a value, and
-    ``(None, error)`` when it is missing, returns ``None`` or raises, where
-    ``error`` is a ``TransformError`` with ``code="migration.unresolved"`` at
-    ``path`` and the raised exception, if any, as ``cause``. A step appends the
-    error to its ``errors``::
-
-        ref, err = safe_resolve(
-            context.resolvers.opportunity if context else None,
-            record.opportunity_id,
-            path="opportunity.title",
-        )
-        if err is not None:
-            errors.append(err)
-
-    Inside a step, resolvers on the context are already guarded: one that raises
-    returns ``None`` and the wrapper attaches the exception as ``cause`` to the
-    ``migration.unresolved`` error the step reports.
-    """
-    text = message or f"could not resolve {key!r}"
-    if resolver is None:
-        return None, TransformError(
-            f"{text}: no resolver supplied", code=_UNRESOLVED, path=path
-        )
-    try:
-        value = resolver(key)
-    except Exception as exc:
-        return None, TransformError(
-            f"{text}: resolver raised {exc!r}",
-            code=_UNRESOLVED,
-            path=path,
-            source_value=key,
-            cause=exc,
-        )
-    if value is None:
-        return None, TransformError(
-            f"{text}: resolver returned no value",
-            code=_UNRESOLVED,
-            path=path,
-            source_value=key,
-        )
-    return value, None
 
 
 @dataclasses.dataclass
@@ -97,6 +43,11 @@ def _guard(
     failures: list[_ResolverFailure] = []
     if context is None:
         return None, failures
+    if not dataclasses.is_dataclass(context.resolvers):
+        # ``MigrationContext(resolvers=None)`` or another non-dataclass value:
+        # treat it as no resolvers, so steps reading ``context.resolvers.x`` see
+        # ``None`` instead of failing.
+        return dataclasses.replace(context, resolvers=Resolvers()), failures
 
     def wrap(name: str, fn: Callable[[Any], Any]) -> Callable[[Any], Any]:
         def guarded(key: Any) -> Any:
@@ -126,36 +77,74 @@ def _guard(
 def _attach_resolver_failures(
     failures: list[_ResolverFailure], errors: list[TransformError]
 ) -> None:
-    """Give each resolver failure a ``migration.unresolved`` error with its cause.
+    """Give each resolver failure its own ``migration.unresolved`` error.
 
-    A raised exception is attached as ``cause`` to the first unresolved error the
-    step reported without one. When the step reported no unresolved error at
-    all, the wrapper adds one so a failed lookup is never silent.
+    Each failure, raising or ``None``-returning, pairs with one unpaired
+    ``migration.unresolved`` error the step reported: first one whose
+    ``source_value`` is the lookup key, otherwise, in order, the next unpaired
+    one with no ``source_value``. An error whose ``source_value`` names another
+    value is about something else and is never paired. A paired error takes the
+    raised exception, if any, as ``cause``. A failure left without a step error
+    gets a synthesized one, so a failed lookup is never silent.
     """
     if not failures:
         return
-    unresolved = [e for e in errors if getattr(e, "code", None) == _UNRESOLVED]
-    if not unresolved:
-        for failure in failures:
-            reason = (
-                f"resolver raised {failure.exc!r}"
-                if failure.exc is not None
-                else "resolver returned no value"
-            )
-            errors.append(
-                TransformError(
-                    f"could not resolve {failure.name} {failure.key!r}: {reason}",
-                    code=_UNRESOLVED,
-                    path=_RESOLVER_PATHS.get(failure.name),
-                    source_value=failure.key,
-                    cause=failure.exc,
-                )
-            )
-        return
-    pending = [e for e in unresolved if e.cause is None]
+    unpaired = [e for e in errors if getattr(e, "code", None) == _UNRESOLVED]
+    leftover: list[_ResolverFailure] = []
     for failure in failures:
-        if failure.exc is not None and pending:
-            pending.pop(0).cause = failure.exc
+        match = next(
+            (e for e in unpaired if _same_key(e.source_value, failure.key)), None
+        )
+        if match is None:
+            leftover.append(failure)
+            continue
+        unpaired.remove(match)
+        if failure.exc is not None and match.cause is None:
+            match.cause = failure.exc
+    unkeyed = [e for e in unpaired if e.source_value is None]
+    for failure in leftover:
+        if unkeyed:
+            match = unkeyed.pop(0)
+            if failure.exc is not None and match.cause is None:
+                match.cause = failure.exc
+            continue
+        reason = (
+            f"resolver raised {failure.exc!r}"
+            if failure.exc is not None
+            else "resolver returned no value"
+        )
+        errors.append(
+            TransformError(
+                f"could not resolve {failure.name} {failure.key!r}: {reason}",
+                code=_UNRESOLVED,
+                path=_RESOLVER_PATHS.get(failure.name),
+                source_value=failure.key,
+                cause=failure.exc,
+            )
+        )
+
+
+def _same_key(value: Any, key: Any) -> bool:
+    if value is None:
+        return False
+    try:
+        return bool(value == key) or str(value) == str(key)
+    except Exception:
+        return False
+
+
+def _target_paths(errors: Sequence[TransformError]) -> list[str]:
+    """Paths in the target version's namespace that errors already cover.
+
+    ``migration.unresolved`` and code-less (validation) errors name target paths;
+    ``migration.dropped`` and ``migration.narrowed`` name source paths, so they
+    never suppress a target validation failure.
+    """
+    return [
+        e.path
+        for e in errors
+        if e.path is not None and getattr(e, "code", None) in (None, _UNRESOLVED)
+    ]
 
 
 def _parse_errors(exc: ValidationError, model: type[Any]) -> list[TransformError]:
@@ -200,11 +189,14 @@ def run_stage(
     context: MigrationContext | None,
     *,
     parse_input: bool,
+    prior_reported_paths: Sequence[str] = (),
 ) -> TransformResult[Any]:
     """Run one step's transform for one object. Never raises for data problems.
 
     ``parse_input`` is true for a standalone call and for the first step in a
     chain that declares the object; later steps take the previous output as is.
+    ``prior_reported_paths`` are paths earlier stages already reported, so this
+    stage's output validation doesn't report them again.
     """
     errors: list[TransformError] = []
     if parse_input and not isinstance(record, stage.in_schema):
@@ -235,7 +227,11 @@ def run_stage(
 
     step_errors = list(out.errors)
     _attach_resolver_failures(failures, step_errors)
-    reported = [e.path for e in step_errors if e.path is not None]
+    reported = [
+        *prior_reported_paths,
+        *(e.path for e in errors if e.path is not None),
+        *_target_paths(step_errors),
+    ]
     result, validation_errors = _validate_output(out.result, stage.out_schema, reported)
     return TransformResult(
         result=result, errors=errors + step_errors + validation_errors
@@ -254,9 +250,17 @@ def run_stages(
     concatenated in the order the stages ran.
     """
     errors: list[TransformError] = []
+    reported: list[str] = []
     current = record
     for index, stage in enumerate(stages):
-        out = run_stage(stage, current, context, parse_input=index == 0)
+        out = run_stage(
+            stage,
+            current,
+            context,
+            parse_input=index == 0,
+            prior_reported_paths=reported,
+        )
         errors.extend(out.errors)
+        reported.extend(_target_paths(out.errors))
         current = out.result
     return TransformResult(result=current, errors=errors)

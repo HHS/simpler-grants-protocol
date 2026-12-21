@@ -46,11 +46,18 @@ class MigrationTransform(Protocol[InT, OutT]):
 
     ``record`` can be a ``dict`` when an earlier step's output failed validation,
     and the result is a ``dict`` when this step's output fails validation.
+    ``TransformResult`` is invariant, so a step may return any of
+    ``TransformResult[OutT]``, ``TransformResult[dict[str, Any]]`` or
+    ``TransformResult[OutT | dict[str, Any]]``; the wrapper validates it anyway.
     """
 
     def __call__(
         self, record: InT | dict[str, Any], context: MigrationContext | None = None
-    ) -> TransformResult[OutT | dict[str, Any]]: ...
+    ) -> (
+        TransformResult[OutT | dict[str, Any]]
+        | TransformResult[OutT]
+        | TransformResult[dict[str, Any]]
+    ): ...
 
 
 @dataclass(frozen=True)
