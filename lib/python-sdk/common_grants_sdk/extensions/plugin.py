@@ -133,6 +133,9 @@ class Plugin(Generic[_SchemasT_co, FiltersT, AwardFiltersT]):
     schemas: _SchemasT_co
     routes: PluginRoutes[FiltersT, AwardFiltersT]
     meta: PluginMeta
+    # The protocol version the plugin binds (ADR 0033), mirrored on
+    # ``meta.protocol_version``. ``None`` when the plugin doesn't declare one.
+    protocol_version: str | None = None
 
     # One signature for every entry-kind combination: the self-type reads each
     # slot's common model through _PluginSchemasView, whichever entry kind holds it.
@@ -167,6 +170,7 @@ def define_plugin(
     *,
     routes: PluginRoutes[FiltersT, AwardFiltersT] | None = None,
     meta: PluginMeta,
+    protocol_version: str | None = None,
 ) -> Plugin[SchemasT, FiltersT, AwardFiltersT]:
     """Assemble the plugin from schema extensions, optional route registrations,
     and metadata.
@@ -178,9 +182,14 @@ def define_plugin(
     onto the returned plugin so ``plugin.get_client()`` can classify and type custom
     filters. Omitted, it defaults to a carrier with no registered filters.
 
+    ``protocol_version`` is the protocol version the plugin binds (ADR 0033). It is
+    set on both ``plugin.protocol_version`` and ``plugin.meta.protocol_version``.
+    Omitted, both take ``meta.protocol_version`` (``None`` unless the meta sets it).
+
     Raises:
         PluginDefinitionError: If any slot does not hold a schema extension, or holds
-            one whose ``schema_name`` does not match its attribute name.
+            one whose ``schema_name`` does not match its attribute name, or
+            ``protocol_version`` conflicts with ``meta.protocol_version``.
         FilterError: If ``routes`` registers a filter whose value type is not a known
             filter value model (validated here so the author catches it at definition,
             not the consumer at ``get_client``).
@@ -195,6 +204,17 @@ def define_plugin(
                 f"schemas.{fld.name}: holds the {entry.schema_name!r} extensible "
                 f"schema; the attribute name must match the schema name"
             )
+    resolved_meta = meta
+    if protocol_version is not None:
+        if meta.protocol_version not in (None, protocol_version):
+            errors.append(
+                f"protocol_version {protocol_version!r} conflicts with "
+                f"meta.protocol_version {meta.protocol_version!r}"
+            )
+        else:
+            resolved_meta = meta.model_copy(
+                update={"protocol_version": protocol_version}
+            )
     if errors:
         raise PluginDefinitionError("plugin", errors)
     resolved_routes: PluginRoutes[Any, Any] = (
@@ -205,4 +225,9 @@ def define_plugin(
     # into it later when they build a client. The client validates the routes again
     # when it binds them, which covers clients built without define_plugin.
     validate_routes(resolved_routes)
-    return Plugin(schemas=schemas, routes=resolved_routes, meta=meta)
+    return Plugin(
+        schemas=schemas,
+        routes=resolved_routes,
+        meta=resolved_meta,
+        protocol_version=resolved_meta.protocol_version,
+    )

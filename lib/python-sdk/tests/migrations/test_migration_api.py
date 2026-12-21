@@ -1,0 +1,1183 @@
+"""Tests for the ADR 0034 migration API (``common_grants_sdk.migrations``).
+
+Stub models stand in for real per-version schemas: ``OrgV3`` -> ``OrgV4`` moves a
+flat ``ein`` into ``identifiers["org:us:ein"].id``, ``CompV4`` -> ``CompV5``
+replaces ``opportunityId`` with an ``opportunity`` reference that needs a resolver,
+and ``CompV5`` -> ``CompV6`` adds a ``note``.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Optional
+from uuid import UUID, uuid4
+
+import pytest
+from pydantic import BaseModel, ConfigDict, Field
+
+from common_grants_sdk.client.client import Client
+from common_grants_sdk.client.config import Config
+from common_grants_sdk.extensions import (
+    MigrationCode as ExtMigrationCode,
+)
+from common_grants_sdk.extensions import (
+    PassthroughModel,
+    Plugin,
+    PluginMeta,
+    PluginRoutes,
+    SchemaOnly,
+    TransformError,
+    TransformResult,
+    define_plugin,
+)
+from common_grants_sdk.extensions.schema import PluginDefinitionError
+from common_grants_sdk.migrations import (
+    MigratedTransforms,
+    Migration,
+    MigrationChainError,
+    MigrationCode,
+    MigrationContext,
+    MigrationMeta,
+    MigrationObjectInput,
+    MigrationSchemas,
+    Resolvers,
+    chain_migrations,
+    define_migration,
+    format_validation_path,
+    is_covered_by,
+    safe_resolve,
+    with_migration,
+)
+from common_grants_sdk.schemas.pydantic.models.references import OppRef
+
+# ---------------------------------------------------------------------------
+# Stub models
+# ---------------------------------------------------------------------------
+
+
+class _Wire(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class OrgV3(_Wire):
+    name: str
+    ein: Optional[str] = None
+
+
+class Ident(_Wire):
+    id: str
+    all_ids: Optional[list[str]] = Field(
+        default=None, validation_alias="allIds", serialization_alias="allIds"
+    )
+
+
+class OrgIdents(_Wire):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    org_us_ein: Optional[Ident] = Field(
+        default=None, validation_alias="org:us:ein", serialization_alias="org:us:ein"
+    )
+
+
+class OrgV4(_Wire):
+    name: str
+    identifiers: Optional[OrgIdents] = None
+
+
+class OppPreview(_Wire):
+    id: UUID
+    title: str
+
+
+class CompV4(_Wire):
+    title: str
+    opportunity_id: UUID = Field(
+        validation_alias="opportunityId", serialization_alias="opportunityId"
+    )
+
+
+class CompV5(_Wire):
+    title: str
+    opportunity: OppPreview
+
+
+class CompV6(_Wire):
+    title: str
+    opportunity: OppPreview
+    note: Optional[str] = None
+
+
+class FormV5(_Wire):
+    title: str
+
+
+class Nested(_Wire):
+    forms: dict[str, FormV5]
+    rows: list[FormV5] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Stub steps
+# ---------------------------------------------------------------------------
+
+
+def _data(record: Any) -> dict[str, Any]:
+    if isinstance(record, BaseModel):
+        return record.model_dump(by_alias=True, exclude_unset=True)
+    return dict(record)
+
+
+def org_up(
+    record: OrgV3 | dict[str, Any], context: MigrationContext | None = None
+) -> TransformResult[OrgV4 | dict[str, Any]]:
+    data = _data(record)
+    ein = data.pop("ein", None)
+    if ein is not None:
+        data["identifiers"] = {"org:us:ein": {"id": ein}}
+    return TransformResult(result=data, errors=[])
+
+
+def org_down(
+    record: OrgV4 | dict[str, Any], context: MigrationContext | None = None
+) -> TransformResult[OrgV3 | dict[str, Any]]:
+    data = _data(record)
+    errors: list[TransformError] = []
+    idents = data.pop("identifiers", None) or {}
+    ein = idents.get("org:us:ein")
+    if ein:
+        data["ein"] = ein["id"]
+        if ein.get("allIds"):
+            errors.append(
+                TransformError(
+                    "allIds has no place in 0.3.0",
+                    code="migration.dropped",
+                    path='identifiers["org:us:ein"].allIds',
+                    source_value=ein["allIds"],
+                )
+            )
+    return TransformResult(result=data, errors=errors)
+
+
+def comp_up(
+    record: CompV4 | dict[str, Any], context: MigrationContext | None = None
+) -> TransformResult[CompV5 | dict[str, Any]]:
+    data = _data(record)
+    errors: list[TransformError] = []
+    opp_id = data.pop("opportunityId", None)
+    opportunity: dict[str, Any] = {"id": opp_id}
+    resolver = context.resolvers.opportunity if context else None
+    ref = resolver(UUID(str(opp_id))) if resolver and opp_id else None
+    if ref is not None:
+        opportunity["title"] = ref.title
+    else:
+        errors.append(
+            TransformError(
+                "no title for the opportunity",
+                code="migration.unresolved",
+                path="opportunity.title",
+                source_value=opp_id,
+            )
+        )
+    data["opportunity"] = opportunity
+    return TransformResult(result=data, errors=errors)
+
+
+def comp_down(
+    record: CompV5 | dict[str, Any], context: MigrationContext | None = None
+) -> TransformResult[CompV4 | dict[str, Any]]:
+    data = _data(record)
+    opportunity = data.pop("opportunity", None) or {}
+    data["opportunityId"] = opportunity.get("id")
+    return TransformResult(result=data, errors=[])
+
+
+def identity(
+    record: Any, context: MigrationContext | None = None
+) -> TransformResult[Any]:
+    return TransformResult(result=_data(record), errors=[])
+
+
+def drop_note(
+    record: CompV6 | dict[str, Any], context: MigrationContext | None = None
+) -> TransformResult[CompV5 | dict[str, Any]]:
+    data = _data(record)
+    errors: list[TransformError] = []
+    if "note" in data:
+        errors.append(
+            TransformError(
+                "note has no place in 0.5.0",
+                code="migration.dropped",
+                path="note",
+                source_value=data.pop("note"),
+            )
+        )
+    return TransformResult(result=data, errors=errors)
+
+
+def make_v3_v4() -> Migration[MigrationSchemas]:
+    return define_migration(
+        from_version="0.3.0",
+        to_version="0.4.0",
+        schemas={
+            "Organization": MigrationObjectInput(
+                from_schema=OrgV3, to_schema=OrgV4, upgrade=org_up, downgrade=org_down
+            )
+        },
+    )
+
+
+def make_v4_v5() -> Migration[MigrationSchemas]:
+    return define_migration(
+        from_version="0.4.0",
+        to_version="0.5.0",
+        schemas={
+            "Competition": MigrationObjectInput(
+                from_schema=CompV4,
+                to_schema=CompV5,
+                upgrade=comp_up,
+                downgrade=comp_down,
+            ),
+            # Organization doesn't change here, but declaring it shows the chain
+            # running it through both steps.
+            "Organization": MigrationObjectInput(
+                from_schema=OrgV4, to_schema=OrgV4, upgrade=identity, downgrade=identity
+            ),
+        },
+    )
+
+
+def make_v5_v6() -> Migration[MigrationSchemas]:
+    return define_migration(
+        from_version="0.5.0",
+        to_version="0.6.0",
+        schemas={
+            "Competition": MigrationObjectInput(
+                from_schema=CompV5,
+                to_schema=CompV6,
+                upgrade=identity,
+                downgrade=drop_note,
+            )
+        },
+    )
+
+
+OPP_ID = UUID("6f1d2a8e-4b1c-4a5d-9e1f-2a3b4c5d6e7f")
+
+
+def resolver_ok(opp_id: UUID) -> OppRef | None:
+    return OppRef(id=opp_id, title="Clean water grants")
+
+
+# ---------------------------------------------------------------------------
+# AC 1: define_migration
+# ---------------------------------------------------------------------------
+
+
+class TestDefineMigration:
+    def test_versions_meta_and_entries(self) -> None:
+        step = make_v4_v5()
+        assert isinstance(step, Migration)
+        assert isinstance(step, Plugin)
+        assert step.from_version == "0.4.0"
+        assert step.to_version == "0.5.0"
+        assert step.protocol_version == "0.5.0"
+        assert isinstance(step.meta, MigrationMeta)
+        assert step.meta.migrates_from == "0.4.0"
+        assert step.meta.protocol_version == "0.5.0"
+        assert step.meta.name == "commongrants-migration-v0.4-v0.5"
+        assert step.meta.source_system == "commongrants"
+        assert step.meta.capabilities == ["transforms"]
+        dumped = step.meta.model_dump(by_alias=True)
+        assert dumped["migratesFrom"] == "0.4.0"
+        assert dumped["protocolVersion"] == "0.5.0"
+
+        entry = step.schemas.Competition
+        assert entry.source_schema is CompV4
+        assert entry.common_schema is CompV5
+        assert callable(entry.to_common)
+        assert callable(entry.from_common)
+
+    def test_only_declared_objects(self) -> None:
+        step = make_v3_v4()
+        assert step.schemas.keys() == ["Organization"]
+        assert "Opportunity" not in step.schemas
+        with pytest.raises(AttributeError):
+            step.schemas.Opportunity  # noqa: B018
+        with pytest.raises(AttributeError):
+            step.schemas.AwdRecipientIndividual  # noqa: B018
+
+    def test_get_client_scoped_to_to_version(self) -> None:
+        step = make_v4_v5()
+        client = step.get_client(Config(base_url="http://example.test"))
+        assert isinstance(client, Client)
+        assert client.config.version == "0.5.0"
+
+    def test_get_client_copies_a_supplied_config(self) -> None:
+        step = make_v4_v5()
+        config = Config(base_url="http://example.test", version="0.4.0")
+        client = step.get_client(config)
+        assert client.config.version == "0.5.0"
+        assert config.version == "0.4.0"
+
+    def test_get_client_without_config(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("CG_API_BASE_URL", "http://example.test")
+        client = make_v4_v5().get_client()
+        assert client.config.version == "0.5.0"
+
+    def test_custom_meta_keeps_identity(self) -> None:
+        step = define_migration(
+            from_version="0.3.0",
+            to_version="0.4.0",
+            schemas={},
+            meta=PluginMeta(name="acme-step", source_system="acme", version="1.2.0"),
+        )
+        assert step.meta.name == "acme-step"
+        assert step.meta.source_system == "acme"
+        assert step.meta.version == "1.2.0"
+        assert step.meta.capabilities == ["transforms"]
+        assert step.meta.migrates_from == "0.3.0"
+        assert step.meta.protocol_version == "0.4.0"
+
+    def test_conflicting_meta_protocol_version(self) -> None:
+        with pytest.raises(PluginDefinitionError):
+            define_migration(
+                from_version="0.3.0",
+                to_version="0.4.0",
+                schemas={},
+                meta=PluginMeta(name="x", source_system="x", protocol_version="0.6.0"),
+            )
+
+    def test_rejects_non_inputs_and_bad_versions(self) -> None:
+        with pytest.raises(PluginDefinitionError):
+            define_migration(
+                from_version="0.3.0",
+                to_version="0.4.0",
+                schemas={"Organization": object()},  # type: ignore[dict-item]
+            )
+        with pytest.raises(PluginDefinitionError):
+            define_migration(from_version="0.5.0", to_version="0.4.0", schemas={})
+
+    def test_transform_failure_inside_step_is_reported(self) -> None:
+        def boom(record: Any, context: MigrationContext | None = None) -> Any:
+            raise RuntimeError("bug")
+
+        step = define_migration(
+            from_version="0.3.0",
+            to_version="0.4.0",
+            schemas={
+                "Organization": MigrationObjectInput(
+                    from_schema=OrgV3, to_schema=OrgV4, upgrade=boom, downgrade=boom
+                )
+            },
+        )
+        out = step.schemas.Organization.to_common({"name": "Acme"})
+        assert isinstance(out.errors[0].cause, RuntimeError)
+
+
+# ---------------------------------------------------------------------------
+# AC 2: context
+# ---------------------------------------------------------------------------
+
+
+class TestContext:
+    def test_context_reaches_upgrade_and_downgrade(self) -> None:
+        seen: list[Any] = []
+
+        def spy(record: Any, context: MigrationContext | None = None) -> Any:
+            seen.append(context)
+            return TransformResult(result=_data(record), errors=[])
+
+        step = define_migration(
+            from_version="0.3.0",
+            to_version="0.4.0",
+            schemas={
+                "Organization": MigrationObjectInput(
+                    from_schema=OrgV3, to_schema=OrgV3, upgrade=spy, downgrade=spy
+                )
+            },
+        )
+        ctx = MigrationContext(resolvers=Resolvers(opportunity=resolver_ok))
+        step.schemas.Organization.to_common({"name": "A"}, ctx)
+        step.schemas.Organization.from_common({"name": "A"}, context=ctx)
+        step.schemas.Organization.to_common({"name": "A"})
+        assert isinstance(seen[0], MigrationContext)
+        assert seen[0].resolvers.opportunity(OPP_ID).title == "Clean water grants"
+        assert isinstance(seen[1], MigrationContext)
+        assert seen[2] is None
+
+    def test_adr_0022_transforms_keep_one_argument(self) -> None:
+        plugin = make_source_plugin("0.3.0")
+        out = plugin.schemas.Organization.to_common({"legal_name": "Acme"})
+        assert out.errors == []
+
+
+# ---------------------------------------------------------------------------
+# AC 3, 4, 5: validation, input parsing, path format
+# ---------------------------------------------------------------------------
+
+
+class TestValidation:
+    def test_success_returns_validated_model(self) -> None:
+        ctx = MigrationContext(resolvers=Resolvers(opportunity=resolver_ok))
+        out = make_v4_v5().schemas.Competition.to_common(
+            {"title": "Round 1", "opportunityId": str(OPP_ID)}, ctx
+        )
+        assert out.errors == []
+        assert isinstance(out.result, CompV5)
+        assert out.result.opportunity.title == "Clean water grants"
+
+    def test_reported_path_gets_exactly_one_error(self) -> None:
+        out = make_v4_v5().schemas.Competition.to_common(
+            {"title": "Round 1", "opportunityId": str(OPP_ID)}
+        )
+        assert [(e.code, e.path) for e in out.errors] == [
+            ("migration.unresolved", "opportunity.title")
+        ]
+        assert isinstance(out.result, dict)
+        assert out.result["opportunity"]["id"] == OPP_ID
+
+    def test_validates_even_after_reported_losses(self) -> None:
+        def lossy(record: Any, context: MigrationContext | None = None) -> Any:
+            return TransformResult(
+                result={"title": 5, "opportunity": {"id": str(OPP_ID)}, "extra": 1},
+                errors=[TransformError("lost", code="migration.dropped", path="extra")],
+            )
+
+        step = define_migration(
+            from_version="0.4.0",
+            to_version="0.5.0",
+            schemas={
+                "Competition": MigrationObjectInput(
+                    from_schema=PassthroughModel,
+                    to_schema=CompV5,
+                    upgrade=lossy,
+                    downgrade=lossy,
+                )
+            },
+        )
+        out = step.schemas.Competition.to_common({})
+        codes_paths = [(e.code, e.path) for e in out.errors]
+        assert codes_paths[0] == ("migration.dropped", "extra")
+        assert (None, "title") in codes_paths
+        assert (None, "opportunity.title") in codes_paths
+        # The failed output comes back unvalidated, with nothing stripped.
+        assert out.result == {
+            "title": 5,
+            "opportunity": {"id": str(OPP_ID)},
+            "extra": 1,
+        }
+
+    def test_failed_model_output_dumps_without_stripping_extras(self) -> None:
+        class Loose(_Wire):
+            model_config = ConfigDict(extra="allow")
+            title: str
+
+        def to_loose(record: Any, context: MigrationContext | None = None) -> Any:
+            return TransformResult(
+                result=Loose.model_validate({"title": "t", "keep": [1]}), errors=[]
+            )
+
+        step = define_migration(
+            from_version="0.4.0",
+            to_version="0.5.0",
+            schemas={
+                "Competition": MigrationObjectInput(
+                    from_schema=PassthroughModel,
+                    to_schema=CompV5,
+                    upgrade=to_loose,
+                    downgrade=to_loose,
+                )
+            },
+        )
+        out = step.schemas.Competition.to_common({})
+        assert out.result == {"title": "t", "keep": [1]}
+        assert [e.path for e in out.errors] == ["opportunity"]
+
+    def test_invalid_input_continues_without_code(self) -> None:
+        seen: list[Any] = []
+
+        def spy(record: Any, context: MigrationContext | None = None) -> Any:
+            seen.append(record)
+            return org_up(record, context)
+
+        step = define_migration(
+            from_version="0.3.0",
+            to_version="0.4.0",
+            schemas={
+                "Organization": MigrationObjectInput(
+                    from_schema=OrgV3, to_schema=OrgV4, upgrade=spy, downgrade=org_down
+                )
+            },
+        )
+        out = step.schemas.Organization.to_common({"ein": "12-3456789"})
+        assert seen == [{"ein": "12-3456789"}]
+        assert out.errors[0].code is None
+        assert out.errors[0].path == "name"
+        assert all(e.code is None for e in out.errors)
+        assert isinstance(out.result, dict)
+        assert out.result["identifiers"] == {"org:us:ein": {"id": "12-3456789"}}
+
+    def test_output_paths_use_adr_0034_format(self) -> None:
+        def bad_ident(record: Any, context: MigrationContext | None = None) -> Any:
+            return TransformResult(
+                result={"name": "A", "identifiers": {"org:us:ein": {"allIds": 3}}},
+                errors=[],
+            )
+
+        step = define_migration(
+            from_version="0.3.0",
+            to_version="0.4.0",
+            schemas={
+                "Organization": MigrationObjectInput(
+                    from_schema=OrgV3,
+                    to_schema=OrgV4,
+                    upgrade=bad_ident,
+                    downgrade=org_down,
+                )
+            },
+        )
+        out = step.schemas.Organization.to_common({"name": "A"})
+        assert sorted(e.path or "" for e in out.errors) == [
+            'identifiers["org:us:ein"].allIds',
+            'identifiers["org:us:ein"].id',
+        ]
+
+    def test_loss_report_and_source_value(self) -> None:
+        out = make_v3_v4().schemas.Organization.from_common(
+            {"name": "A", "identifiers": {"org:us:ein": {"id": "1", "allIds": ["2"]}}}
+        )
+        assert isinstance(out.result, OrgV3)
+        assert out.result.ein == "1"
+        [err] = out.errors
+        assert err.code == "migration.dropped"
+        assert err.path == 'identifiers["org:us:ein"].allIds'
+        assert err.source_value == ["2"]
+
+
+class TestPathFormat:
+    def test_alias_key_with_colons(self) -> None:
+        assert (
+            format_validation_path(("identifiers", "org_us_ein", "id"), OrgV4)
+            == 'identifiers["org:us:ein"].id'
+        )
+        assert (
+            format_validation_path(("identifiers", "org:us:ein", "all_ids"), OrgV4)
+            == 'identifiers["org:us:ein"].allIds'
+        )
+
+    def test_wire_names_and_indexes(self) -> None:
+        assert format_validation_path(("opportunity_id",), CompV4) == "opportunityId"
+        assert (
+            format_validation_path(("forms", "my.form", "title"), Nested)
+            == 'forms["my.form"].title'
+        )
+        assert format_validation_path(("forms", "sf424", "title"), Nested) == (
+            "forms.sf424.title"
+        )
+        assert format_validation_path(("rows", 0, "title"), Nested) == "rows[0].title"
+        assert format_validation_path(('a"b',), Nested) == '["a\\"b"]'
+
+    def test_unknown_shapes_do_not_crash(self) -> None:
+        assert format_validation_path(("x", 1, "y-z"), None) == 'x[1]["y-z"]'
+        assert format_validation_path((), OrgV4) == ""
+
+    def test_is_covered_by(self) -> None:
+        reported = ["opportunity.title", 'identifiers["org:us:ein"]']
+        assert is_covered_by("opportunity.title", reported)
+        assert is_covered_by("opportunity.title.foo", reported)
+        assert is_covered_by('identifiers["org:us:ein"].id', reported)
+        assert is_covered_by('identifiers["org:us:ein"][0]', reported)
+        assert not is_covered_by("opportunity", reported)
+        assert not is_covered_by("opportunity.titles", reported)
+        assert is_covered_by("opportunity.id", ["opportunity"])
+        assert not is_covered_by("opportunityId", ["opportunity"])
+
+
+# ---------------------------------------------------------------------------
+# AC 6, 7: chains
+# ---------------------------------------------------------------------------
+
+
+class TestChain:
+    def test_versions_and_declared_objects(self) -> None:
+        chain = chain_migrations(make_v3_v4(), make_v4_v5())
+        assert isinstance(chain, Migration)
+        assert chain.from_version == "0.3.0"
+        assert chain.to_version == "0.5.0"
+        assert chain.protocol_version == "0.5.0"
+        assert chain.meta.migrates_from == "0.3.0"
+        assert sorted(chain.schemas.keys()) == ["Competition", "Organization"]
+        with pytest.raises(AttributeError):
+            chain.schemas.Opportunity  # noqa: B018
+        assert chain.schemas.Organization.source_schema is OrgV3
+        assert chain.schemas.Organization.common_schema is OrgV4
+        assert chain.schemas.Competition.source_schema is CompV4
+
+    def test_runs_steps_in_order_both_ways(self) -> None:
+        chain = chain_migrations(make_v3_v4(), make_v4_v5())
+        up = chain.schemas.Organization.to_common({"name": "A", "ein": "1"})
+        assert up.errors == []
+        assert isinstance(up.result, OrgV4)
+        assert up.result.identifiers is not None
+        assert up.result.identifiers.org_us_ein is not None
+        assert up.result.identifiers.org_us_ein.id == "1"
+
+        down = chain.schemas.Organization.from_common(up.result)
+        assert down.errors == []
+        assert isinstance(down.result, OrgV3)
+        assert down.result.ein == "1"
+
+    def test_threads_the_same_context(self) -> None:
+        seen: list[Any] = []
+
+        def spy(record: Any, context: MigrationContext | None = None) -> Any:
+            seen.append(context.resolvers.opportunity if context else None)
+            return TransformResult(result=_data(record), errors=[])
+
+        def step(a: str, b: str) -> Migration[MigrationSchemas]:
+            return define_migration(
+                from_version=a,  # type: ignore[arg-type]
+                to_version=b,  # type: ignore[arg-type]
+                schemas={
+                    "Organization": MigrationObjectInput(
+                        from_schema=OrgV3, to_schema=OrgV3, upgrade=spy, downgrade=spy
+                    )
+                },
+            )
+
+        calls: list[UUID] = []
+
+        def resolver(opp_id: UUID) -> OppRef | None:
+            calls.append(opp_id)
+            return None
+
+        chain = chain_migrations(step("0.3.0", "0.4.0"), step("0.4.0", "0.5.0"))
+        ctx = MigrationContext(resolvers=Resolvers(opportunity=resolver))
+        chain.schemas.Organization.to_common({"name": "A"}, ctx)
+        assert len(seen) == 2
+        # Each step sees the consumer's resolver (guarded) behind the same context.
+        for guarded in seen:
+            assert guarded is not None
+            guarded(OPP_ID)
+        assert calls == [OPP_ID, OPP_ID]
+
+    def test_partial_result_passes_on_without_reparse(self) -> None:
+        seen: list[Any] = []
+
+        def to_v6(record: Any, context: MigrationContext | None = None) -> Any:
+            seen.append(record)
+            return identity(record, context)
+
+        v5_v6 = define_migration(
+            from_version="0.5.0",
+            to_version="0.6.0",
+            schemas={
+                "Competition": MigrationObjectInput(
+                    from_schema=CompV5,
+                    to_schema=CompV6,
+                    upgrade=to_v6,
+                    downgrade=drop_note,
+                )
+            },
+        )
+        chain = chain_migrations(make_v4_v5(), v5_v6)
+        out = chain.schemas.Competition.to_common(
+            {"title": "R", "opportunityId": str(OPP_ID)}
+        )
+        # The second step got the first step's partial dict, not a re-parse.
+        assert isinstance(seen[0], dict)
+        assert seen[0]["opportunity"] == {"id": OPP_ID}
+        # One unresolved error from step 1; step 2's validation failure at the
+        # same path is reported too, since step 2 didn't report it itself.
+        assert [(e.code, e.path) for e in out.errors] == [
+            ("migration.unresolved", "opportunity.title"),
+            (None, "opportunity.title"),
+        ]
+        assert isinstance(out.result, dict)
+
+    def test_errors_concatenate_in_step_order(self) -> None:
+        chain = chain_migrations(make_v4_v5(), make_v5_v6())
+        v6 = {
+            "title": "R",
+            "opportunity": {"id": str(OPP_ID), "title": "T"},
+            "note": "n",
+        }
+        down = chain.schemas.Competition.from_common(v6)
+        assert [(e.code, e.path) for e in down.errors] == [
+            ("migration.dropped", "note")
+        ]
+        assert isinstance(down.result, CompV4)
+        assert down.result.opportunity_id == OPP_ID
+
+        out = chain.schemas.Competition.to_common(
+            {"title": "R", "opportunityId": str(OPP_ID)},
+            MigrationContext(resolvers=Resolvers(opportunity=resolver_ok)),
+        )
+        assert out.errors == []
+        assert isinstance(out.result, CompV6)
+
+    def test_nested_chain_matches_flat_chain_without_reparsing(self) -> None:
+        parsed: list[Any] = []
+
+        class SpyV5(CompV5):
+            @classmethod
+            def model_validate(cls, obj: Any, *args: Any, **kwargs: Any) -> Any:
+                parsed.append(obj)
+                return super().model_validate(obj, *args, **kwargs)
+
+        def up(record: Any, context: MigrationContext | None = None) -> Any:
+            return identity(record, context)
+
+        v5_v6 = define_migration(
+            from_version="0.5.0",
+            to_version="0.6.0",
+            schemas={
+                "Competition": MigrationObjectInput(
+                    from_schema=SpyV5, to_schema=CompV6, upgrade=up, downgrade=drop_note
+                )
+            },
+        )
+        inner = chain_migrations(make_v3_v4(), make_v4_v5())
+        nested = chain_migrations(inner, v5_v6)
+        assert nested.from_version == "0.3.0"
+        assert nested.to_version == "0.6.0"
+        assert sorted(nested.schemas.keys()) == ["Competition", "Organization"]
+
+        ctx = MigrationContext(resolvers=Resolvers(opportunity=resolver_ok))
+        out = nested.schemas.Competition.to_common(
+            {"title": "R", "opportunityId": str(OPP_ID)}, ctx
+        )
+        assert out.errors == []
+        assert isinstance(out.result, CompV6)
+        # SpyV5 is v5_v6's input schema: never used to re-parse inside the chain.
+        assert parsed == []
+
+        org = nested.schemas.Organization.to_common({"name": "A", "ein": "9"})
+        assert org.errors == []
+        assert isinstance(org.result, OrgV4)
+
+    def test_nested_three_step_chain_passes_partial_dict(self) -> None:
+        seen: list[Any] = []
+
+        def to_v6(record: Any, context: MigrationContext | None = None) -> Any:
+            seen.append(record)
+            return identity(record, context)
+
+        v5_v6 = define_migration(
+            from_version="0.5.0",
+            to_version="0.6.0",
+            schemas={
+                "Competition": MigrationObjectInput(
+                    from_schema=CompV5,
+                    to_schema=CompV6,
+                    upgrade=to_v6,
+                    downgrade=drop_note,
+                )
+            },
+        )
+        nested = chain_migrations(chain_migrations(make_v3_v4(), make_v4_v5()), v5_v6)
+        out = nested.schemas.Competition.to_common(
+            {"title": "R", "opportunityId": str(OPP_ID)}
+        )
+        assert isinstance(seen[0], dict)
+        assert out.errors[0].code == "migration.unresolved"
+
+    def test_not_adjacent(self) -> None:
+        with pytest.raises(MigrationChainError) as info:
+            chain_migrations(make_v4_v5(), make_v3_v4())
+        assert info.value.reason == "not-adjacent"
+        assert "0.5.0" in str(info.value) and "0.3.0" in str(info.value)
+        assert isinstance(info.value, ValueError)
+
+    def test_empty(self) -> None:
+        with pytest.raises(MigrationChainError) as info:
+            chain_migrations()
+        assert info.value.reason == "empty"
+
+
+# ---------------------------------------------------------------------------
+# AC 8, 9: define_plugin(protocol_version=...) and with_migration
+# ---------------------------------------------------------------------------
+
+
+class OrgSource(_Wire):
+    legal_name: str
+    tax_id: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class _SourceEntry:
+    to_common: Any
+    from_common: Any
+
+
+@dataclass
+class StubSchemas:
+    """A stub schemas container declaring Organization transforms."""
+
+    Organization: Any
+    Competition: Any = None
+
+
+def _src_to_v3(record: Any) -> TransformResult[Any]:
+    data = _data(record)
+    out = {"name": data["legal_name"]}
+    if data.get("tax_id"):
+        out["ein"] = data["tax_id"]
+    return TransformResult(result=OrgV3.model_validate(out), errors=[])
+
+
+def _src_from_v3(record: Any) -> TransformResult[Any]:
+    data = _data(record)
+    out = {"legal_name": data.get("name")}
+    if data.get("ein"):
+        out["tax_id"] = data["ein"]
+    errors = []
+    if data.get("tag"):
+        errors.append(TransformError("plugin dropped tag", path="tag"))
+    return TransformResult(result=out, errors=errors)
+
+
+def _src_to_v4(record: Any) -> TransformResult[Any]:
+    data = _data(record)
+    out: dict[str, Any] = {"name": data["legal_name"]}
+    if data.get("tax_id"):
+        out["identifiers"] = {"org:us:ein": {"id": data["tax_id"]}}
+    return TransformResult(result=out, errors=[])
+
+
+def _src_from_v4(record: Any) -> TransformResult[Any]:
+    data = _data(record)
+    out = {"legal_name": data.get("name")}
+    ein = (data.get("identifiers") or {}).get("org:us:ein")
+    if ein:
+        out["tax_id"] = ein["id"]
+    return TransformResult(result=out, errors=[])
+
+
+def make_source_plugin(
+    version: str | None, *, competition: Any = None
+) -> Plugin[StubSchemas]:
+    to_fn, from_fn = (
+        (_src_to_v3, _src_from_v3) if version != "0.4.0" else (_src_to_v4, _src_from_v4)
+    )
+    return Plugin(
+        schemas=StubSchemas(
+            Organization=_SourceEntry(to_common=to_fn, from_common=from_fn),
+            Competition=competition,
+        ),
+        routes=PluginRoutes(),
+        meta=PluginMeta(name="acme", source_system="acme", protocol_version=version),
+        protocol_version=version,
+    )
+
+
+class TestDefinePluginProtocolVersion:
+    def test_sets_both(self) -> None:
+        from common_grants_sdk.extensions import PluginSchemas
+
+        plugin = define_plugin(
+            PluginSchemas(),
+            meta=PluginMeta(name="p", source_system="s"),
+            protocol_version="0.4.0",
+        )
+        assert plugin.protocol_version == "0.4.0"
+        assert plugin.meta.protocol_version == "0.4.0"
+        assert plugin.meta.model_dump(by_alias=True)["protocolVersion"] == "0.4.0"
+
+    def test_omitted_leaves_both_none(self) -> None:
+        from common_grants_sdk.extensions import PluginSchemas
+
+        plugin = define_plugin(
+            PluginSchemas(), meta=PluginMeta(name="p", source_system="s")
+        )
+        assert plugin.protocol_version is None
+        assert plugin.meta.protocol_version is None
+        with pytest.raises(MigrationChainError) as info:
+            with_migration(plugin, make_v3_v4())
+        assert info.value.reason == "version-mismatch"
+
+    def test_omitted_takes_meta_value(self) -> None:
+        from common_grants_sdk.extensions import PluginSchemas
+
+        plugin = define_plugin(
+            PluginSchemas(),
+            meta=PluginMeta(name="p", source_system="s", protocolVersion="0.5.0"),
+        )
+        assert plugin.protocol_version == "0.5.0"
+
+    def test_conflict_with_meta(self) -> None:
+        from common_grants_sdk.extensions import PluginSchemas
+
+        with pytest.raises(PluginDefinitionError):
+            define_plugin(
+                PluginSchemas(),
+                meta=PluginMeta(name="p", source_system="s", protocol_version="0.5.0"),
+                protocol_version="0.4.0",
+            )
+
+    def test_matching_meta_is_fine(self) -> None:
+        from common_grants_sdk.extensions import PluginSchemas
+
+        meta = PluginMeta(name="p", source_system="s", protocol_version="0.4.0")
+        plugin = define_plugin(PluginSchemas(), meta=meta, protocol_version="0.4.0")
+        assert plugin.protocol_version == "0.4.0"
+
+
+class TestWithMigration:
+    def test_plugin_at_from_version(self) -> None:
+        chain = chain_migrations(make_v3_v4(), make_v4_v5())
+        out = with_migration(make_source_plugin("0.3.0"), chain)
+        assert isinstance(out, MigratedTransforms)
+        assert not isinstance(out, Plugin)
+        assert out.keys() == ["Organization"]
+
+        up = out.Organization.to_common({"legal_name": "Acme", "tax_id": "1"})
+        assert up.errors == []
+        assert isinstance(up.result, OrgV4)
+        assert up.result.identifiers is not None
+        assert up.result.identifiers.org_us_ein is not None
+        assert up.result.identifiers.org_us_ein.id == "1"
+
+        down = out.Organization.from_common(
+            {
+                "name": "Acme",
+                "identifiers": {"org:us:ein": {"id": "1", "allIds": ["x"]}},
+            }
+        )
+        assert down.result == {"legal_name": "Acme", "tax_id": "1"}
+        assert [(e.code, e.path) for e in down.errors] == [
+            ("migration.dropped", 'identifiers["org:us:ein"].allIds')
+        ]
+
+    def test_plugin_at_to_version(self) -> None:
+        step = make_v3_v4()
+        out = with_migration(make_source_plugin("0.4.0"), step)
+        assert out.from_version == "0.4.0"
+        assert out.to_version == "0.3.0"
+
+        down = out.Organization.to_common({"legal_name": "Acme", "tax_id": "7"})
+        assert down.errors == []
+        assert isinstance(down.result, OrgV3)
+        assert down.result.ein == "7"
+
+        up = out.Organization.from_common({"name": "Acme", "ein": "7"})
+        assert up.errors == []
+        assert up.result == {"legal_name": "Acme", "tax_id": "7"}
+
+    def test_errors_concatenate_in_execution_order(self) -> None:
+        def plugin_from(record: Any) -> TransformResult[Any]:
+            return TransformResult(
+                result={"legal_name": _data(record)["name"]},
+                errors=[TransformError("plugin note", path="legal_name")],
+            )
+
+        def plugin_to(record: Any) -> TransformResult[Any]:
+            return TransformResult(
+                result={"name": _data(record)["legal_name"], "ein": "1"},
+                errors=[TransformError("plugin note", path="name")],
+            )
+
+        plugin = Plugin(
+            schemas=StubSchemas(
+                Organization=_SourceEntry(to_common=plugin_to, from_common=plugin_from)
+            ),
+            routes=PluginRoutes(),
+            meta=PluginMeta(name="acme", source_system="acme"),
+            protocol_version="0.3.0",
+        )
+        out = with_migration(plugin, make_v3_v4())
+        # from_common: migration first, then the plugin.
+        down = out.Organization.from_common(
+            {"name": "A", "identifiers": {"org:us:ein": {"id": "1", "allIds": ["2"]}}}
+        )
+        assert [e.path for e in down.errors] == [
+            'identifiers["org:us:ein"].allIds',
+            "legal_name",
+        ]
+        # to_common: plugin first, then the step's input parse and output
+        # validation of the plugin's bad output (neither carries a code).
+        up = out.Organization.to_common({"legal_name": 5})
+        assert [(e.code, e.path) for e in up.errors] == [
+            (None, "name"),
+            (None, "name"),
+            (None, "name"),
+        ]
+        assert str(up.errors[0]) == "plugin note"
+
+    def test_context_forwarded_both_orientations(self) -> None:
+        def comp_to_v4(record: Any) -> TransformResult[Any]:
+            return TransformResult(result=_data(record), errors=[])
+
+        competition = _SourceEntry(to_common=comp_to_v4, from_common=comp_to_v4)
+        ctx = MigrationContext(resolvers=Resolvers(opportunity=resolver_ok))
+        rec4 = {"title": "R", "opportunityId": str(OPP_ID)}
+
+        # Plugin at 0.4.0 (from): to_common upgrades through the step.
+        at_from = with_migration(
+            make_source_plugin("0.4.0", competition=competition), make_v4_v5()
+        )
+        up = at_from.Competition.to_common(rec4, ctx)
+        assert up.errors == []
+        assert isinstance(up.result, CompV5)
+        no_ctx = at_from.Competition.to_common(rec4)
+        assert [e.code for e in no_ctx.errors] == ["migration.unresolved"]
+
+        # Plugin at 0.5.0 (to): from_common runs the step's to_common first.
+        at_to = with_migration(
+            make_source_plugin("0.5.0", competition=competition), make_v4_v5()
+        )
+        up2 = at_to.Competition.from_common(rec4, context=ctx)
+        assert up2.errors == []
+        assert up2.result["opportunity"]["title"] == "Clean water grants"
+
+    def test_only_objects_both_declare(self) -> None:
+        # Plugin declares Competition as schema-only and Organization with
+        # transforms; the step declares both: only Organization is exposed.
+        schema_only = SchemaOnly(
+            schema_name="Competition", common_schema=CompV4, custom_fields={}
+        )
+        plugin = make_source_plugin("0.4.0", competition=schema_only)
+        out = with_migration(plugin, make_v4_v5())
+        assert out.keys() == ["Organization"]
+        with pytest.raises(AttributeError):
+            out.Competition  # noqa: B018
+
+        # A step that doesn't declare Organization exposes nothing for it.
+        out2 = with_migration(make_source_plugin("0.5.0"), make_v5_v6())
+        assert out2.keys() == []
+
+    def test_real_plugin_default_slots_never_exposed(self) -> None:
+        from common_grants_sdk.extensions import PluginSchemas
+
+        plugin = define_plugin(
+            PluginSchemas(),
+            meta=PluginMeta(name="p", source_system="s"),
+            protocol_version="0.4.0",
+        )
+        assert with_migration(plugin, make_v4_v5()).keys() == []
+
+    def test_version_mismatch(self) -> None:
+        chain = chain_migrations(make_v3_v4(), make_v4_v5())
+        with pytest.raises(MigrationChainError) as info:
+            with_migration(make_source_plugin("0.4.0"), chain)
+        assert info.value.reason == "version-mismatch"
+        assert "0.4.0" in str(info.value)
+        assert "0.3.0" in str(info.value) and "0.5.0" in str(info.value)
+        with pytest.raises(MigrationChainError) as info2:
+            with_migration(make_source_plugin(None), chain)
+        assert info2.value.reason == "version-mismatch"
+
+
+# ---------------------------------------------------------------------------
+# AC 10: resolvers
+# ---------------------------------------------------------------------------
+
+
+class TestResolvers:
+    def _upgrade(self, resolver: Any) -> TransformResult[Any]:
+        return make_v4_v5().schemas.Competition.to_common(
+            {"title": "R", "opportunityId": str(OPP_ID)},
+            MigrationContext(resolvers=Resolvers(opportunity=resolver)),
+        )
+
+    def test_raising_resolver_attaches_cause(self) -> None:
+        boom = LookupError("index offline")
+
+        def raising(opp_id: UUID) -> OppRef | None:
+            raise boom
+
+        out = self._upgrade(raising)
+        [err] = out.errors
+        assert err.code == "migration.unresolved"
+        assert err.path == "opportunity.title"
+        assert err.cause is boom
+
+    def test_none_returning_resolver(self) -> None:
+        out = self._upgrade(lambda opp_id: None)
+        [err] = out.errors
+        assert err.code == "migration.unresolved"
+        assert err.cause is None
+
+    def test_step_that_ignores_a_failed_lookup_still_reports_it(self) -> None:
+        def careless(record: Any, context: MigrationContext | None = None) -> Any:
+            data = _data(record)
+            assert context is not None and context.resolvers.opportunity is not None
+            context.resolvers.opportunity(UUID(str(data.pop("opportunityId"))))
+            data["opportunity"] = {"id": str(OPP_ID), "title": "made up"}
+            return TransformResult(result=data, errors=[])
+
+        boom = RuntimeError("down")
+
+        def raising(opp_id: UUID) -> OppRef | None:
+            raise boom
+
+        step = define_migration(
+            from_version="0.4.0",
+            to_version="0.5.0",
+            schemas={
+                "Competition": MigrationObjectInput(
+                    from_schema=CompV4,
+                    to_schema=CompV5,
+                    upgrade=careless,
+                    downgrade=comp_down,
+                )
+            },
+        )
+        out = step.schemas.Competition.to_common(
+            {"title": "R", "opportunityId": str(OPP_ID)},
+            MigrationContext(resolvers=Resolvers(opportunity=raising)),
+        )
+        [err] = out.errors
+        assert err.code == "migration.unresolved"
+        assert err.path == "opportunity.title"
+        assert err.cause is boom
+
+    def test_safe_resolve(self) -> None:
+        boom = KeyError("x")
+
+        def raising(key: Any) -> Any:
+            raise boom
+
+        value, err = safe_resolve(resolver_ok, OPP_ID, path="opportunity.title")
+        assert value is not None and err is None
+        value, err = safe_resolve(raising, OPP_ID, path="opportunity.title")
+        assert value is None and err is not None
+        assert err.code == "migration.unresolved" and err.cause is boom
+        value, err = safe_resolve(lambda k: None, OPP_ID, path="opportunity.title")
+        assert value is None and err is not None and err.cause is None
+        value, err = safe_resolve(None, OPP_ID, path="opportunity.title")
+        assert err is not None and err.code == "migration.unresolved"
+
+
+# ---------------------------------------------------------------------------
+# AC 11: TransformError.code and MigrationCode
+# ---------------------------------------------------------------------------
+
+
+class TestTransformErrorCode:
+    def test_code_is_keyword_only_and_optional(self) -> None:
+        assert TransformError("x").code is None
+        assert TransformError("x", path="a").path == "a"
+        assert TransformError("x", code="migration.dropped").code == "migration.dropped"
+        with pytest.raises(TypeError):
+            TransformError("x", "migration.dropped")  # type: ignore[misc]
+
+    def test_migration_code_exported(self) -> None:
+        from typing import get_args
+
+        assert MigrationCode is ExtMigrationCode
+        assert set(get_args(MigrationCode)) == {
+            "migration.dropped",
+            "migration.unresolved",
+            "migration.narrowed",
+        }
+
+
+def test_downgrade_drops_reference_preview_without_reporting() -> None:
+    opp = uuid4()
+    out = make_v4_v5().schemas.Competition.from_common(
+        {"title": "R", "opportunity": {"id": str(opp), "title": "T"}}
+    )
+    assert isinstance(out.result, CompV4)
+    assert out.result.opportunity_id == opp

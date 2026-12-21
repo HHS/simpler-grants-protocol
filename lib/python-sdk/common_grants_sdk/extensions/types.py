@@ -23,6 +23,11 @@ T = TypeVar("T")
 # Capability enum — Literal rather than StrEnum to stay JSON-safe.
 PluginCapability = Literal["customFields", "customFilters", "transforms"]
 
+# Loss codes a migration step attaches to ``TransformError.code`` (ADR 0034).
+MigrationCode = Literal[
+    "migration.dropped", "migration.unresolved", "migration.narrowed"
+]
+
 # Type aliases
 Handler = Callable[[Any, Any], Any]
 
@@ -87,6 +92,10 @@ class TransformError(Exception):
     Carries field path, handler name, source value, and underlying cause so
     consumers can reason about failures programmatically without parsing error text.
 
+    ``code`` is optional and additive (ADR 0034): migration steps set it to a
+    ``MigrationCode`` such as ``"migration.dropped"`` when they report a loss;
+    ADR 0022 transforms leave it ``None``.
+
     Note: source_value may contain PII when transforming applicant data.
     Adopters are responsible for redacting it before logging or re-raising.
     The SDK does not redact by default.
@@ -96,12 +105,14 @@ class TransformError(Exception):
         self,
         message: str,
         *,
+        code: str | None = None,
         path: str | None = None,
         handler: str | None = None,
         source_value: Any = None,
         cause: BaseException | None = None,
     ) -> None:
         super().__init__(message)
+        self.code = code
         self.path = path
         self.handler = handler
         self.source_value = source_value
@@ -159,6 +170,9 @@ class PluginMeta(BaseModel):
     dependency-injection surfaces always have a reliable display label and
     provenance string. version and capabilities remain optional because
     they can be inferred or omitted during early development.
+
+    protocol_version mirrors ``Plugin.protocol_version``: the CommonGrants
+    protocol version the plugin binds (ADR 0033), or ``None`` when undeclared.
     """
 
     model_config = ConfigDict(populate_by_name=True)
@@ -169,3 +183,8 @@ class PluginMeta(BaseModel):
     )
     version: str | None = None
     capabilities: list[PluginCapability] | None = None
+    protocol_version: str | None = Field(
+        default=None,
+        validation_alias="protocolVersion",
+        serialization_alias="protocolVersion",
+    )

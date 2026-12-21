@@ -28,6 +28,7 @@ from .transforms import build_transforms
 from .types import (
     FilterError,
     Handler,
+    MigrationCode,
     PassthroughModel,
     PluginCapability,
     PluginRoutes,
@@ -43,6 +44,7 @@ __all__ = [
     "CustomFieldSet",
     "CustomFieldSpec",
     "Handler",
+    "MigrationCode",
     "PassthroughModel",
     "Plugin",
     "PluginCapability",

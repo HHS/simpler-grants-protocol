@@ -1,5 +1,5 @@
 RUNTIME_PREFIX := poetry run
-.PHONY: install format lint test build check-format check-lint check-types check-fixtures check-award-fixtures check-award-schema check-opportunity-schema check-discovery-schema check-versioned-opportunity-schema checks
+.PHONY: install format lint test build check-format check-lint check-types check-fixtures check-award-fixtures check-migration-fixtures check-award-schema check-opportunity-schema check-discovery-schema check-versioned-opportunity-schema checks
 
 install:
 	poetry install
@@ -48,6 +48,16 @@ check-award-fixtures:
 		exit 1; \
 	fi
 
+check-migration-fixtures:
+	@expected=$$(grep -c 'EXPECT-ERROR' examples/typed_migrations_failures.py); \
+	actual=$$($(RUNTIME_PREFIX) pyright -p pyrightconfig.migrations-fixtures.json --outputjson | $(RUNTIME_PREFIX) python -c 'import json,sys; print(json.load(sys.stdin)["summary"]["errorCount"])'); \
+	if [ "$$actual" -eq "$$expected" ]; then \
+		echo "migration negative fixtures OK: $$actual/$$expected expected pyright errors"; \
+	else \
+		echo "migration negative fixtures MISMATCH: expected $$expected pyright errors, got $$actual"; \
+		exit 1; \
+	fi
+
 # Validates JSON the award models serialize against the emitted Core schemas with
 # AJV (resolved from lib/ts-sdk's installed dev dependencies). The concrete route
 # schemas come from the TS SDK's TypeSpec bundle: `pnpm --filter @common-grants/sdk
@@ -84,4 +94,4 @@ check-versioned-opportunity-schema:
 	$(RUNTIME_PREFIX) python -m tests.schemas.versioned_opportunity_fixtures "$$cases" && \
 	node scripts/check-versioned-opportunity-fixtures.mjs --openapi-dir $(OPENAPI_DIR) --fixtures "$$cases"
 
-checks: check-format check-lint check-types check-fixtures check-award-fixtures
+checks: check-format check-lint check-types check-fixtures check-award-fixtures check-migration-fixtures

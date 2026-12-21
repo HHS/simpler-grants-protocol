@@ -1,0 +1,151 @@
+"""ADR 0034 path format for migration errors.
+
+Migration errors name fields by their wire names, in dot notation, with keys that
+aren't identifier-safe in brackets: ``identifiers["org:us:ein"].allIds``. List
+indexes are bracketed integers: ``forms[0].title``. ADR 0022 transforms keep their
+own dot-joined format; only migration steps use this one.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import types
+from collections.abc import Iterable, Mapping, Sequence
+from typing import Annotated, Any, Union, get_args, get_origin
+
+from pydantic import BaseModel
+
+_IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def _wire_name(info: Any, name: str) -> str:
+    for alias in (info.serialization_alias, info.alias, info.validation_alias):
+        if isinstance(alias, str):
+            return alias
+    return name
+
+
+def _field_for(model: type[BaseModel], seg: str) -> tuple[str, Any] | None:
+    """Find the field ``seg`` names, by attribute name or any string alias."""
+    fields = model.model_fields
+    if seg in fields:
+        info = fields[seg]
+        return _wire_name(info, seg), info.annotation
+    for name, info in fields.items():
+        if seg in (info.alias, info.validation_alias, info.serialization_alias):
+            return _wire_name(info, name), info.annotation
+    return None
+
+
+def _unwrap(tp: Any) -> Any:
+    """Strip ``Annotated`` and ``Optional`` wrappers that add no loc segment."""
+    while True:
+        origin = get_origin(tp)
+        if origin is Annotated:
+            tp = get_args(tp)[0]
+            continue
+        if origin in (Union, types.UnionType):
+            members = [a for a in get_args(tp) if a is not type(None)]
+            if len(members) == 1:
+                tp = members[0]
+                continue
+        return tp
+
+
+def _union_member(tp: Any, seg: str) -> Any | None:
+    """Pydantic adds a member's name to ``loc`` for unions of several types."""
+    if get_origin(tp) not in (Union, types.UnionType):
+        return None
+    for member in get_args(tp):
+        bare = _unwrap(member)
+        label = getattr(bare, "__name__", None)
+        if seg in (label, repr(bare), str(bare)):
+            return bare
+    return None
+
+
+def _element_type(tp: Any) -> Any:
+    """The value type of a mapping, or the element type of a sequence."""
+    origin = get_origin(tp)
+    args = get_args(tp)
+    if isinstance(origin, type):
+        if issubclass(origin, Mapping) and len(args) == 2:
+            return args[1]
+        if issubclass(origin, (Sequence, Iterable)) and args:
+            return args[0]
+    return None
+
+
+def _model_extra_type(model: type[BaseModel]) -> Any:
+    """The declared type of a model's extra entries, if it annotates one."""
+    for klass in model.__mro__:
+        hint = getattr(klass, "__annotations__", {}).get("__pydantic_extra__")
+        if hint is not None and not isinstance(hint, str):
+            return _element_type(hint)
+    return None
+
+
+def _segment(seg: str | int, first: bool) -> str:
+    if isinstance(seg, int):
+        return f"[{seg}]"
+    if _IDENTIFIER.match(seg):
+        return seg if first else f".{seg}"
+    return f"[{json.dumps(seg)}]"
+
+
+def join_path(segments: Iterable[str | int]) -> str:
+    """Join wire-name segments in the ADR 0034 path format."""
+    out = ""
+    for seg in segments:
+        out += _segment(seg, not out)
+    return out
+
+
+def format_validation_path(loc: Sequence[str | int], model: Any) -> str:
+    """Format a Pydantic error ``loc`` against ``model`` in the ADR 0034 format.
+
+    Walks ``loc`` through the model's fields so each segment is the field's wire
+    name, then joins the segments: ``("identifiers", "org_us_ein", "id")`` on a
+    model whose ``identifiers`` holds the ``org:us:ein`` alias gives
+    ``identifiers["org:us:ein"].id``. Segments the walk can't place (an unknown
+    shape, a union tag that isn't a member name) are kept as they are.
+    """
+    segments: list[str | int] = []
+    current: Any = model
+    for raw in loc:
+        tp = _unwrap(current) if current is not None else None
+        member = _union_member(tp, raw) if isinstance(raw, str) and tp else None
+        if member is not None:
+            # A union tag, not a field: descend into the member without a segment.
+            current = member
+            continue
+        if isinstance(tp, type) and issubclass(tp, BaseModel) and isinstance(raw, str):
+            found = _field_for(tp, raw)
+            if found is not None:
+                segments.append(found[0])
+                current = found[1]
+            else:
+                segments.append(raw)
+                current = _model_extra_type(tp)
+            continue
+        segments.append(raw)
+        current = _element_type(tp) if tp is not None else None
+    return join_path(segments)
+
+
+def is_covered_by(path: str, reported_paths: Iterable[str]) -> bool:
+    """True when ``path`` is at or below one of ``reported_paths``.
+
+    ``opportunity.title`` is covered by ``opportunity.title`` and by
+    ``opportunity``, and so is ``opportunity.title.foo`` or
+    ``opportunity["x"]``; ``opportunityId`` is not covered by ``opportunity``.
+    """
+    for reported in reported_paths:
+        if (
+            path == reported
+            or path.startswith(reported + ".")
+            or path.startswith(reported + "[")
+        ):
+            return True
+    return False
