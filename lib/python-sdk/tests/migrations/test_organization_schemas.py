@@ -120,6 +120,14 @@ class TestOrganizationV04:
         assert org.model_extra is not None
         assert org.model_extra["unknownKey"] == "kept"
 
+    def test_rejects_other_version_instances(self) -> None:
+        v05 = OrganizationV05.model_validate(V05_EXAMPLE)
+        v04 = OrganizationV04.model_validate(V04_EXAMPLE)
+        with pytest.raises(ValidationError):
+            OrganizationV04.model_validate(v05)
+        with pytest.raises(ValidationError):
+            OrganizationV03.model_validate(v04)
+
     def test_rejects_unknown_keys_inside_identifiers(self) -> None:
         identifiers = {**V04_EXAMPLE["identifiers"], "unknownKey": "rejected"}
         with pytest.raises(ValidationError):

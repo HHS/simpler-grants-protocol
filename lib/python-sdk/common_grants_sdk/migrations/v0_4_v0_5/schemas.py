@@ -5,17 +5,25 @@ and keeps every other property on the record (``extra="allow"``), so
 out-of-contract data survives the step. Nested models reused from the stable SDK
 keep the spec's strictness. Private to the migration steps and temporary:
 replaced by the generated per-version schemas once
-https://github.com/HHS/simpler-grants-protocol/issues/1499 lands.
+https://github.com/HHS/simpler-grants-protocol/issues/1449 lands.
 """
 
-from typing import Annotated, Literal, Optional
+from datetime import datetime
+from typing import Annotated, Any, Literal, Optional
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, Field, StringConstraints, field_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    BeforeValidator,
+    StringConstraints,
+    field_validator,
+)
 
+from common_grants_sdk.schemas.pydantic.fields.identifier import OrgIds
 from common_grants_sdk.schemas.pydantic.models.references import OppRef
 
-from ..v0_3_v0_4.schemas import STEP_MODEL_CONFIG, OrganizationV04
+from ..v0_3_v0_4.schemas import STEP_MODEL_CONFIG
 
 # ############################################################################
 # OrganizationBase
@@ -28,7 +36,7 @@ class OrgStatusV05(BaseModel):
     model_config = STEP_MODEL_CONFIG
 
     value: Literal["active", "inactive", "custom"]
-    custom_value: Optional[str] = Field(default=None, alias="customValue")
+    custom_value: Optional[str] = None
     description: Optional[str] = None
 
 
@@ -38,9 +46,18 @@ class OrgRelationshipsV05(BaseModel):
     model_config = STEP_MODEL_CONFIG
 
 
-class OrganizationV05(OrganizationV04):
-    """``OrganizationBase`` at ``v0.5.0``, which adds ``status``, ``aliases`` and ``relationships``."""
+class OrganizationV05(BaseModel):
+    """``OrganizationBase`` at ``v0.5.0``, which adds ``status``, ``aliases`` and ``relationships``.
 
+    Declared in full rather than subclassing ``OrganizationV04``, so a ``v0.5.0``
+    instance is never accepted as-is where a ``v0.4.0`` record is expected.
+    """
+
+    model_config = STEP_MODEL_CONFIG
+
+    id: UUID
+    name: str
+    identifiers: Optional[OrgIds] = None
     status: Optional[OrgStatusV05] = None
     aliases: Optional[list[Annotated[str, StringConstraints(min_length=1)]]] = None
     relationships: Optional[OrgRelationshipsV05] = None
@@ -58,17 +75,30 @@ class OrganizationV05(OrganizationV04):
 # ############################################################################
 
 
+def _require_iso_str(value: Any) -> Any:
+    """Reject non-string wire input, such as Unix epoch numbers, that lax
+    ``AwareDatetime`` would otherwise coerce; ``datetime`` objects still pass."""
+    if not isinstance(value, (str, datetime)):
+        raise ValueError("must be an ISO 8601 datetime string")
+    return value
+
+
+# An ISO 8601 date-time with an offset, as Core's ``utcDateTime`` is on the wire.
+IsoDateTime = Annotated[AwareDatetime, BeforeValidator(_require_iso_str)]
+
+
 class _Timestamps(BaseModel):
     """``SystemMetadata`` timestamps.
 
     ``AwareDatetime`` requires an offset but, unlike the stable ``UTCDateTime``,
-    keeps the offset the record carried rather than converting to UTC.
+    keeps the numeric offset the record carried rather than converting to UTC.
+    Pydantic still normalizes formatting on dump (``.000Z`` becomes ``Z``).
     """
 
     model_config = STEP_MODEL_CONFIG
 
-    created_at: AwareDatetime = Field(alias="createdAt")
-    last_modified_at: AwareDatetime = Field(alias="lastModifiedAt")
+    created_at: IsoDateTime
+    last_modified_at: IsoDateTime
 
 
 class FormV04(_Timestamps):
@@ -96,7 +126,7 @@ class CompetitionStatus(BaseModel):
     model_config = STEP_MODEL_CONFIG
 
     value: Literal["open", "closed", "custom"]
-    custom_value: Optional[str] = Field(default=None, alias="customValue")
+    custom_value: Optional[str] = None
     description: Optional[str] = None
 
 
@@ -127,7 +157,7 @@ class _CompetitionCommon(_Timestamps):
 class CompetitionV04(_CompetitionCommon):
     """``CompetitionBase`` at ``v0.4.0``, which points to its opportunity by ``opportunityId``."""
 
-    opportunity_id: UUID = Field(alias="opportunityId")
+    opportunity_id: UUID
     forms: FormsCollectionV04
 
 

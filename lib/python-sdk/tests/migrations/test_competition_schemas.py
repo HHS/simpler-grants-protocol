@@ -8,6 +8,7 @@ migration steps (not reachable from the public schema or experimental packages).
 """
 
 import importlib
+from datetime import datetime, timezone
 import re
 import warnings
 from pathlib import Path
@@ -77,6 +78,22 @@ class TestFormV04:
         form = FormV04.model_validate({**V04_FORM, "unknownKey": "kept"})
         assert form.model_extra is not None
         assert form.model_extra["unknownKey"] == "kept"
+
+    @pytest.mark.parametrize("key", ["createdAt", "lastModifiedAt"])
+    @pytest.mark.parametrize("value", [1700000000, 1700000000.5, True])
+    def test_rejects_non_string_timestamp(self, key: str, value: object) -> None:
+        with pytest.raises(ValidationError):
+            FormV04.model_validate({**V04_FORM, key: value})
+
+    def test_accepts_datetime_objects_by_field_name(self) -> None:
+        created = datetime(2025, 1, 1, 17, 1, 1, tzinfo=timezone.utc)
+        form = FormV04(
+            id=V04_FORM["id"],
+            name="Form A",
+            created_at=created,
+            last_modified_at=created,
+        )
+        assert form.model_dump(by_alias=True)["createdAt"] == created
 
     def test_rejects_timestamp_without_offset(self) -> None:
         with pytest.raises(ValidationError):
