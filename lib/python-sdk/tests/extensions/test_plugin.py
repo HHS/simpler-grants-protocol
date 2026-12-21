@@ -476,3 +476,52 @@ def test_get_client_ignores_transform_slots():
     ).get_client(config)
     assert client._opportunity_schema is baseline._opportunity_schema
     assert client._award_schema is baseline._award_schema
+
+
+def test_define_plugin_validates_hand_built_transform_entry_outputs():
+    """A hand-built TransformOnlySchema validates both directions, like transform_schema."""
+    original = TransformOnlySchema(
+        source_schema=SourceOrg,
+        common_schema=CommonOrg,
+        to_common=lambda _org: TransformResult(result={"nickname": "x"}, errors=[]),
+        from_common=lambda _org: TransformResult(result={"org_name": 7}, errors=[]),
+    )
+    raw_to, raw_from = original.to_common, original.from_common
+    schemas = PluginSchemas(Organization=original)
+    plugin = define_plugin(schemas, meta=_meta())
+
+    via_factory = transform_schema(
+        source_schema=SourceOrg,
+        common_schema=CommonOrg,
+        to_common=raw_to,
+        from_common=raw_from,
+    )
+    entry = plugin.schemas.Organization
+    up = entry.to_common(SourceOrg(org_name="Acme"))
+    down = entry.from_common(CommonOrg(name="Acme"))
+    factory_up = via_factory.to_common(SourceOrg(org_name="Acme"))
+    factory_down = via_factory.from_common(CommonOrg(name="Acme"))
+    assert up.result == factory_up.result == {"nickname": "x"}
+    assert [e.path for e in up.errors] == [e.path for e in factory_up.errors]
+    assert [e.path for e in up.errors] == ["name"]
+    assert down.result == factory_down.result == {"org_name": 7}
+    assert [e.path for e in down.errors] == [e.path for e in factory_down.errors]
+    assert [e.path for e in down.errors] == ["org_name"]
+
+    # The caller's objects are untouched; the plugin holds a wrapped copy.
+    assert entry is not original
+    assert plugin.schemas is not schemas
+    assert schemas.Organization is original
+    assert original.to_common is raw_to
+    assert original.from_common is raw_from
+    assert entry.source_schema is SourceOrg
+    assert entry.common_schema is CommonOrg
+
+
+def test_define_plugin_keeps_transform_schema_entries_as_is():
+    """Entries from transform_schema are already wrapped, so no copy is made."""
+    organization = _organization()
+    schemas = PluginSchemas(Organization=organization)
+    plugin = define_plugin(schemas, meta=_meta())
+    assert plugin.schemas is schemas
+    assert plugin.schemas.Organization is organization

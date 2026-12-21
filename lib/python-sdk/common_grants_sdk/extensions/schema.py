@@ -466,6 +466,11 @@ def _transform_only_errors(
     return errors
 
 
+# Marks a transform already wrapped by ``_validate_output``, so ``define_plugin``
+# wraps hand-built entries without double-wrapping ``transform_schema`` ones.
+_VALIDATED_OUTPUT_ATTR = "_cg_validated_output"
+
+
 def _validate_output(
     fn: Callable[[Any], TransformResult[Any]], model: type[T]
 ) -> Callable[[Any], TransformResult[T]]:
@@ -486,7 +491,41 @@ def _validate_output(
             return cast(TransformResult[T], out)
         return validate_into(model, out.result)
 
+    setattr(wrapped, _VALIDATED_OUTPUT_ATTR, True)
     return wrapped
+
+
+def _is_validated(fn: Any) -> bool:
+    return getattr(fn, _VALIDATED_OUTPUT_ATTR, False) is True
+
+
+def _ensure_validated(
+    entry: TransformOnlySchema[Any, Any],
+) -> TransformOnlySchema[Any, Any]:
+    """Return ``entry`` with both transforms validating their output.
+
+    ``transform_schema`` already wraps both, so its entries come back unchanged. A
+    hand-built ``TransformOnlySchema`` gets a new entry whose unwrapped transforms
+    are wrapped; the caller's instance is never mutated.
+    """
+    to_ok = _is_validated(entry.to_common)
+    from_ok = _is_validated(entry.from_common)
+    if to_ok and from_ok:
+        return entry
+    return TransformOnlySchema(
+        source_schema=entry.source_schema,
+        common_schema=entry.common_schema,
+        to_common=(
+            entry.to_common
+            if to_ok
+            else _validate_output(entry.to_common, entry.common_schema)
+        ),
+        from_common=(
+            entry.from_common
+            if from_ok
+            else _validate_output(entry.from_common, entry.source_schema)
+        ),
+    )
 
 
 def transform_schema(
@@ -505,8 +544,8 @@ def transform_schema(
     validation failure lands in ``errors`` instead of raising.
 
     Raises:
-        PluginDefinitionError: If a schema is not a pydantic model, a transform is not
-            callable.
+        PluginDefinitionError: If a schema is not a pydantic model or a transform is
+            not callable.
     """
     errors = _transform_only_errors(
         source_schema, common_schema, to_common, from_common

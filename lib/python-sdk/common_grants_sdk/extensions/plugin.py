@@ -15,7 +15,7 @@ schema, where award custom fields live.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from typing import TYPE_CHECKING, Any, Generic, Optional, Protocol, cast
 
 import typing_extensions as te
@@ -29,6 +29,7 @@ from .schema import (
     SchemaOnly,
     SchemaWithTransforms,
     TransformOnlySchema,
+    _ensure_validated,
     _transform_only_errors,
     schema,
 )
@@ -240,6 +241,18 @@ def define_plugin(
             )
     if errors:
         raise PluginDefinitionError("plugin", errors)
+    # A hand-built TransformOnlySchema may carry unwrapped transforms; wrap them so
+    # every transform-only slot validates its output, as transform_schema(...) does.
+    # The caller's PluginSchemas and entries are copied, never mutated.
+    updates: dict[str, Any] = {}
+    for name in TRANSFORM_SLOT_NAMES:
+        entry = getattr(schemas, name, None)
+        if entry is not None:
+            validated = _ensure_validated(entry)
+            if validated is not entry:
+                updates[name] = validated
+    if updates:
+        schemas = cast(SchemasT, replace(cast(Any, schemas), **updates))
     resolved_routes: PluginRoutes[Any, Any] = (
         routes if routes is not None else PluginRoutes()
     )

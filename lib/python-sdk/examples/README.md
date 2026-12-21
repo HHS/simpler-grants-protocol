@@ -153,6 +153,10 @@ Scenario 6 -- transform-only Organization and Competition slots
 See the [extensions README](../common_grants_sdk/extensions/README.md) for the full
 plugin and mapping-format documentation.
 
+The plugin schema slots have their own negative type fixtures,
+`examples/typed_plugin_slots_failures.py`, checked by `make check-slot-fixtures`
+(one pyright error per `# EXPECT-ERROR` marker).
+
 
 # Custom filters examples
 
@@ -244,9 +248,6 @@ poetry run python -m examples.typed_awards
 Its negative type fixtures, `examples/typed_awards_failures.py`, are checked by
 `make check-award-fixtures` (one pyright error per `# EXPECT-ERROR` marker, like
 `make check-fixtures` above).
-
-The plugin schema slots have their own negative type fixtures,
-`examples/typed_plugin_slots_failures.py`, checked by `make check-slot-fixtures`.
 
 
 ## Configuration
