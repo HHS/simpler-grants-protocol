@@ -74,14 +74,30 @@ class Migration(Plugin[SchemasT], Generic[SchemasT]):
         if self.protocol_version is None and self.meta.protocol_version is None:
             object.__setattr__(self, "protocol_version", self.to_version)
         super().__post_init__()
+        errors: list[str] = []
         if self.protocol_version != self.to_version:
-            raise PluginDefinitionError(
-                "migration",
-                [
-                    f"protocol_version {self.protocol_version!r} must equal "
-                    f"to_version {self.to_version!r}"
-                ],
+            errors.append(
+                f"protocol_version {self.protocol_version!r} must equal "
+                f"to_version {self.to_version!r}"
             )
+        if self.meta.migrates_from != self.from_version:
+            errors.append(
+                f"meta.migrates_from {self.meta.migrates_from!r} must equal "
+                f"from_version {self.from_version!r}"
+            )
+        if self.from_version not in _VERSIONS or self.to_version not in _VERSIONS:
+            errors.append(
+                f"from_version {self.from_version!r} and to_version "
+                f"{self.to_version!r} must be in {list(_VERSIONS)}"
+            )
+        elif _VERSIONS.index(self.from_version) >= _VERSIONS.index(self.to_version):
+            # Not exact adjacency: chain_migrations builds multi-version steps.
+            errors.append(
+                f"from_version {self.from_version!r} must be older than "
+                f"to_version {self.to_version!r}"
+            )
+        if errors:
+            raise PluginDefinitionError("migration", errors)
 
     def get_client(  # type: ignore[override]
         self,
@@ -263,20 +279,22 @@ def chain_migrations(*steps: Migration[Any]) -> Migration[MigrationSchemas]:
                 names.append(name)
     entries: dict[str, MigrationSchemaEntry[Any, Any]] = {}
     for name in names:
-        declared: list[MigrationSchemaEntry[Any, Any]] = [
-            getattr(step.schemas, name)
+        declared: list[tuple[Migration[Any], MigrationSchemaEntry[Any, Any]]] = [
+            (step, getattr(step.schemas, name))
             for step, declared_names in declared_by_step
             if name in declared_names
         ]
-        # Every entry is compiled by define_migration or a chain, so it carries
-        # its stages; nested chains contribute theirs already flattened.
-        upgrade = [stage for entry in declared for stage in entry._upgrade]
+        upgrade = [
+            stage for step, entry in declared for stage in _upgrade_stages(step, entry)
+        ]
         downgrade = [
-            stage for entry in reversed(declared) for stage in entry._downgrade
+            stage
+            for step, entry in reversed(declared)
+            for stage in _downgrade_stages(step, entry)
         ]
         entries[name] = _entry(
-            declared[0].source_schema,
-            declared[-1].common_schema,
+            declared[0][1].source_schema,
+            declared[-1][1].common_schema,
             upgrade,
             downgrade,
         )
@@ -289,6 +307,34 @@ def chain_migrations(*steps: Migration[Any]) -> Migration[MigrationSchemas]:
         from_version=from_version,
         to_version=to_version,
         protocol_version=to_version,
+    )
+
+
+def _upgrade_stages(
+    step: Migration[Any], entry: MigrationSchemaEntry[Any, Any]
+) -> tuple[_Stage, ...]:
+    """An entry's upgrade stages: compiled ones (nested chains contribute theirs
+    already flattened), or its ``to_common`` as one stage when it was built by
+    hand."""
+    if entry._upgrade:
+        return entry._upgrade
+    return (
+        _Stage(
+            entry.source_schema, entry.common_schema, entry.to_common, step.meta.name
+        ),
+    )
+
+
+def _downgrade_stages(
+    step: Migration[Any], entry: MigrationSchemaEntry[Any, Any]
+) -> tuple[_Stage, ...]:
+    """An entry's downgrade stages, as ``_upgrade_stages`` for ``from_common``."""
+    if entry._downgrade:
+        return entry._downgrade
+    return (
+        _Stage(
+            entry.common_schema, entry.source_schema, entry.from_common, step.meta.name
+        ),
     )
 
 
@@ -340,6 +386,10 @@ class MigratedTransforms:
         object.__setattr__(self, "to_version", to_version)
 
     def __getattr__(self, name: str) -> MigratedEntry:
+        # Private and dunder lookups (copy, pickle, a missing ``_entries``) are
+        # never object names; answering them from ``_entries`` would recurse.
+        if name.startswith("_"):
+            raise AttributeError(name)
         try:
             return self._entries[name]
         except KeyError:
@@ -351,6 +401,14 @@ class MigratedTransforms:
     def __setattr__(self, name: str, value: Any) -> None:
         raise AttributeError("MigratedTransforms is read-only")
 
+    def __reduce__(self) -> tuple[Any, ...]:
+        # Rebuild through __init__: the read-only __setattr__ would reject the
+        # default slot-state restore that copy and pickle use.
+        return (
+            _rebuild_migrated,
+            (self._entries, self.from_version, self.to_version),
+        )
+
     def __contains__(self, name: object) -> bool:
         return name in self._entries
 
@@ -361,6 +419,12 @@ class MigratedTransforms:
 
 class _PluginCrash(TransformResult[Any]):
     """The result of an ADR 0022 plugin transform that raised."""
+
+
+def _rebuild_migrated(
+    entries: dict[str, MigratedEntry], from_version: str, to_version: str
+) -> MigratedTransforms:
+    return MigratedTransforms(entries, from_version=from_version, to_version=to_version)
 
 
 def _call_plugin(

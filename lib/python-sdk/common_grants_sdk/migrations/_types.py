@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Generic, Literal, Protocol
+from typing import Any, Generic, Literal, Protocol, TypeVar
 from uuid import UUID
 
 from pydantic import Field
-from typing_extensions import TypeVar
 
 from ..extensions.types import PluginMeta, TransformResult
 from ..schemas.pydantic.models.references import OppRef
@@ -138,6 +137,10 @@ class MigrationSchemas:
         object.__setattr__(self, "_entries", dict(entries))
 
     def __getattr__(self, name: str) -> MigrationSchemaEntry[Any, Any]:
+        # Private and dunder lookups (copy, pickle, a missing ``_entries``) are
+        # never object names; answering them from ``_entries`` would recurse.
+        if name.startswith("_"):
+            raise AttributeError(name)
         try:
             return self._entries[name]
         except KeyError:
@@ -152,19 +155,14 @@ class MigrationSchemas:
     def __contains__(self, name: object) -> bool:
         return name in self._entries
 
-    def __iter__(self) -> Iterator[str]:
-        return iter(self._entries)
-
-    def __len__(self) -> int:
-        return len(self._entries)
-
     def keys(self) -> list[str]:
         """The declared object names."""
         return list(self._entries)
 
-    def items(self) -> list[tuple[str, MigrationSchemaEntry[Any, Any]]]:
-        """The declared objects and their entries."""
-        return list(self._entries.items())
+    def __reduce__(self) -> tuple[Any, ...]:
+        # Rebuild through __init__: the read-only __setattr__ would reject the
+        # default slot-state restore that copy and pickle use.
+        return (MigrationSchemas, (self._entries,))
 
     def __repr__(self) -> str:
         return f"MigrationSchemas({sorted(self._entries)})"

@@ -8,6 +8,8 @@ and ``CompV5`` -> ``CompV6`` adds a ``note``.
 
 from __future__ import annotations
 
+import copy
+import pickle
 from dataclasses import dataclass
 from typing import Any, Optional
 from uuid import UUID, uuid4
@@ -25,6 +27,7 @@ from common_grants_sdk.extensions import (
     Plugin,
     PluginMeta,
     PluginRoutes,
+    PluginSchemas,
     SchemaOnly,
     TransformError,
     TransformResult,
@@ -38,6 +41,7 @@ from common_grants_sdk.migrations import (
     MigrationCode,
     MigrationContext,
     MigrationMeta,
+    MigrationSchemaEntry,
     MigrationObjectInput,
     MigrationSchemas,
     Resolvers,
@@ -374,6 +378,51 @@ class TestDefineMigration:
             define_migration(from_version="0.5.0", to_version="0.4.0", schemas={})
         with pytest.raises(PluginDefinitionError, match="adjacent"):
             define_migration(from_version="0.3.0", to_version="0.5.0", schemas={})
+
+    def test_direct_construction_rejects_mismatched_migrates_from(self) -> None:
+        with pytest.raises(PluginDefinitionError, match="migrates_from"):
+            Migration(
+                schemas=MigrationSchemas({}),
+                meta=MigrationMeta(
+                    name="direct", source_system="commongrants", migrates_from="0.3.0"
+                ),
+                from_version="0.4.0",
+                to_version="0.5.0",
+            )
+
+    @pytest.mark.parametrize(
+        ("from_v", "to_v"), [("0.5.0", "0.4.0"), ("0.4.0", "0.4.0")]
+    )
+    def test_direct_construction_rejects_reversed_or_equal_versions(
+        self, from_v: Any, to_v: Any
+    ) -> None:
+        with pytest.raises(PluginDefinitionError, match="older than"):
+            Migration(
+                schemas=MigrationSchemas({}),
+                meta=MigrationMeta(
+                    name="direct", source_system="commongrants", migrates_from=from_v
+                ),
+                from_version=from_v,
+                to_version=to_v,
+            )
+
+    def test_copy_and_pickle_do_not_recurse(self) -> None:
+        step = make_v3_v4()
+        schemas_copy = copy.copy(step.schemas)
+        assert schemas_copy.keys() == ["Organization"]
+        step_copy = copy.deepcopy(step)
+        assert step_copy.schemas.keys() == ["Organization"]
+        out = step_copy.schemas.Organization.to_common({"name": "A", "ein": "1"})
+        assert out.errors == []
+        restored = pickle.loads(pickle.dumps(step.schemas))
+        assert restored.keys() == ["Organization"]
+        migrated = copy.copy(
+            MigratedTransforms({}, from_version="0.3.0", to_version="0.4.0")
+        )
+        assert migrated.keys() == []
+        assert migrated.from_version == "0.3.0"
+        with pytest.raises(AttributeError):
+            step.schemas._missing  # noqa: B018
 
     def test_direct_construction_sets_both_versions(self) -> None:
         step = Migration(
@@ -876,6 +925,43 @@ class TestChain:
         assert isinstance(seen[0], dict)
         assert out.errors[0].code == "migration.unresolved"
 
+    def test_hand_built_entries_run_in_a_chain(self) -> None:
+        calls: list[str] = []
+
+        def up(record: Any, context: MigrationContext | None = None) -> Any:
+            calls.append("up")
+            return org_up(record, context)
+
+        def down(record: Any, context: MigrationContext | None = None) -> Any:
+            calls.append("down")
+            return org_down(record, context)
+
+        hand_built = Migration(
+            schemas=MigrationSchemas(
+                {
+                    "Organization": MigrationSchemaEntry(
+                        source_schema=OrgV3,
+                        common_schema=OrgV4,
+                        to_common=up,
+                        from_common=down,
+                    )
+                }
+            ),
+            meta=MigrationMeta(
+                name="hand-built", source_system="acme", migrates_from="0.3.0"
+            ),
+            from_version="0.3.0",
+            to_version="0.4.0",
+        )
+        chain = chain_migrations(hand_built, make_v4_v5())
+        up_out = chain.schemas.Organization.to_common({"name": "A", "ein": "1"})
+        assert isinstance(up_out.result, OrgV4)
+        assert up_out.result.identifiers is not None
+        down_out = chain.schemas.Organization.from_common(up_out.result)
+        assert isinstance(down_out.result, OrgV3)
+        assert down_out.result.ein == "1"
+        assert calls == ["up", "down"]
+
     def test_not_adjacent(self) -> None:
         with pytest.raises(MigrationChainError) as info:
             chain_migrations(make_v4_v5(), make_v3_v4())
@@ -960,8 +1046,6 @@ def make_source_plugin(
 
 class TestDefinePluginProtocolVersion:
     def test_sets_both(self) -> None:
-        from common_grants_sdk.extensions import PluginSchemas
-
         plugin = define_plugin(
             PluginSchemas(),
             meta=PluginMeta(name="p", source_system="s"),
@@ -972,8 +1056,6 @@ class TestDefinePluginProtocolVersion:
         assert plugin.meta.model_dump(by_alias=True)["protocolVersion"] == "0.4.0"
 
     def test_omitted_leaves_both_none(self) -> None:
-        from common_grants_sdk.extensions import PluginSchemas
-
         plugin = define_plugin(
             PluginSchemas(), meta=PluginMeta(name="p", source_system="s")
         )
@@ -984,8 +1066,6 @@ class TestDefinePluginProtocolVersion:
         assert info.value.reason == "version-mismatch"
 
     def test_omitted_takes_meta_value(self) -> None:
-        from common_grants_sdk.extensions import PluginSchemas
-
         plugin = define_plugin(
             PluginSchemas(),
             meta=PluginMeta(name="p", source_system="s", protocolVersion="0.5.0"),
@@ -993,8 +1073,6 @@ class TestDefinePluginProtocolVersion:
         assert plugin.protocol_version == "0.5.0"
 
     def test_conflict_with_meta(self) -> None:
-        from common_grants_sdk.extensions import PluginSchemas
-
         with pytest.raises(PluginDefinitionError):
             define_plugin(
                 PluginSchemas(),
@@ -1003,8 +1081,6 @@ class TestDefinePluginProtocolVersion:
             )
 
     def test_matching_meta_is_fine(self) -> None:
-        from common_grants_sdk.extensions import PluginSchemas
-
         meta = PluginMeta(name="p", source_system="s", protocol_version="0.4.0")
         plugin = define_plugin(PluginSchemas(), meta=meta, protocol_version="0.4.0")
         assert plugin.protocol_version == "0.4.0"
@@ -1203,8 +1279,6 @@ class TestWithMigration:
         assert out2.keys() == []
 
     def test_real_plugin_default_slots_never_exposed(self) -> None:
-        from common_grants_sdk.extensions import PluginSchemas
-
         plugin = define_plugin(
             PluginSchemas(),
             meta=PluginMeta(name="p", source_system="s"),
