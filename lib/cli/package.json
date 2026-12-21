@@ -60,7 +60,6 @@
   "dependencies": {
     "@apidevtools/swagger-parser": "^10.1.1",
     "@typespec/compiler": "catalog:",
-    "chalk": "^4.1.2",
     "commander": "^12.1.0",
     "express": "^4.22.3",
     "inquirer": "^9.3.8",

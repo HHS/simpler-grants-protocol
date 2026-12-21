@@ -133,9 +133,6 @@ importers:
       '@typespec/compiler':
         specifier: 'catalog:'
         version: 1.18.1(@types/node@22.20.4)
-      chalk:
-        specifier: ^4.1.2
-        version: 4.1.2
       commander:
         specifier: ^12.1.0
         version: 12.1.0
