@@ -1,11 +1,15 @@
 """Tests for plugin.py -- PluginSchemas / Plugin / define_plugin assembly."""
 
-from typing import Optional
+from dataclasses import dataclass
+from typing import Any, Optional
 
 import pytest
-from pydantic import Field
+from pydantic import BaseModel, Field
 
+from common_grants_sdk.client.config import Config
 from common_grants_sdk.extensions import (
+    EXTENSIBLE_SCHEMA_MAP,
+    TRANSFORM_SLOT_NAMES,
     CustomField,
     CustomFieldSet,
     PassthroughModel,
@@ -16,8 +20,12 @@ from common_grants_sdk.extensions import (
     ResourceRoutes,
     SchemaOnly,
     SchemaWithTransforms,
+    TransformError,
+    TransformOnlySchema,
+    TransformResult,
     define_plugin,
     schema,
+    transform_schema,
 )
 from common_grants_sdk.extensions.schema import PluginDefinitionError
 from common_grants_sdk.schemas.pydantic.filters import AwardFilters
@@ -222,3 +230,273 @@ def test_define_plugin_threads_awards_only_routes():
 def test_define_plugin_default_carrier_has_an_empty_awards_slot():
     plugin = define_plugin(PluginSchemas(), meta=_meta())
     assert plugin.routes.awards.search is None
+
+
+# ---------------------------------------------------------------------------
+# Transform-only slots (Organization, Competition)
+# ---------------------------------------------------------------------------
+
+
+class SourceOrg(BaseModel):
+    org_name: str
+
+
+class CommonOrg(BaseModel):
+    name: str
+
+
+class SourceCompetition(BaseModel):
+    comp_title: str
+
+
+class CommonCompetition(BaseModel):
+    title: str
+
+
+def _org_to_common(org: SourceOrg) -> TransformResult[CommonOrg]:
+    return TransformResult(result=CommonOrg(name=org.org_name), errors=[])
+
+
+def _org_from_common(org: CommonOrg) -> TransformResult[SourceOrg]:
+    return TransformResult(result=SourceOrg(org_name=org.name), errors=[])
+
+
+def _organization(**overrides: Any) -> TransformOnlySchema[SourceOrg, CommonOrg]:
+    kwargs: dict[str, Any] = {
+        "source_schema": SourceOrg,
+        "common_schema": CommonOrg,
+        "to_common": _org_to_common,
+        "from_common": _org_from_common,
+    }
+    kwargs.update(overrides)
+    return transform_schema(**kwargs)
+
+
+def _competition() -> TransformOnlySchema[SourceCompetition, CommonCompetition]:
+    return transform_schema(
+        source_schema=SourceCompetition,
+        common_schema=CommonCompetition,
+        to_common=lambda c: TransformResult(result={"title": c.comp_title}, errors=[]),
+        from_common=lambda c: TransformResult(
+            result={"comp_title": c.title}, errors=[]
+        ),
+        schema_name="Competition",
+    )
+
+
+def test_transform_slot_names_are_organization_and_competition():
+    assert TRANSFORM_SLOT_NAMES == ("Organization", "Competition")
+
+
+def test_plugin_holds_organization_and_competition_transforms():
+    organization = _organization()
+    competition = _competition()
+    plugin = define_plugin(
+        PluginSchemas(Organization=organization, Competition=competition),
+        meta=_meta(),
+    )
+    assert plugin.schemas.Organization is organization
+    assert plugin.schemas.Competition is competition
+    assert plugin.schemas.Organization.source_schema is SourceOrg
+    assert plugin.schemas.Organization.common_schema is CommonOrg
+
+    up = plugin.schemas.Organization.to_common(SourceOrg(org_name="Acme"))
+    assert up.errors == []
+    assert up.result == CommonOrg(name="Acme")
+    down = plugin.schemas.Organization.from_common(up.result)
+    assert down.errors == []
+    assert down.result == SourceOrg(org_name="Acme")
+
+    # Raw dict output is validated into the target model on success.
+    comp = plugin.schemas.Competition.to_common(SourceCompetition(comp_title="Round 1"))
+    assert comp.errors == []
+    assert comp.result == CommonCompetition(title="Round 1")
+    back = plugin.schemas.Competition.from_common(comp.result)
+    assert back.result == SourceCompetition(comp_title="Round 1")
+
+
+def test_omitted_transform_slots_are_none_and_extensible_slots_unchanged():
+    plugin = define_plugin(PluginSchemas(), meta=_meta())
+    assert plugin.schemas.Organization is None
+    assert plugin.schemas.Competition is None
+    assert isinstance(plugin.schemas.Opportunity, SchemaOnly)
+    assert plugin.schemas.Opportunity.common_schema is OpportunityBase
+    assert isinstance(plugin.schemas.AwdRecipientIndividual, SchemaOnly)
+
+
+def test_transform_slots_sit_beside_extensible_slots():
+    opportunity = schema(common_schema=OpportunityBase[OpportunityFields])
+    organization = _organization()
+    plugin = define_plugin(
+        PluginSchemas(Opportunity=opportunity, Organization=organization),
+        meta=_meta(),
+    )
+    assert plugin.schemas.Opportunity is opportunity
+    assert plugin.schemas.Organization is organization
+    assert plugin.schemas.Competition is None
+
+
+def test_to_common_output_failing_common_schema_is_reported_not_raised():
+    organization = _organization(
+        to_common=lambda org: TransformResult(result={"nickname": "x"}, errors=[])
+    )
+    out = organization.to_common(SourceOrg(org_name="Acme"))
+    assert out.result == {"nickname": "x"}  # raw output kept, not stripped
+    assert [(e.path, type(e)) for e in out.errors] == [("name", TransformError)]
+
+
+def test_from_common_output_failing_source_schema_is_reported_not_raised():
+    organization = _organization(
+        from_common=lambda org: TransformResult(result={"org_name": 7}, errors=[])
+    )
+    out = organization.from_common(CommonOrg(name="Acme"))
+    assert out.result == {"org_name": 7}
+    assert [e.path for e in out.errors] == ["org_name"]
+
+
+def test_nested_validation_errors_use_dot_joined_paths():
+    class Inner(BaseModel):
+        title: str
+
+    class Outer(BaseModel):
+        form: Inner
+
+    entry = transform_schema(
+        source_schema=PassthroughModel,
+        common_schema=Outer,
+        to_common=lambda _src: TransformResult(result={"form": {}}, errors=[]),
+        from_common=lambda _c: TransformResult(result={}, errors=[]),
+    )
+    out = entry.to_common(PassthroughModel())
+    assert [e.path for e in out.errors] == ["form.title"]
+
+
+def test_transform_reported_errors_are_returned_unchanged():
+    """Errors the author's transform reports skip validation, matching the TS SDK."""
+    reported = TransformError("lost a field", path="aliases")
+    organization = _organization(
+        to_common=lambda org: TransformResult(
+            result={"partial": True}, errors=[reported]
+        )
+    )
+    out = organization.to_common(SourceOrg(org_name="Acme"))
+    assert out.errors == [reported]
+    assert out.result == {"partial": True}
+
+
+def test_transform_schema_rejects_malformed_definitions():
+    with pytest.raises(PluginDefinitionError) as exc:
+        transform_schema(
+            source_schema=dict,  # type: ignore[arg-type]
+            common_schema="CommonOrg",  # type: ignore[arg-type]
+            to_common=None,  # type: ignore[arg-type]
+            from_common=42,  # type: ignore[arg-type]
+        )
+    assert exc.value.errors == [
+        "`source_schema` must be a pydantic BaseModel subclass",
+        "`common_schema` must be a pydantic BaseModel subclass",
+        "`to_common` must be callable",
+        "`from_common` must be callable",
+    ]
+
+
+def test_transform_schema_rejects_unknown_schema_name():
+    with pytest.raises(PluginDefinitionError, match="not a transform-only slot"):
+        _organization(schema_name="Form")
+    with pytest.raises(PluginDefinitionError, match="not a transform-only slot"):
+        _organization(schema_name="Opportunity")
+
+
+def test_define_plugin_rejects_unknown_slot_name():
+    @dataclass
+    class WithForm(PluginSchemas):
+        Form: Any = None
+
+    with pytest.raises(PluginDefinitionError) as exc:
+        define_plugin(WithForm(Form=_organization()), meta=_meta())
+    assert exc.value.errors == [
+        "schemas.Form: unknown schema slot (expected one of "
+        "['AwdRecipientIndividual', 'Competition', 'Opportunity', 'Organization'])"
+    ]
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        schema(common_schema=OpportunityBase),
+        schema(
+            source_schema=PassthroughModel,
+            common_schema=OpportunityBase,
+            to_common=lambda s: TransformResult(result=s, errors=[]),
+            from_common=lambda c: TransformResult(result=c, errors=[]),
+        ),
+        CommonOrg,
+        "not an entry",
+    ],
+)
+@pytest.mark.parametrize("slot", ["Organization", "Competition"])
+def test_define_plugin_rejects_non_transform_entries_in_transform_slots(slot, entry):
+    bad = PluginSchemas(**{slot: entry})
+    with pytest.raises(PluginDefinitionError) as exc:
+        define_plugin(bad, meta=_meta())
+    assert exc.value.errors == [
+        f"schemas.{slot}: is a transform-only slot; it takes a TransformOnlySchema "
+        f"built by transform_schema(...), not {type(entry).__name__}"
+    ]
+
+
+def test_define_plugin_rejects_hand_built_malformed_transform_entry():
+    bad_entry = TransformOnlySchema(
+        source_schema=SourceOrg,
+        common_schema=CommonOrg,
+        to_common=None,  # type: ignore[arg-type]
+        from_common=_org_from_common,
+    )
+    with pytest.raises(PluginDefinitionError) as exc:
+        define_plugin(PluginSchemas(Organization=bad_entry), meta=_meta())
+    assert exc.value.errors == ["schemas.Organization: `to_common` must be callable"]
+
+
+def test_define_plugin_rejects_mismatched_transform_schema_name():
+    competition = _competition()  # pinned to the Competition slot
+    with pytest.raises(PluginDefinitionError) as exc:
+        define_plugin(PluginSchemas(Organization=competition), meta=_meta())
+    assert exc.value.errors == [
+        "schemas.Organization: holds the 'Competition' transform-only schema; "
+        "the attribute name must match the schema name"
+    ]
+
+
+def test_matching_transform_schema_name_is_accepted():
+    organization = _organization(schema_name="Organization")
+    plugin = define_plugin(PluginSchemas(Organization=organization), meta=_meta())
+    assert plugin.schemas.Organization.schema_name == "Organization"
+
+
+def test_transform_slots_need_no_custom_fields_and_registry_is_unchanged():
+    """Transform-only models are not extensible: schema() still rejects them."""
+    assert "Organization" not in EXTENSIBLE_SCHEMA_MAP
+    assert "Competition" not in EXTENSIBLE_SCHEMA_MAP
+    with pytest.raises(PluginDefinitionError, match="not a registered extensible"):
+        schema(common_schema=CommonOrg)  # type: ignore[type-var]
+
+
+def test_get_client_ignores_transform_slots():
+    plugin = define_plugin(
+        PluginSchemas(
+            Opportunity=schema(common_schema=OpportunityBase[OpportunityFields]),
+            Organization=_organization(),
+            Competition=_competition(),
+        ),
+        meta=_meta(),
+    )
+    config = Config(base_url="https://example.test", api_key="k")
+    client = plugin.get_client(config)
+    baseline = define_plugin(
+        PluginSchemas(
+            Opportunity=schema(common_schema=OpportunityBase[OpportunityFields])
+        ),
+        meta=_meta(),
+    ).get_client(config)
+    assert client._opportunity_schema is baseline._opportunity_schema
+    assert client._award_schema is baseline._award_schema

@@ -26,6 +26,7 @@ from common_grants_sdk.extensions import (
     build_transforms,
     define_plugin,
     schema,
+    transform_schema,
     validate_into,
 )
 from common_grants_sdk.schemas.pydantic.models import OpportunityBase
@@ -386,6 +387,46 @@ grants_gov = define_plugin(
 )
 
 
+# --- Scenario 6: transform-only slot (Organization) ---------------------------
+#
+# Organization and Competition have no registered extensible schema and no custom
+# fields, so the author supplies both models. ``transform_schema`` validates
+# to_common output into the common model and from_common output into the source.
+
+
+class LegacyOrganization(BaseModel):
+    """A source system's organization record."""
+
+    org_name: str
+
+
+class CommonOrganization(BaseModel):
+    """The common organization shape this plugin maps to."""
+
+    name: str
+
+
+def org_to_common(org: LegacyOrganization) -> TransformResult[CommonOrganization]:
+    return validate_into(CommonOrganization, {"name": org.org_name})
+
+
+def org_from_common(org: CommonOrganization) -> TransformResult[LegacyOrganization]:
+    return validate_into(LegacyOrganization, {"org_name": org.name})
+
+
+organizations = define_plugin(
+    PluginSchemas(
+        Organization=transform_schema(
+            source_schema=LegacyOrganization,
+            common_schema=CommonOrganization,
+            to_common=org_to_common,
+            from_common=org_from_common,
+        )
+    ),
+    meta=PluginMeta(name="organizations", source_system="legacy-orgs"),
+)
+
+
 # --- Consumer side: validate each plugin in this same file --------------------
 #
 # Consumers use non-optional dot access on ``plugin.schemas.Opportunity``. The
@@ -533,6 +574,18 @@ def main() -> None:
         "from_common -> validated source instance",
         native["data"]["opportunity_title"] == "Research into conservation techniques",
     )
+
+    # Scenario 6 -- transform-only Organization slot
+    print("Scenario 6 -- transform-only Organization slot")
+    org_slot = organizations.schemas.Organization
+    assert_type(org_slot.common_schema, type[CommonOrganization])
+    res6 = org_slot.to_common(LegacyOrganization(org_name="Acme Foundation"))
+    assert_type(res6, TransformResult[CommonOrganization])
+    _check("no transform errors", not res6.errors)
+    _check("name mapped", res6.result.name == "Acme Foundation")
+    back6 = org_slot.from_common(res6.result)
+    assert_type(back6, TransformResult[LegacyOrganization])
+    _check("from_common round-trips", back6.result.org_name == "Acme Foundation")
 
 
 if __name__ == "__main__":

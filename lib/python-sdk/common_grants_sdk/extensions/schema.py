@@ -43,7 +43,12 @@ from ..schemas.pydantic.fields.custom import CustomField, CustomFieldType
 from ..schemas.pydantic.models import AwdRecipientIndividual, OpportunityBase
 from .specs import PluginCustomFieldSpec
 from .transforms import build_transforms
-from .types import TransformError, TransformResult
+from .types import (
+    TRANSFORM_SLOT_NAMES,
+    TransformError,
+    TransformResult,
+    TransformSlotName,
+)
 
 __all__ = [
     "EXTENSIBLE_SCHEMA_MAP",
@@ -52,8 +57,10 @@ __all__ = [
     "PluginDefinitionError",
     "SchemaOnly",
     "SchemaWithTransforms",
+    "TransformOnlySchema",
     "resolve_custom_field_specs",
     "schema",
+    "transform_schema",
     "validate_into",
 ]
 
@@ -425,3 +432,106 @@ def schema(
             cast(Any, from_common),
         )
     return SchemaOnly(schema_name, common_schema, custom_fields)
+
+
+@dataclass
+class TransformOnlySchema(Generic[TSource, TCommon]):
+    """A transform-only slot entry. Built by ``transform_schema(...)``, never by hand.
+
+    Fills a slot in ``TRANSFORM_SLOT_NAMES`` (``Organization``, ``Competition``):
+    models with no registered extensible schema and no custom fields, so the author
+    supplies ``common_schema`` alongside ``source_schema``. ``to_common`` output is
+    validated against ``common_schema`` and ``from_common`` output against
+    ``source_schema``; on a validation failure ``result`` holds the unvalidated output
+    and ``errors`` lists each failure, as ``validate_into`` does.
+    """
+
+    source_schema: type[TSource]
+    common_schema: type[TCommon]
+    to_common: Callable[[TSource], TransformResult[TCommon]]
+    from_common: Callable[[TCommon], TransformResult[TSource]]
+    schema_name: Optional[TransformSlotName] = None
+
+
+def _transform_only_errors(
+    source_schema: Any,
+    common_schema: Any,
+    to_common: Any,
+    from_common: Any,
+    schema_name: Any,
+) -> list[str]:
+    """Shape checks for a transform-only entry, shared with ``define_plugin``."""
+    errors: list[str] = []
+    if not _is_model_class(source_schema):
+        errors.append("`source_schema` must be a pydantic BaseModel subclass")
+    if not _is_model_class(common_schema):
+        errors.append("`common_schema` must be a pydantic BaseModel subclass")
+    if not callable(to_common):
+        errors.append("`to_common` must be callable")
+    if not callable(from_common):
+        errors.append("`from_common` must be callable")
+    if schema_name is not None and schema_name not in TRANSFORM_SLOT_NAMES:
+        errors.append(
+            f"schema_name {schema_name!r} is not a transform-only slot "
+            f"(expected one of {sorted(TRANSFORM_SLOT_NAMES)})"
+        )
+    return errors
+
+
+def _validate_output(
+    fn: Callable[[Any], TransformResult[Any]], model: type[T]
+) -> Callable[[Any], TransformResult[T]]:
+    """Wrap a hand-written transform so its output is validated into ``model``.
+
+    Errors the transform already reported are returned unchanged, without
+    validation; otherwise the output goes through ``validate_into``.
+    """
+
+    def wrapped(record: Any) -> TransformResult[T]:
+        out = fn(record)
+        if not isinstance(out, TransformResult):
+            raise TypeError(
+                f"transform {getattr(fn, '__name__', fn)!r} must return a "
+                f"TransformResult, got {type(out).__name__}"
+            )
+        if out.errors:
+            return cast(TransformResult[T], out)
+        return validate_into(model, out.result)
+
+    return wrapped
+
+
+def transform_schema(
+    *,
+    source_schema: type[TSource],
+    common_schema: type[TCommon],
+    to_common: Callable[[TSource], TransformResult[Any]],
+    from_common: Callable[[TCommon], TransformResult[Any]],
+    schema_name: Optional[TransformSlotName] = None,
+) -> TransformOnlySchema[TSource, TCommon]:
+    """Build an entry for a transform-only slot (``Organization``, ``Competition``).
+
+    All four of ``source_schema``, ``common_schema``, ``to_common`` and
+    ``from_common`` are required; there are no custom fields or mappings. The
+    transforms may return any ``TransformResult``: ``to_common`` output is validated
+    into ``common_schema`` and ``from_common`` output into ``source_schema``, and a
+    validation failure lands in ``errors`` instead of raising. ``schema_name``
+    optionally pins the slot the entry belongs in; ``define_plugin`` rejects it in
+    any other slot.
+
+    Raises:
+        PluginDefinitionError: If a schema is not a pydantic model, a transform is not
+            callable, or ``schema_name`` is not a transform-only slot.
+    """
+    errors = _transform_only_errors(
+        source_schema, common_schema, to_common, from_common, schema_name
+    )
+    if errors:
+        raise PluginDefinitionError(schema_name or "transform_schema", errors)
+    return TransformOnlySchema(
+        source_schema=source_schema,
+        common_schema=common_schema,
+        to_common=_validate_output(to_common, common_schema),
+        from_common=_validate_output(from_common, source_schema),
+        schema_name=schema_name,
+    )

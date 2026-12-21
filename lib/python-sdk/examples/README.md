@@ -109,8 +109,8 @@ None
 `examples/plugins.py` is a single, self-contained file that both **defines** the
 example plugins and **validates** them. It demonstrates every authoring scenario
 (custom fields + mappings, custom fields + hand-written functions, mappings with no
-custom fields, schema-only, and a realistic combined grants.gov plugin) plus
-bidirectional round-trips. There is no build step — run it directly:
+custom fields, schema-only, a realistic combined grants.gov plugin, and a
+transform-only `Organization` slot) plus bidirectional round-trips. There is no build step — run it directly:
 
 ```bash
 cd lib/python-sdk
@@ -140,6 +140,10 @@ grants.gov -- custom fields + transform with a custom handler
   [PASS] title mapped
   [PASS] compositeLabel joined via custom handler
   [PASS] from_common -> validated source instance
+Scenario 6 -- transform-only Organization slot
+  [PASS] no transform errors
+  [PASS] name mapped
+  [PASS] from_common round-trips
 ```
 
 See the [extensions README](../common_grants_sdk/extensions/README.md) for the full
@@ -236,6 +240,9 @@ poetry run python -m examples.typed_awards
 Its negative type fixtures, `examples/typed_awards_failures.py`, are checked by
 `make check-award-fixtures` (one pyright error per `# EXPECT-ERROR` marker, like
 `make check-fixtures` above).
+
+The plugin schema slots have their own negative type fixtures,
+`examples/typed_plugin_slots_failures.py`, checked by `make check-slot-fixtures`.
 
 
 ## Configuration
