@@ -216,7 +216,7 @@ def define_plugin(
         PluginDefinitionError: If a slot name is not a known schema slot, an
             extensible slot does not hold a schema extension or holds one whose
             ``schema_name`` does not match its attribute name, or a transform-only
-            slot holds anything but a well-formed ``TransformOnlySchema`` for it.
+            slot holds anything but a well-formed ``TransformOnlySchema``.
         FilterError: If ``routes`` registers a filter whose value type is not a known
             filter value model (validated here so the author catches it at definition,
             not the consumer at ``get_client``).
@@ -253,7 +253,7 @@ def define_plugin(
 
 def _transform_slot_errors(name: str, entry: Any) -> list[str]:
     """Check one transform-only slot: ``None`` (omitted) or a well-formed
-    ``TransformOnlySchema`` whose ``schema_name``, if set, is this slot."""
+    ``TransformOnlySchema``."""
     if entry is None:
         return []
     if not isinstance(entry, TransformOnlySchema):
@@ -262,19 +262,12 @@ def _transform_slot_errors(name: str, entry: Any) -> list[str]:
             f"TransformOnlySchema built by transform_schema(...), not "
             f"{type(entry).__name__}"
         ]
-    errors = [
+    return [
         f"schemas.{name}: {e}"
         for e in _transform_only_errors(
             entry.source_schema,
             entry.common_schema,
             entry.to_common,
             entry.from_common,
-            entry.schema_name,
         )
     ]
-    if entry.schema_name is not None and entry.schema_name != name:
-        errors.append(
-            f"schemas.{name}: holds the {entry.schema_name!r} transform-only "
-            f"schema; the attribute name must match the schema name"
-        )
-    return errors

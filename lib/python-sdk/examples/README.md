@@ -109,8 +109,9 @@ None
 `examples/plugins.py` is a single, self-contained file that both **defines** the
 example plugins and **validates** them. It demonstrates every authoring scenario
 (custom fields + mappings, custom fields + hand-written functions, mappings with no
-custom fields, schema-only, a realistic combined grants.gov plugin, and a
-transform-only `Organization` slot) plus bidirectional round-trips. There is no build step — run it directly:
+custom fields, schema-only, a realistic combined grants.gov plugin, and the
+transform-only `Organization` and `Competition` slots) plus bidirectional
+round-trips. There is no build step — run it directly:
 
 ```bash
 cd lib/python-sdk
@@ -140,10 +141,13 @@ grants.gov -- custom fields + transform with a custom handler
   [PASS] title mapped
   [PASS] compositeLabel joined via custom handler
   [PASS] from_common -> validated source instance
-Scenario 6 -- transform-only Organization slot
-  [PASS] no transform errors
-  [PASS] name mapped
-  [PASS] from_common round-trips
+Scenario 6 -- transform-only Organization and Competition slots
+  [PASS] organization: no transform errors
+  [PASS] organization: name mapped
+  [PASS] organization: from_common round-trips
+  [PASS] competition: no transform errors
+  [PASS] competition: title mapped
+  [PASS] competition: from_common round-trips
 ```
 
 See the [extensions README](../common_grants_sdk/extensions/README.md) for the full

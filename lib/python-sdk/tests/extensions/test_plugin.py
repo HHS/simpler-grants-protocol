@@ -280,7 +280,6 @@ def _competition() -> TransformOnlySchema[SourceCompetition, CommonCompetition]:
         from_common=lambda c: TransformResult(
             result={"comp_title": c.title}, errors=[]
         ),
-        schema_name="Competition",
     )
 
 
@@ -400,13 +399,6 @@ def test_transform_schema_rejects_malformed_definitions():
     ]
 
 
-def test_transform_schema_rejects_unknown_schema_name():
-    with pytest.raises(PluginDefinitionError, match="not a transform-only slot"):
-        _organization(schema_name="Form")
-    with pytest.raises(PluginDefinitionError, match="not a transform-only slot"):
-        _organization(schema_name="Opportunity")
-
-
 def test_define_plugin_rejects_unknown_slot_name():
     @dataclass
     class WithForm(PluginSchemas):
@@ -455,22 +447,6 @@ def test_define_plugin_rejects_hand_built_malformed_transform_entry():
     with pytest.raises(PluginDefinitionError) as exc:
         define_plugin(PluginSchemas(Organization=bad_entry), meta=_meta())
     assert exc.value.errors == ["schemas.Organization: `to_common` must be callable"]
-
-
-def test_define_plugin_rejects_mismatched_transform_schema_name():
-    competition = _competition()  # pinned to the Competition slot
-    with pytest.raises(PluginDefinitionError) as exc:
-        define_plugin(PluginSchemas(Organization=competition), meta=_meta())
-    assert exc.value.errors == [
-        "schemas.Organization: holds the 'Competition' transform-only schema; "
-        "the attribute name must match the schema name"
-    ]
-
-
-def test_matching_transform_schema_name_is_accepted():
-    organization = _organization(schema_name="Organization")
-    plugin = define_plugin(PluginSchemas(Organization=organization), meta=_meta())
-    assert plugin.schemas.Organization.schema_name == "Organization"
 
 
 def test_transform_slots_need_no_custom_fields_and_registry_is_unchanged():
