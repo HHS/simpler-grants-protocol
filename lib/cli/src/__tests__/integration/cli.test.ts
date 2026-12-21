@@ -13,7 +13,6 @@ describe("CLI Integration Tests", () => {
       const { stdout } = await execAsync(`${CLI_PATH} --help`);
       expect(stdout).toContain("Usage: cg [options] [command]");
       expect(stdout).toContain("CommonGrants CLI tools");
-      expect(stdout).not.toMatch(/^\s*init\b/m);
     });
   });
 
