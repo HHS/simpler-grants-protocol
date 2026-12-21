@@ -490,6 +490,25 @@ describe("Client version negotiation", () => {
       expect(response.status).toBe(400);
     });
 
+    it("preserves the error body on a non-version 400 through a resource call", async () => {
+      const oppId = "ac201443-5480-4e36-9799-a39765225153";
+      const body = { status: 400, message: "Bad request", errors: [{ field: "id" }] };
+      server.use(
+        http.get(`/common-grants/opportunities/${oppId}`, () =>
+          HttpResponse.json(body, { status: 400 })
+        )
+      );
+
+      const client = new Client({ baseUrl: BASE_URL, version: "0.4.0" });
+      const error = await client.opportunities.get(oppId).catch(e => e);
+
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error).not.toBeInstanceOf(VersionError);
+      expect(error.status).toBe(400);
+      expect(error.error).toEqual(body);
+      expect(error.message).toBe(`Failed to get opportunity ${oppId}: 400 Bad request`);
+    });
+
     it("does not throw a VersionError on a non-JSON 406 body", async () => {
       server.use(
         http.get("/common-grants/opportunities", () => HttpResponse.text("nope", { status: 406 }))
@@ -672,7 +691,7 @@ describe("Client version negotiation", () => {
       await expect(client.getVersions()).rejects.toThrow("Failed to get versions: 500");
     });
 
-    it("rejects with a plain Error, not a VersionError, on a version-error body", async () => {
+    it("rejects with an ApiError, not a VersionError, on a version-error body", async () => {
       server.use(
         http.get("/common-grants/versions", () =>
           HttpResponse.json(
