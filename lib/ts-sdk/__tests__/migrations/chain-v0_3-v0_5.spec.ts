@@ -23,7 +23,8 @@ const orgId = "3fa85f64-5717-4562-b3fc-2c963f66afa6";
 type OrganizationV03 = Parameters<typeof v0_3ToV0_5.schemas.Organization.toCommon>[0];
 type OrganizationV05 = Parameters<typeof v0_3ToV0_5.schemas.Organization.fromCommon>[0];
 
-// An organization as a 0.3.0 system stores it.
+// An organization as a 0.3.0 system stores it. 0.3.0 writes the EIN as
+// `12-3456789` and 0.4.0 onward as `123456789`; the first step converts it.
 const v03Organization: OrganizationV03 = {
   id: orgId,
   name: "Acme Research Institute",
@@ -102,14 +103,15 @@ describe("chainMigrations(v0_3ToV0_4, v0_4ToV0_5)", () => {
     it("moves ein, uei and duns into identifiers across both steps", () => {
       const { result, errors } = v0_3ToV0_5.schemas.Organization.toCommon(v03Organization);
 
-      expect(result.identifiers).toEqual({
-        "org:us:ein": { id: "123456789" },
-        "org:us:uei": { id: "AB1234567890" },
-        "org:xi:duns": { id: "123456789" },
+      expect(result).toStrictEqual({
+        id: orgId,
+        name: "Acme Research Institute",
+        identifiers: {
+          "org:us:ein": { id: "123456789" },
+          "org:us:uei": { id: "AB1234567890" },
+          "org:xi:duns": { id: "123456789" },
+        },
       });
-      expect(result).not.toHaveProperty("ein");
-      expect(result).not.toHaveProperty("uei");
-      expect(result).not.toHaveProperty("duns");
       expect(errors).toEqual([]);
     });
   });
@@ -122,9 +124,7 @@ describe("chainMigrations(v0_3ToV0_4, v0_4ToV0_5)", () => {
     it("restores the 0.3.0 organization and reports the dropped aliases", () => {
       const { result, errors } = v0_3ToV0_5.schemas.Organization.fromCommon(v05Organization);
 
-      expect(result).toEqual(v03Organization);
-      expect(result).not.toHaveProperty("aliases");
-      expect(result).not.toHaveProperty("identifiers");
+      expect(result).toStrictEqual(v03Organization);
       expect(errors).toHaveLength(1);
       expect(errors[0]).toMatchObject({ code: "migration.dropped", path: "aliases" });
     });
