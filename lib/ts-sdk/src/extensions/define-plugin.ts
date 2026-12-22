@@ -25,6 +25,7 @@ import { buildClientForPlugin } from "../client/resources/builder.js";
 import type { BuiltClient } from "../client/resources/builder.js";
 import type { ClientConfig } from "../client/config.js";
 import type { AuthMethod } from "../client/auth.js";
+import type { ProtocolVersion } from "../migrations/types.js";
 
 // ############################################################################
 // Public types - PluginSchemasInput, DefinePluginOptions, Plugin
@@ -64,6 +65,12 @@ type NoUnknownSlots<T> = string extends keyof T
 export interface DefinePluginOptions<T extends PluginSchemasInput = PluginSchemasInput> {
   /** Optional plugin identity and capability declaration. */
   meta?: PluginMeta;
+  /**
+   * Protocol version the plugin is bound to (ADR 0033). Mirrored onto
+   * `meta.protocolVersion` when `meta` is supplied; `meta` is never created
+   * for it. May instead be given as `meta.protocolVersion`.
+   */
+  protocolVersion?: ProtocolVersion;
   /**
    * Per-object input — `sourceSchema`, `customFields` specs, declarative
    * `mappings`, and `toCommon` / `fromCommon` callables — for each extensible model.
@@ -111,6 +118,7 @@ export interface DefinePluginOptions<T extends PluginSchemasInput = PluginSchema
  *   `sourceSchema`, `toCommon`, and `fromCommon` for each extensible model, plus
  *   each declared transform-only slot (`Organization`, `Competition`)
  * - `meta` — plugin identity passed through from options
+ * - `protocolVersion`: the protocol version the plugin is bound to, if declared
  * - `routes` — route-keyed custom filter declarations; when defined `as const`, the
  *   literal `filterType` values are preserved so that `TypedConsumerFilters`
  *   can narrow call-site filter keys, operators, and value shapes.
@@ -125,6 +133,8 @@ export interface Plugin<
 > {
   schemas: PluginSchemas<T>;
   meta?: PluginMeta;
+  /** Protocol version the plugin is bound to, if declared. */
+  protocolVersion?: ProtocolVersion;
   /** Route-keyed custom filter declarations, passed through unchanged from `DefinePluginOptions.routes`. */
   routes?: TRoutes;
   /**
@@ -183,8 +193,8 @@ function wrapWithSchemaValidation<TIn, TOut>(
  * Declared transform-only slots are then compiled from their author-supplied
  * `commonSchema` and `sourceSchema`, with both transform outputs validated.
  *
- * @param options - Options containing `schemas` (per-object input) and optional `meta`
- * @returns A `Plugin` with `.schemas` and optional `.meta`
+ * @param options - Options containing `schemas` (per-object input), optional `meta`, and optional `protocolVersion`
+ * @returns A `Plugin` with `.schemas`, optional `.meta`, and optional `.protocolVersion`
  *
  * @example
  * ```typescript
@@ -214,6 +224,18 @@ export function definePlugin<
   options: DefinePluginOptions<T> & { schemas?: NoUnknownSlots<T>; routes?: TRoutes }
 ): Plugin<T, TRoutes> {
   const { meta, schemas: schemasInput, routes } = options;
+
+  if (
+    options.protocolVersion !== undefined &&
+    meta?.protocolVersion !== undefined &&
+    options.protocolVersion !== meta.protocolVersion
+  ) {
+    throw new Error(
+      `definePlugin: protocolVersion "${options.protocolVersion}" conflicts with ` +
+        `meta.protocolVersion "${meta.protocolVersion}".`
+    );
+  }
+  const protocolVersion = options.protocolVersion ?? meta?.protocolVersion;
 
   // Runtime backstop for plain-JS authors: a misspelled route or an invalid
   // filter registration throws here, at the definition site.
@@ -337,7 +359,12 @@ export function definePlugin<
   // The second generic TRoutes preserves the literal routes type from `as const` calls.
   const plugin = {
     schemas,
-    meta,
+    // Copy rather than mutate so the caller's meta object stays unchanged.
+    meta:
+      meta && protocolVersion !== undefined && meta.protocolVersion === undefined
+        ? { ...meta, protocolVersion }
+        : meta,
+    protocolVersion,
     routes,
     getClient(config?: ClientConfig & { auth?: AuthMethod }) {
       return buildClientForPlugin(plugin, config);
