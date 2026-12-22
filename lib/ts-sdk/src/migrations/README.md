@@ -17,7 +17,7 @@ const CompetitionV0_5 = z.object({
   opportunity: z.object({ id: z.string(), title: z.string() }),
 });
 
-export const v0_4ToV0_5 = defineMigration({
+export const myV0_4ToV0_5 = defineMigration({
   from: "0.4.0",
   to: "0.5.0",
   schemas: {
@@ -49,10 +49,10 @@ export const v0_4ToV0_5 = defineMigration({
 });
 
 // Without a resolver: one `migration.unresolved` error at `opportunity.title`.
-v0_4ToV0_5.schemas.Competition.toCommon({ id: "c1", opportunityId: "o1" });
+myV0_4ToV0_5.schemas.Competition.toCommon({ id: "c1", opportunityId: "o1" });
 
 // With one: no errors.
-v0_4ToV0_5.schemas.Competition.toCommon(
+myV0_4ToV0_5.schemas.Competition.toCommon(
   { id: "c1", opportunityId: "o1" },
   { resolvers: { opportunity: id => ({ id, title: "Opportunity title" }) } }
 );
