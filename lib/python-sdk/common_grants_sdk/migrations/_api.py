@@ -28,7 +28,7 @@ from ._types import (
     ProtocolVersion,
     _Stage,
 )
-from ._validation import run_stages
+from ._validation import raised_message, run_stages
 
 if TYPE_CHECKING:
     from ..client.auth import Auth
@@ -442,7 +442,7 @@ def _call_plugin(
             result={},
             errors=[
                 TransformError(
-                    f"{label} raised {exc!r}",
+                    raised_message(label, exc),
                     source_value=record,
                     cause=exc,
                 )

@@ -15,7 +15,15 @@ from typing import Annotated, Any, Literal, Optional, Union
 from uuid import UUID, uuid4
 
 import pytest
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    computed_field,
+    field_serializer,
+    model_validator,
+)
 
 from common_grants_sdk.client.client import Client
 from common_grants_sdk.client.config import Config
@@ -1462,7 +1470,10 @@ class TestResolvers:
         out = _org_step(reports_a).schemas.Organization.to_common(
             {"name": "A"}, MigrationContext(resolvers=Resolvers(opportunity=resolver))
         )
-        assert [(e.source_value, e.cause) for e in out.errors] == [(a, None), (b, boom)]
+        assert [(e.path, e.source_value, e.cause) for e in out.errors] == [
+            ("opportunity.title", a, None),
+            ("opportunity.title", b, boom),
+        ]
 
     def test_repeated_lookup_of_one_key_is_reported_once(self) -> None:
         key = uuid4()
@@ -1610,31 +1621,65 @@ class TestResolvers:
             ("opportunity.title", looked_up, boom),
         ]
 
-    def test_extra_failures_beyond_step_errors_are_synthesized(self) -> None:
-        boom = RuntimeError("down")
-        a, b = uuid4(), uuid4()
+    @pytest.mark.parametrize("raw_id", [str(OPP_ID).upper(), OPP_ID.hex])
+    def test_raw_id_at_a_nested_path_is_reported_once(self, raw_id: str) -> None:
+        boom = LookupError("index offline")
+        path = "competitions[0].opportunity.title"
+        out = self._report(raw_id, [path], boom)
+        assert [(e.path, e.cause) for e in out.errors] == [(path, boom)]
 
-        def resolver(opp_id: UUID) -> OppRef | None:
-            if opp_id == b:
+    def test_every_error_for_a_failed_key_gets_the_cause(self) -> None:
+        boom = LookupError("index offline")
+        paths = [f"competitions[{i}].opportunity.title" for i in range(2)]
+        out = self._report(OPP_ID, paths, boom)
+        assert [(e.path, e.cause) for e in out.errors] == [(p, boom) for p in paths]
+
+    def _report(
+        self, source_value: Any, paths: list[str], boom: Exception
+    ) -> TransformResult[Any]:
+        """Run a step whose one lookup raises ``boom``, reported at ``paths``."""
+
+        def raising(opp_id: UUID) -> OppRef | None:
+            raise boom
+
+        def step(record: Any, context: MigrationContext | None = None) -> Any:
+            assert context is not None and context.resolvers.opportunity is not None
+            context.resolvers.opportunity(OPP_ID)
+            errors = [
+                TransformError(
+                    "unresolved",
+                    code="migration.unresolved",
+                    path=path,
+                    source_value=source_value,
+                )
+                for path in paths
+            ]
+            return TransformResult(result={"name": "A"}, errors=errors)
+
+        return _org_step(step).schemas.Organization.to_common(
+            {"name": "A"}, MigrationContext(resolvers=Resolvers(opportunity=raising))
+        )
+
+    def test_exception_on_a_repeated_lookup_is_kept(self) -> None:
+        boom = LookupError("index offline")
+        calls: list[UUID] = []
+
+        def flaky(opp_id: UUID) -> OppRef | None:
+            calls.append(opp_id)
+            if len(calls) > 1:
                 raise boom
             return None
 
-        def step_fn(record: Any, context: MigrationContext | None = None) -> Any:
+        def repeats(record: Any, context: MigrationContext | None = None) -> Any:
             assert context is not None and context.resolvers.opportunity is not None
-            context.resolvers.opportunity(a)
-            context.resolvers.opportunity(b)
-            only_a = TransformError(
-                "unresolved", code="migration.unresolved", path="x", source_value=a
-            )
-            return TransformResult(result={"name": "A"}, errors=[only_a])
+            context.resolvers.opportunity(OPP_ID)
+            context.resolvers.opportunity(OPP_ID)
+            return TransformResult(result={"name": "A"}, errors=[])
 
-        out = _org_step(step_fn).schemas.Organization.to_common(
-            {"name": "A"}, MigrationContext(resolvers=Resolvers(opportunity=resolver))
+        out = _org_step(repeats).schemas.Organization.to_common(
+            {"name": "A"}, MigrationContext(resolvers=Resolvers(opportunity=flaky))
         )
-        assert [(e.path, e.source_value, e.cause) for e in out.errors] == [
-            ("x", a, None),
-            ("opportunity.title", b, boom),
-        ]
+        assert [e.cause for e in out.errors] == [boom]
 
     def test_resolvers_none_is_no_resolvers(self) -> None:
         out = make_v4_v5().schemas.Competition.to_common(
@@ -1715,3 +1760,122 @@ def test_defaults_on_a_returned_model_are_kept() -> None:
     assert isinstance(person, Person)
     # An unset optional stays absent rather than becoming an explicit null.
     assert "nickname" not in person.model_fields_set
+
+
+class Award(_Wire):
+    """Serializes to something its own schema rejects."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    note: str = Field(exclude=True)
+    amount: int
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def label(self) -> str:
+        return f"award {self.amount}"
+
+    @field_serializer("amount")
+    def _dollars(self, value: int) -> str:
+        return f"${value}"
+
+
+class AwardList(_Wire):
+    lead_award: Award = Field(alias="leadAward")
+    others: list[Award]
+
+
+def _award_step(upgrade: Any) -> Migration[MigrationSchemas]:
+    return define_migration(
+        from_version="0.4.0",
+        to_version="0.5.0",
+        schemas={
+            "Awards": MigrationObjectInput(
+                from_schema=OrgV3,
+                to_schema=AwardList,
+                upgrade=upgrade,
+                downgrade=identity,
+            )
+        },
+    )
+
+
+def test_valid_model_passes_whatever_its_serializers_do() -> None:
+    returned = AwardList(
+        leadAward=Award(note="a", amount=1), others=[Award(note="b", amount=2)]
+    )
+    step = _award_step(lambda r, context=None: TransformResult(returned, errors=[]))
+    out = step.schemas.Awards.to_common({"name": "A"})
+    assert out.errors == []
+    assert out.result == returned
+
+
+def test_invalid_values_in_a_returned_model_are_still_reported() -> None:
+    bad = Award.model_construct(note="a", amount="many")  # type: ignore[arg-type]
+    returned = AwardList.model_construct(lead_award=bad, others=[])
+    step = _award_step(lambda r, context=None: TransformResult(returned, errors=[]))
+    out = step.schemas.Awards.to_common({"name": "A"})
+    assert [e.path for e in out.errors] == ["leadAward.amount"]
+    # The partial result keeps the excluded field and the raw value.
+    assert out.result["leadAward"] == {"note": "a", "amount": "many"}
+
+
+class _Secret(BaseModel):
+    tax_id: int
+
+
+def _quotes_data(*args: Any, **kwargs: Any) -> Any:
+    _Secret.model_validate({"tax_id": "123-45-6789"})
+
+
+class _RaisingValidator(_Wire):
+    name: str
+
+    @model_validator(mode="before")
+    @classmethod
+    def _check(cls, data: Any) -> Any:
+        raise KeyError("123-45-6789")
+
+
+def test_messages_leave_exception_text_on_cause() -> None:
+    record = {"name": "A"}
+    lookup = MigrationContext(resolvers=Resolvers(opportunity=_quotes_data))
+
+    def looks_up(record: Any, context: MigrationContext | None = None) -> Any:
+        assert context is not None and context.resolvers.opportunity is not None
+        context.resolvers.opportunity(OPP_ID)
+        return TransformResult(result=record, errors=[])
+
+    validates = define_migration(
+        from_version="0.3.0",
+        to_version="0.4.0",
+        schemas={
+            "Organization": MigrationObjectInput(
+                from_schema=_RaisingValidator,
+                to_schema=_RaisingValidator,
+                upgrade=identity,
+                downgrade=identity,
+            )
+        },
+    )
+    plugin = Plugin(
+        schemas=StubSchemas(
+            Organization=_SourceEntry(to_common=_quotes_data, from_common=_quotes_data)
+        ),
+        routes=PluginRoutes(),
+        meta=PluginMeta(name="acme", source_system="acme"),
+        protocol_version="0.3.0",
+    )
+    attached = with_migration(plugin, _org_step(identity))
+    outs = [
+        _org_step(_quotes_data).schemas.Organization.to_common(record),
+        _org_step(looks_up).schemas.Organization.to_common(record, lookup),
+        validates.schemas.Organization.to_common(record),
+        attached.Organization.to_common(record),
+    ]
+    assert [len(out.errors) for out in outs] == [1, 1, 2, 1]
+    for error in (e for out in outs for e in out.errors):
+        assert error.cause is not None
+        assert "123-45-6789" in str(error.cause)
+        assert type(error.cause).__name__ in str(error)
+        assert "123-45-6789" not in str(error)

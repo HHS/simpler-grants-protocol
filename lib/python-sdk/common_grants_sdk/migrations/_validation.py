@@ -11,8 +11,9 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Callable, Sequence
 from typing import Any
+from uuid import UUID
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, RootModel, ValidationError
 
 from ..extensions.types import TransformError, TransformResult
 from ._paths import format_validation_path, is_covered_by
@@ -79,24 +80,33 @@ def _attach_resolver_failures(
 ) -> None:
     """Give each resolver failure its own ``migration.unresolved`` error.
 
-    Repeated failures for one key count once. Each failure, raising or
-    ``None``-returning, pairs with one unpaired ``migration.unresolved`` error the
-    step reported: first one whose ``source_value`` is the lookup key, then one at
+    Repeated failures for one key count once, keeping the first exception. Each
+    failure, raising or ``None``-returning, pairs with one unpaired
+    ``migration.unresolved`` error the step reported: first one whose ``source_value`` is the lookup key, then one at
     the path the resolver fills, whatever its ``source_value`` (a step may report
     the raw ID it parsed the key from), then, in order, the next one with no
     ``source_value``. Any other error is about something else and is never paired.
-    A paired error takes the raised exception, if any, as ``cause``. A failure left
-    without a step error gets a synthesized one, so a failed lookup is never silent.
+    A paired error takes the raised exception, if any, as ``cause``, and so does
+    every further error reported for the same key. A failure left without a step
+    error gets a synthesized one, so a failed lookup is never silent.
     """
     if not failures:
         return
     unpaired = [e for e in errors if getattr(e, "code", None) == _UNRESOLVED]
     distinct: list[_ResolverFailure] = []
     for failure in failures:
-        if not any(
-            f.name == failure.name and _same_key(f.key, failure.key) for f in distinct
-        ):
-            distinct.append(failure)
+        seen = next(
+            (
+                f
+                for f in distinct
+                if f.name == failure.name and _same_key(f.key, failure.key)
+            ),
+            None,
+        )
+        if seen is None:
+            distinct.append(dataclasses.replace(failure))
+        elif seen.exc is None:
+            seen.exc = failure.exc
     leftover: list[_ResolverFailure] = []
     for failure in distinct:
         match = next(
@@ -108,6 +118,13 @@ def _attach_resolver_failures(
         unpaired.remove(match)
         if failure.exc is not None and match.cause is None:
             match.cause = failure.exc
+    # A step may report one failed key at several paths.
+    for error in list(unpaired):
+        same = next((f for f in distinct if _same_key(error.source_value, f.key)), None)
+        if same is not None:
+            unpaired.remove(error)
+            if same.exc is not None and error.cause is None:
+                error.cause = same.exc
     for failure in leftover:
         path = _RESOLVER_PATHS.get(failure.name)
         match = next((e for e in unpaired if path and e.path == path), None) or next(
@@ -119,13 +136,13 @@ def _attach_resolver_failures(
                 match.cause = failure.exc
             continue
         reason = (
-            f"resolver raised {failure.exc!r}"
+            raised_message("resolver", failure.exc)
             if failure.exc is not None
             else "resolver returned no value"
         )
         errors.append(
             TransformError(
-                f"could not resolve {failure.name} {failure.key!r}: {reason}",
+                f"could not resolve {failure.name}: {reason}",
                 code=_UNRESOLVED,
                 path=path,
                 source_value=failure.key,
@@ -138,9 +155,18 @@ def _same_key(value: Any, key: Any) -> bool:
     if value is None:
         return False
     try:
-        return bool(value == key) or str(value) == str(key)
+        return bool(value == key) or _canonical(value) == _canonical(key)
     except Exception:
         return False
+
+
+def _canonical(key: Any) -> str:
+    """``str(key)``, or the standard form of a UUID however it was written."""
+    text = str(key)
+    try:
+        return str(UUID(text))
+    except ValueError:
+        return text
 
 
 def _target_paths(errors: Sequence[TransformError]) -> list[str]:
@@ -193,16 +219,48 @@ def _drop_unset_nones(full: Any, set_only: Any) -> Any:
     return full
 
 
+def _field_values(value: Any) -> Any:
+    """``value`` with each model replaced by its field values, keyed by wire name.
+
+    Unlike ``model_dump``, it keeps excluded fields, leaves out computed ones and
+    ignores custom serializers, so a valid model stays valid when read back. Unset
+    ``None`` values are left out, as in ``_as_input``.
+    """
+    if isinstance(value, RootModel):
+        return _field_values(value.root)
+    if isinstance(value, BaseModel):
+        values = {
+            (field.serialization_alias or name): _field_values(getattr(value, name))
+            for name, field in type(value).model_fields.items()
+            if name in value.__dict__
+            and (value.__dict__[name] is not None or name in value.model_fields_set)
+        }
+        return {**values, **_field_values(value.model_extra or {})}
+    if isinstance(value, dict):
+        return {key: _field_values(item) for key, item in value.items()}
+    if type(value) in (list, tuple):
+        return type(value)(_field_values(item) for item in value)
+    return value
+
+
+def raised_message(what: str, exc: BaseException) -> str:
+    """An error message naming only the exception's type.
+
+    The exception's own text can quote applicant data, so it stays on ``cause``.
+    """
+    return f"{what} raised {type(exc).__name__}"
+
+
 def _validate_output(
     raw: Any, model: type[Any], reported: Sequence[str]
 ) -> tuple[Any, list[TransformError]]:
     """Validate ``raw`` into ``model``.
 
     On success, returns the validated model. On failure, returns ``raw`` as a
-    ``dict`` with no fields stripped (a model is dumped by wire name, extras
+    ``dict`` with no fields stripped (a model's fields go by wire name, extras
     included), and the failures not at or below a ``reported`` path.
     """
-    data = _as_input(raw)
+    data = _field_values(raw) if isinstance(raw, model) else _as_input(raw)
     try:
         return model.model_validate(data), []
     except ValidationError as exc:
@@ -212,7 +270,11 @@ def _validate_output(
         ]
         return data, kept
     except Exception as exc:  # a validator that raises something else
-        return data, [TransformError(str(exc), source_value=data, cause=exc)]
+        return data, [
+            TransformError(
+                raised_message("output validation", exc), source_value=data, cause=exc
+            )
+        ]
 
 
 def run_stage(
@@ -241,7 +303,13 @@ def run_stage(
             # Continue on the unparsed input; the failures carry no code.
             errors.extend(_parse_errors(exc, stage.in_schema))
         except Exception as exc:
-            errors.append(TransformError(str(exc), source_value=record, cause=exc))
+            errors.append(
+                TransformError(
+                    raised_message("input validation", exc),
+                    source_value=record,
+                    cause=exc,
+                )
+            )
 
     guarded, failures = _guard(context)
     try:
@@ -251,7 +319,7 @@ def run_stage(
         _attach_resolver_failures(failures, errors)
         errors.append(
             TransformError(
-                f"migration step {stage.step} raised {exc!r}",
+                raised_message(f"migration step {stage.step}", exc),
                 handler=stage.step,
                 source_value=record,
                 cause=exc,
