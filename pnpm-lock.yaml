@@ -75,7 +75,6 @@ catalogs:
       version: 4.1.12
 
 overrides:
-  postcss-nested@6.2.0>postcss-selector-parser: '>=7.1.6 <8'
   undici@>=7 <7.30.1: ^7.30.1
   eslint>minimatch@<11.0.8: '>=11.0.8 <12'
   '@eslint/config-array>minimatch@<11.0.8': '>=11.0.8 <12'
@@ -4533,6 +4532,10 @@ packages:
     engines: {node: '>=12.0'}
     peerDependencies:
       postcss: ^8.2.14
+
+  postcss-selector-parser@6.1.6:
+    resolution: {integrity: sha512-BK87/Qgti3DIcgS2PaCVoteFIkjIFvCJBizZDIVSjdlFNg4Jv+SRqbN2JONb/qQUH4ZFqfXYF+izg15W2HVRvA==}
+    engines: {node: '>=4'}
 
   postcss-selector-parser@7.2.1:
     resolution: {integrity: sha512-GwxlMgTTXwIom+ebC7an3k6RaJDwklRQQnfiXsLPGicu8FYV/k/+1/9YY2OU2+r938H2t4X0TDxoif+HP2rjzQ==}
@@ -9835,7 +9838,11 @@ snapshots:
   postcss-nested@6.2.0(postcss@8.5.33):
     dependencies:
       postcss: 8.5.33
-      postcss-selector-parser: 7.2.1
+      postcss-selector-parser: 6.1.6
+
+  postcss-selector-parser@6.1.6:
+    dependencies:
+      util-deprecate: 1.0.2
 
   postcss-selector-parser@7.2.1:
     dependencies:

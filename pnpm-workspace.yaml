@@ -42,9 +42,6 @@ catalogs:
     vitest: ^4.1.12
 
 overrides:
-  # No patched postcss-selector-parser 6.x exists, so this crosses postcss-nested's
-  # ^6 range on purpose. Delete once the lockfile has no postcss-nested 6.2.0.
-  'postcss-nested@6.2.0>postcss-selector-parser': '>=7.1.6 <8'
   # miniflare (via wrangler and @cloudflare/vite-plugin) and @scalar/json-magic 0.13
   # pin undici 7.x below the patched 7.30.1. Delete once neither pins undici <7.30.1.
   'undici@>=7 <7.30.1': '^7.30.1'
