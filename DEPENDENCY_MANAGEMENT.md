@@ -134,7 +134,7 @@ When the audit step in the daily sweep fails it opens an issue labeled `audit-sw
 
 The Python template is non-blocking because it is manually maintained (see [Maintenance tiers](#maintenance-tiers)) — no automated PR is queued to fix what a blocking audit would flag.
 
-**Advisories with no upstream fix.** The default remedy is a version floor in `pnpm-workspace.yaml` under `overrides:`. Bound the floor to the affected major line (`'>=1.20.6 <2'`); an unbounded floor lets pnpm satisfy it with the next major. Drop a floor once the parents' own ranges resolve at or above it. Reach for an audit ignore when no patched version exists anywhere, or when an urgent release cannot wait for one; in the urgent case add the entry in the release PR and open the follow-up that removes it, since the ignore also silences the daily sweep for that advisory until it is gone:
+**Advisories with no upstream fix.** The default remedy is a version floor in `pnpm-workspace.yaml` under `overrides:`. Bound the floor to the affected major line (`'>=1.20.6 <2'`); an unbounded floor lets pnpm satisfy it with the next major. Drop a floor once the parents' own ranges resolve at or above it. When an urgent release cannot wait for a fix, read the audit results and [start the release manually](lib/README.md#re-running-a-failed-publish) rather than adding an audit ignore, which would also silence the daily sweep for that advisory. Reach for an ignore only when no patched version exists anywhere:
 
 ```yaml
 audit:
