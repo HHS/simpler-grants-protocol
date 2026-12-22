@@ -16,7 +16,8 @@ from typing import Annotated, Any, Union, get_args, get_origin, get_type_hints
 
 from pydantic import BaseModel
 
-_IDENTIFIER = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]*\Z")
+# ``$`` counts as identifier-safe (``$schema``), matching the TypeScript SDK's paths.
+_IDENTIFIER = re.compile(r"\A[A-Za-z_$][A-Za-z0-9_$]*\Z")
 
 
 def _wire_name(info: Any, name: str) -> str:
@@ -101,7 +102,7 @@ def _segment(seg: str | int, first: bool) -> str:
         return f"[{seg}]"
     if _IDENTIFIER.match(seg):
         return seg if first else f".{seg}"
-    return f"[{json.dumps(seg)}]"
+    return f"[{json.dumps(seg, ensure_ascii=False)}]"
 
 
 def format_validation_path(loc: Sequence[str | int], model: Any) -> str:

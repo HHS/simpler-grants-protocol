@@ -702,6 +702,16 @@ class TestPathFormat:
             == 'forms["foo\\n"].title'
         )
 
+    def test_dollar_keys_stay_dotted(self) -> None:
+        assert format_validation_path(("$schema",), Nested) == "$schema"
+        assert format_validation_path(("$ref", "a$b_c"), None) == "$ref.a$b_c"
+
+    def test_non_ascii_keys_are_bracketed_unescaped(self) -> None:
+        assert (
+            format_validation_path(("forms", "año", "title"), Nested)
+            == 'forms["año"].title'
+        )
+
     def test_pep_563_extra_annotation_resolves(self) -> None:
         from common_grants_sdk.extensions import CustomFieldSet
 
