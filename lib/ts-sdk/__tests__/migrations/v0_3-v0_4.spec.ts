@@ -19,7 +19,6 @@ import { v0_3ToV0_4 } from "@/migrations/v0_3-v0_4/index";
 
 const orgId = "3fa85f64-5717-4562-b3fc-2c963f66afa6";
 
-// The 0.4.0 DUNS must be 9 digits, so the fixture uses a 9-digit value.
 type OrganizationV03 = Parameters<typeof v0_3ToV0_4.schemas.Organization.toCommon>[0];
 
 const v03Organization: OrganizationV03 = {
@@ -27,6 +26,7 @@ const v03Organization: OrganizationV03 = {
   name: "Acme Research Institute",
   ein: "12-3456789",
   uei: "AB1234567890",
+  // 9 digits, so the DUNS also passes the stricter 0.4.0 schema after upgrade.
   duns: "123456789",
 };
 
@@ -186,6 +186,62 @@ describe("v0_3ToV0_4", () => {
       });
     });
 
+    it("folds a second active entry into the single narrowed error", () => {
+      const allIds = [
+        { id: "123456789", status: "active" as const },
+        { id: "987654321", status: "active" as const },
+      ];
+      const { result, errors } = downgrade(withIdentifiers({ "org:us:ein": { allIds } }));
+
+      expect(result.ein).toBe("12-3456789");
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toMatchObject({
+        code: "migration.narrowed",
+        path: 'identifiers["org:us:ein"].allIds',
+        sourceValue: allIds,
+      });
+    });
+
+    it.each([
+      ["uei", "org:us:uei", "AB1234567890", "CD1234567890"],
+      ["duns", "org:xi:duns", "123456789", "987654321"],
+    ] as const)(
+      "narrows %s from allIds and copies the value verbatim",
+      (field, code, kept, other) => {
+        const allIds = [
+          { id: other, status: "archived" as const },
+          { id: kept, status: "active" as const },
+        ];
+        const { result, errors } = downgrade(withIdentifiers({ [code]: { allIds } }));
+
+        expect(result[field]).toBe(kept);
+        expect(errors).toHaveLength(1);
+        expect(errors[0]).toMatchObject({
+          code: "migration.narrowed",
+          path: formatPath(["identifiers", code, "allIds"]),
+        });
+      }
+    );
+
+    it.each([
+      ["uei", "org:us:uei", "AB1234567890", "CD1234567890"],
+      ["duns", "org:xi:duns", "123456789", "987654321"],
+    ] as const)(
+      "sets %s from id and drops its other allIds entries",
+      (field, code, kept, other) => {
+        const allIds = [{ id: other, status: "active" as const }];
+        const { result, errors } = downgrade(withIdentifiers({ [code]: { id: kept, allIds } }));
+
+        expect(result[field]).toBe(kept);
+        expect(errors).toHaveLength(1);
+        expect(errors[0]).toMatchObject({
+          code: "migration.dropped",
+          path: formatPath(["identifiers", code, "allIds"]),
+          sourceValue: allIds,
+        });
+      }
+    );
+
     it("drops allIds with no ein when there is no id and every entry is archived", () => {
       const allIds = [{ id: "987654321", status: "archived" as const }];
       const { result, errors } = downgrade(withIdentifiers({ "org:us:ein": { allIds } }));
@@ -305,7 +361,7 @@ describe("v0_3ToV0_4", () => {
   describe("round trips", () => {
     it("downgrading an upgraded 0.3.0 organization restores it without errors", () => {
       const { result } = upgrade(v03Organization);
-      const back = downgrade(result as OrganizationV04);
+      const back = downgrade(result);
 
       expect(back.result).toEqual(v03Organization);
       expect(back.errors).toEqual([]);
@@ -313,7 +369,7 @@ describe("v0_3ToV0_4", () => {
 
     it("upgrading a downgraded 0.4.0 organization restores it without errors", () => {
       const { result } = downgrade(v04Organization);
-      const back = upgrade(result as OrganizationV03);
+      const back = upgrade(result);
 
       expect(back.result).toEqual(v04Organization);
       expect(back.errors).toEqual([]);

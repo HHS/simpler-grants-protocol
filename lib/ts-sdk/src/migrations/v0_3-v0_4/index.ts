@@ -12,19 +12,21 @@ import type { z } from "zod";
 import { TransformError, type TransformResult } from "../../extensions/types.js";
 import { defineMigration } from "../define-migration.js";
 import { formatPath } from "../paths.js";
+import type { MigrationCode } from "../types.js";
 import { OrganizationV03Schema, OrganizationV04Schema } from "./schemas.js";
 
 type OrganizationV03 = z.infer<typeof OrganizationV03Schema>;
 type OrganizationV04 = z.infer<typeof OrganizationV04Schema>;
 
-/** The `v0.3.0` field each `v0.4.0` registry code replaces. */
-const LEGACY_FIELDS = {
-  ein: "org:us:ein",
-  uei: "org:us:uei",
-  duns: "org:xi:duns",
-} as const;
+/** Each `v0.3.0` field and the `v0.4.0` registry code that replaces it, in reporting order. */
+const LEGACY_FIELDS = [
+  ["ein", "org:us:ein"],
+  ["uei", "org:us:uei"],
+  ["duns", "org:xi:duns"],
+] as const;
 
-type LegacyField = keyof typeof LEGACY_FIELDS;
+type RegistryCode = (typeof LEGACY_FIELDS)[number][1];
+type IdentifierV04 = NonNullable<NonNullable<OrganizationV04["identifiers"]>[RegistryCode]>;
 
 // `v0.3.0` formats an EIN as `12-3456789` and `v0.4.0` as `123456789`.
 const toV04Ein = (ein: string) => ein.replace("-", "");
@@ -32,15 +34,11 @@ const toV03Ein = (ein: string) => `${ein.slice(0, 2)}-${ein.slice(2)}`;
 
 function upgradeOrganization(org: OrganizationV03): TransformResult<unknown> {
   const { ein, uei, duns, ...rest } = org;
-  const values: Record<LegacyField, string | undefined> = {
-    ein: ein === undefined ? undefined : toV04Ein(ein),
-    uei,
-    duns,
-  };
+  const values = { ein: ein === undefined ? undefined : toV04Ein(ein), uei, duns };
 
-  const identifiers: Record<string, { id: string }> = {};
-  for (const [field, code] of Object.entries(LEGACY_FIELDS)) {
-    const value = values[field as LegacyField];
+  const identifiers: Partial<Record<RegistryCode, { id: string }>> = {};
+  for (const [field, code] of LEGACY_FIELDS) {
+    const value = values[field];
     if (value !== undefined) identifiers[code] = { id: value };
   }
 
@@ -50,15 +48,13 @@ function upgradeOrganization(org: OrganizationV03): TransformResult<unknown> {
   };
 }
 
-type IdentifiersV04 = NonNullable<OrganizationV04["identifiers"]>;
-type IdentifierV04 = NonNullable<IdentifiersV04[(typeof LEGACY_FIELDS)[LegacyField]]>;
-
-function dropped(segments: string[], sourceValue: unknown, message: string): TransformError {
-  return new TransformError(message, {
-    code: "migration.dropped",
-    path: formatPath(segments),
-    sourceValue,
-  });
+function loss(
+  code: MigrationCode,
+  segments: readonly string[],
+  sourceValue: unknown,
+  message: string
+): TransformError {
+  return new TransformError(message, { code, path: formatPath(segments), sourceValue });
 }
 
 /**
@@ -67,7 +63,7 @@ function dropped(segments: string[], sourceValue: unknown, message: string): Tra
  * `allIds` entries other than `id` are reported as dropped, as is `registry`.
  */
 function downgradeIdentifier(
-  code: string,
+  code: RegistryCode,
   identifier: IdentifierV04
 ): { value?: string; errors: TransformError[] } {
   const errors: TransformError[] = [];
@@ -75,12 +71,21 @@ function downgradeIdentifier(
   const path = ["identifiers", code];
 
   if (registry !== undefined) {
-    errors.push(dropped([...path, "registry"], registry, `${code} registry has no v0.3.0 field`));
+    errors.push(
+      loss(
+        "migration.dropped",
+        [...path, "registry"],
+        registry,
+        `${code} registry has no v0.3.0 field`
+      )
+    );
   }
 
   if (id !== undefined) {
     if (allIds.some(entry => entry.id !== id)) {
-      errors.push(dropped([...path, "allIds"], allIds, `${code} allIds has no v0.3.0 field`));
+      errors.push(
+        loss("migration.dropped", [...path, "allIds"], allIds, `${code} allIds has no v0.3.0 field`)
+      );
     }
     return { value: id, errors };
   }
@@ -88,17 +93,20 @@ function downgradeIdentifier(
   const active = allIds.find(entry => entry.status === "active");
   if (active !== undefined) {
     errors.push(
-      new TransformError(`${code} reduced to its first active allIds value`, {
-        code: "migration.narrowed",
-        path: formatPath([...path, "allIds"]),
-        sourceValue: allIds,
-      })
+      loss(
+        "migration.narrowed",
+        [...path, "allIds"],
+        allIds,
+        `${code} reduced to its first active allIds value`
+      )
     );
     return { value: active.id, errors };
   }
 
   if (allIds.length > 0) {
-    errors.push(dropped([...path, "allIds"], allIds, `${code} has no active identifier`));
+    errors.push(
+      loss("migration.dropped", [...path, "allIds"], allIds, `${code} has no active identifier`)
+    );
   }
   return { errors };
 }
@@ -108,7 +116,7 @@ function downgradeOrganization(org: OrganizationV04): TransformResult<unknown> {
   const result: Record<string, unknown> = { ...rest };
   const errors: TransformError[] = [];
 
-  for (const [field, code] of Object.entries(LEGACY_FIELDS)) {
+  for (const [field, code] of LEGACY_FIELDS) {
     const identifier = identifiers?.[code];
     if (identifier === undefined) continue;
     const { value, errors: lost } = downgradeIdentifier(code, identifier);
@@ -119,7 +127,14 @@ function downgradeOrganization(org: OrganizationV04): TransformResult<unknown> {
   for (const key of ["systemId", "otherIds"] as const) {
     const value = identifiers?.[key];
     if (value !== undefined) {
-      errors.push(dropped(["identifiers", key], value, `identifiers.${key} has no v0.3.0 field`));
+      errors.push(
+        loss(
+          "migration.dropped",
+          ["identifiers", key],
+          value,
+          `identifiers.${key} has no v0.3.0 field`
+        )
+      );
     }
   }
 
