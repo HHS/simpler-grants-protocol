@@ -71,6 +71,7 @@ overrides:
   # GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr, GHSA-qx47-vpjg-465w,
   # GHSA-f3vc-4w2g-4762, GHSA-5pwf-qwq7-cwxj, and GHSA-pvqx-4ghw-x6gp are patched
   # only in domutils >=4.1.0, so this crosses css-select's domutils 3 range on
-  # purpose. css-select uses domutils only as its default adapter, and svgo passes
-  # its own. Delete once css-select resolves domutils >=4.1.0.
+  # purpose. css-select's default adapter throws with domutils 4 (isTag is gone), so
+  # this is safe only while svgo, which passes its own adapter, is the only
+  # css-select dependent. Delete once css-select resolves domutils >=4.1.0.
   'css-select>domutils@<4.1.0': '>=4.1.0 <5'
