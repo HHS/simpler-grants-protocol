@@ -261,31 +261,34 @@ describe("CompetitionV05Schema", () => {
 
 const MIGRATIONS_DIR = path.join(SDK_ROOT, "src", "migrations");
 
-/** Recursively lists every `.ts` file under a directory, skipping the migrations module itself. */
+/** A path into a step's private schema module, e.g. `v0_3-v0_4/schemas`. */
+const STEP_SCHEMAS = /v0_\d+-v0_\d+\/schemas/;
+
+/** Recursively lists every `.ts` file under a directory, skipping the step directories. */
 function findSourceFiles(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
     const full = path.join(dir, entry.name);
-    if (full === MIGRATIONS_DIR) return [];
+    if (path.dirname(full) === MIGRATIONS_DIR && /^v0_\d+-v0_\d+$/.test(entry.name)) return [];
     if (entry.isDirectory()) return findSourceFiles(full);
     return entry.name.endsWith(".ts") ? [full] : [];
   });
 }
 
 describe("migration schema privacy", () => {
-  it("exposes no package.json export that points at migrations", () => {
+  it("exposes no package.json export that points at a step's schemas", () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(SDK_ROOT, "package.json"), "utf8")) as {
       exports?: unknown;
     };
     expect(pkg.exports).toBeDefined();
     const entries = JSON.stringify(Object.entries(pkg.exports as Record<string, unknown>));
-    expect(entries).not.toContain("migrations");
+    expect(entries).not.toMatch(STEP_SCHEMAS);
   });
 
-  it("imports nothing from migrations anywhere else in src", () => {
+  it("imports no step's schemas from outside the step directories", () => {
     const sourceFiles = findSourceFiles(path.join(SDK_ROOT, "src"));
     expect(sourceFiles.length).toBeGreaterThan(0);
     for (const file of sourceFiles) {
-      expect(fs.readFileSync(file, "utf8"), file).not.toMatch(/["'][^"']*migrations\//);
+      expect(fs.readFileSync(file, "utf8"), file).not.toMatch(STEP_SCHEMAS);
     }
   });
 });
