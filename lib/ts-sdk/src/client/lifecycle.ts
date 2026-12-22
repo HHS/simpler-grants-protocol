@@ -68,17 +68,28 @@ function parseDeprecation(raw: string): VersionLifecycleDate {
   return parseHttpDate(raw);
 }
 
+const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
+
 // The three RFC 9110 HTTP-date forms; anything else is kept raw, as in the Python SDK
-const IMF_OR_RFC850_DATE = /^[A-Za-z]{3,9}, \d{2}[ -][A-Za-z]{3}[ -]\d{2,4} \d{2}:\d{2}:\d{2} GMT$/;
-const ASCTIME_DATE = /^[A-Za-z]{3} [A-Za-z]{3} [ \d]\d \d{2}:\d{2}:\d{2} \d{4}$/;
+const IMF_OR_RFC850_DATE =
+  /^[A-Za-z]{3,9}, (?<day>\d{2})(?<sep>[ -])(?<month>[A-Za-z]{3})\k<sep>(?<year>\d{2,4}) (?<time>\d{2}:\d{2}:\d{2}) GMT$/;
+const ASCTIME_DATE =
+  /^(?:mon|tue|wed|thu|fri|sat|sun) (?<month>[a-z]{3}) (?<day>[ \d]\d) (?<time>\d{2}:\d{2}:\d{2}) (?<year>\d{4})$/i;
 
 function parseHttpDate(raw: string): VersionLifecycleDate {
   const value = raw.trim();
-  let time = NaN;
-  if (IMF_OR_RFC850_DATE.test(value)) time = Date.parse(value);
-  // asctime carries no zone; HTTP-dates are always UTC
-  else if (ASCTIME_DATE.test(value)) time = Date.parse(`${value} GMT`);
-  return Number.isNaN(time) ? { raw } : { raw, date: new Date(time) };
+  const parts = (IMF_OR_RFC850_DATE.exec(value) ?? ASCTIME_DATE.exec(value))?.groups;
+  if (!parts) return { raw };
+  // Years below 100 follow Python's email.utils: 69-99 are 19xx, 00-68 are 20xx
+  let year = Number(parts.year);
+  if (year < 100) year += year > 68 ? 1900 : 2000;
+  const month = MONTHS.indexOf(parts.month.toLowerCase()) + 1;
+  const pad = (part: number | string, width = 2) => String(part).trim().padStart(width, "0");
+  const iso = `${pad(year, 4)}-${pad(month)}-${pad(parts.day)}T${parts.time}.000Z`;
+  const date = new Date(iso);
+  // Date rolls over values such as February 31 or 24:00:00, so check it round-trips
+  const valid = !Number.isNaN(date.getTime()) && date.toISOString() === iso;
+  return valid ? { raw, date } : { raw };
 }
 
 // The start of a link-value (its target is unset when unclosed), a rel parameter, or
