@@ -94,10 +94,10 @@ const { result, errors } = orgs.Organization.toCommon(sourceRecord, context);
 
 `withMigration()` returns translation functions, not a plugin, so the plugin and its `getClient()` keep their own version. The plugin can sit at either end; `toCommon` always goes from the source system to the other end, and `fromCommon` comes back:
 
-| Plugin at        | `toCommon`                           | `fromCommon`                           |
-| ---------------- | ------------------------------------ | -------------------------------------- |
-| migration `from` | plugin `toCommon`, then `toCommon`   | `fromCommon`, then plugin `fromCommon` |
-| migration `to`   | plugin `toCommon`, then `fromCommon` | `toCommon`, then plugin `fromCommon`   |
+| Plugin at        | `toCommon`                                     | `fromCommon`                                     |
+| ---------------- | ---------------------------------------------- | ------------------------------------------------ |
+| migration `from` | plugin `toCommon`, then migration `toCommon`   | migration `fromCommon`, then plugin `fromCommon` |
+| migration `to`   | plugin `toCommon`, then migration `fromCommon` | migration `toCommon`, then plugin `fromCommon`   |
 
 Both forward the optional context to the migration and concatenate errors. Only objects the plugin declares transforms for and the migration declares a step for are exposed. A plugin whose `protocolVersion` is missing or is neither end throws `MigrationChainError` (`version-mismatch`).
 
