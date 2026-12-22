@@ -578,6 +578,7 @@ if result.errors:
 | Property       | Type                | Description                                                      |
 | -------------- | ------------------- | ---------------------------------------------------------------- |
 | `message`      | `str`               | Human-readable description of the failure.                       |
+| `code`         | `str \| None`       | Loss code set by migration steps, e.g. `migration.dropped`.      |
 | `path`         | `str \| None`       | Dot-notation path to the failing field, when known.              |
 | `handler`      | `str \| None`       | Handler name that threw, when applicable.                        |
 | `source_value` | `Any`               | The full input record passed to the transform (see PII warning). |

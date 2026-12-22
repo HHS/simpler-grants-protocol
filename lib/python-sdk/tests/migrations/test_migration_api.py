@@ -10,18 +10,22 @@ from __future__ import annotations
 
 import copy
 import pickle
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Annotated, Any, Literal, Optional, Union
 from uuid import UUID, uuid4
 
 import pytest
 from pydantic import (
+    AliasChoices,
+    AliasPath,
     BaseModel,
     ConfigDict,
     Field,
+    RootModel,
     ValidationError,
     computed_field,
     field_serializer,
+    field_validator,
     model_validator,
 )
 
@@ -1879,3 +1883,106 @@ def test_messages_leave_exception_text_on_cause() -> None:
         assert "123-45-6789" in str(error.cause)
         assert type(error.cause).__name__ in str(error)
         assert "123-45-6789" not in str(error)
+
+
+class Aliased(BaseModel):
+    """Reads and writes its fields under different names."""
+
+    written: Optional[str] = Field(default=None, serialization_alias="writtenOut")
+    read: Optional[str] = Field(default=None, validation_alias="readIn")
+    chosen: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("chosenIn", "chosen_in")
+    )
+    nested: Optional[str] = Field(default=None, validation_alias=AliasPath("a", "b"))
+
+
+def test_returned_model_keeps_values_when_its_aliases_differ() -> None:
+    returned = Aliased.model_validate(
+        {"written": "w", "readIn": "r", "chosenIn": "c", "a": {"b": "n"}}
+    )
+    step = define_migration(
+        from_version="0.4.0",
+        to_version="0.5.0",
+        schemas={
+            "Aliased": MigrationObjectInput(
+                from_schema=OrgV3,
+                to_schema=Aliased,
+                upgrade=lambda r, context=None: TransformResult(returned, errors=[]),
+                downgrade=identity,
+            )
+        },
+    )
+    out = step.schemas.Aliased.to_common({"name": "A"})
+    assert out.errors == []
+    assert out.result == returned
+    assert None not in out.result.model_dump().values()
+
+
+class _QuotingValidator(_Wire):
+    name: str
+
+    @field_validator("name")
+    @classmethod
+    def _check(cls, value: str) -> str:
+        raise ValueError(f"bad EIN {value}")
+
+
+def test_validator_text_stays_on_cause() -> None:
+    step = define_migration(
+        from_version="0.3.0",
+        to_version="0.4.0",
+        schemas={
+            "Organization": MigrationObjectInput(
+                from_schema=OrgV3,
+                to_schema=_QuotingValidator,
+                upgrade=identity,
+                downgrade=identity,
+            )
+        },
+    )
+    [error] = step.schemas.Organization.to_common({"name": "123456789"}).errors
+    assert (str(error), error.path) == ("validator raised ValueError", "name")
+    assert str(error.cause) == "bad EIN 123456789"
+
+
+def test_chain_runs_a_replaced_transform() -> None:
+    step = _org_step(identity)
+    entry = step.schemas.Organization
+    ran: list[str] = []
+
+    def logged(label: str, fn: Any) -> Any:
+        def run(record: Any, context: MigrationContext | None = None) -> Any:
+            ran.append(label)
+            return fn(record, context)
+
+        return run
+
+    wrapped = replace(
+        entry,
+        to_common=logged("up", entry.to_common),
+        from_common=logged("down", entry.from_common),
+    )
+    chain = chain_migrations(
+        replace(step, schemas=MigrationSchemas({"Organization": wrapped}))
+    )
+    chain.schemas.Organization.to_common({"name": "A"})
+    chain.schemas.Organization.from_common({"name": "A"})
+    assert ran == ["up", "down"]
+
+
+def test_path_prefers_aliases_and_skips_root_model_unions() -> None:
+    class Swapped(BaseModel):
+        title: int = Field(alias="label")
+        name: int = Field(alias="title")
+
+    class Holder(BaseModel):
+        value: RootModel[Union[int, UUID]]
+
+    for model, data, expected in (
+        (Swapped, {"label": 1, "title": "x"}, {"title"}),
+        (Holder, {"value": "x"}, {"value"}),
+    ):
+        with pytest.raises(ValidationError) as caught:
+            model.model_validate(data)
+        paths = {format_validation_path(e["loc"], model) for e in caught.value.errors()}
+        assert paths == expected

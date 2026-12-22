@@ -144,8 +144,6 @@ def _entry(
         common_schema=common_schema,
         to_common=_Runner(upgrade),
         from_common=_Runner(downgrade),
-        _upgrade=tuple(upgrade),
-        _downgrade=tuple(downgrade),
     )
 
 
@@ -285,12 +283,18 @@ def chain_migrations(*steps: Migration[Any]) -> Migration[MigrationSchemas]:
             if name in declared_names
         ]
         upgrade = [
-            stage for step, entry in declared for stage in _upgrade_stages(step, entry)
+            stage
+            for step, entry in declared
+            for stage in _stages(
+                entry.to_common, entry.source_schema, entry.common_schema, step
+            )
         ]
         downgrade = [
             stage
             for step, entry in reversed(declared)
-            for stage in _downgrade_stages(step, entry)
+            for stage in _stages(
+                entry.from_common, entry.common_schema, entry.source_schema, step
+            )
         ]
         entries[name] = _entry(
             declared[0][1].source_schema,
@@ -310,32 +314,17 @@ def chain_migrations(*steps: Migration[Any]) -> Migration[MigrationSchemas]:
     )
 
 
-def _upgrade_stages(
-    step: Migration[Any], entry: MigrationSchemaEntry[Any, Any]
+def _stages(
+    fn: MigrationTransform[Any, Any],
+    in_schema: type[Any],
+    out_schema: type[Any],
+    step: Migration[Any],
 ) -> tuple[_Stage, ...]:
-    """An entry's upgrade stages: compiled ones (nested chains contribute theirs
-    already flattened), or its ``to_common`` as one stage when it was built by
-    hand."""
-    if entry._upgrade:
-        return entry._upgrade
-    return (
-        _Stage(
-            entry.source_schema, entry.common_schema, entry.to_common, step.meta.name
-        ),
-    )
-
-
-def _downgrade_stages(
-    step: Migration[Any], entry: MigrationSchemaEntry[Any, Any]
-) -> tuple[_Stage, ...]:
-    """An entry's downgrade stages, as ``_upgrade_stages`` for ``from_common``."""
-    if entry._downgrade:
-        return entry._downgrade
-    return (
-        _Stage(
-            entry.common_schema, entry.source_schema, entry.from_common, step.meta.name
-        ),
-    )
+    """The stages ``fn`` runs: a compiled transform's own (a nested chain's are
+    already flattened), or ``fn`` itself as one stage."""
+    if isinstance(fn, _Runner):
+        return fn._stages
+    return (_Stage(in_schema, out_schema, fn, step.meta.name),)
 
 
 def _declared(migration: Migration[Any]) -> list[str]:

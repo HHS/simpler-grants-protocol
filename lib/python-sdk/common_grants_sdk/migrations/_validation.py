@@ -13,7 +13,8 @@ from collections.abc import Callable, Sequence
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, RootModel, ValidationError
+from pydantic import AliasChoices, AliasPath, BaseModel, RootModel, ValidationError
+from pydantic.fields import FieldInfo
 
 from ..extensions.types import TransformError, TransformResult
 from ._paths import format_validation_path, is_covered_by
@@ -184,10 +185,19 @@ def _target_paths(errors: Sequence[TransformError]) -> list[str]:
 
 
 def _parse_errors(exc: ValidationError, model: type[Any]) -> list[TransformError]:
-    return [
-        TransformError(e["msg"], path=format_validation_path(e["loc"], model))
-        for e in exc.errors()
-    ]
+    errors: list[TransformError] = []
+    for e in exc.errors():
+        # Set when a custom validator raised ValueError or AssertionError.
+        cause = e.get("ctx", {}).get("error")
+        raised = isinstance(cause, Exception)
+        errors.append(
+            TransformError(
+                raised_message("validator", cause) if raised else e["msg"],
+                path=format_validation_path(e["loc"], model),
+                cause=cause if raised else None,
+            )
+        )
+    return errors
 
 
 def _as_input(record: Any) -> Any:
@@ -219,28 +229,57 @@ def _drop_unset_nones(full: Any, set_only: Any) -> Any:
     return full
 
 
-def _field_values(value: Any) -> Any:
+def _field_values(value: Any, *, for_reading: bool = False) -> Any:
     """``value`` with each model replaced by its field values, keyed by wire name.
+
+    ``for_reading`` keys them by the alias the model reads instead, which can differ
+    from the one it writes.
 
     Unlike ``model_dump``, it keeps excluded fields, leaves out computed ones and
     ignores custom serializers, so a valid model stays valid when read back. Unset
     ``None`` values are left out, as in ``_as_input``.
     """
     if isinstance(value, RootModel):
-        return _field_values(value.root)
+        return _field_values(value.root, for_reading=for_reading)
     if isinstance(value, BaseModel):
-        values = {
-            (field.serialization_alias or name): _field_values(getattr(value, name))
-            for name, field in type(value).model_fields.items()
-            if name in value.__dict__
-            and (value.__dict__[name] is not None or name in value.model_fields_set)
-        }
-        return {**values, **_field_values(value.model_extra or {})}
+        values: dict[Any, Any] = {}
+        for name, field in type(value).model_fields.items():
+            if name not in value.__dict__:
+                continue
+            item = value.__dict__[name]
+            if item is None and name not in value.model_fields_set:
+                continue
+            *parents, key = (
+                _read_path(field, name)
+                if for_reading
+                else [field.serialization_alias or name]
+            )
+            target = values
+            for parent in parents:
+                target = target.setdefault(parent, {})
+            target[key] = _field_values(item, for_reading=for_reading)
+        extra = _field_values(value.model_extra or {}, for_reading=for_reading)
+        return {**values, **extra}
     if isinstance(value, dict):
-        return {key: _field_values(item) for key, item in value.items()}
+        return {
+            key: _field_values(item, for_reading=for_reading)
+            for key, item in value.items()
+        }
     if type(value) in (list, tuple):
-        return type(value)(_field_values(item) for item in value)
+        return type(value)(
+            _field_values(item, for_reading=for_reading) for item in value
+        )
     return value
+
+
+def _read_path(field: FieldInfo, name: str) -> list[str | int]:
+    """The keys Pydantic follows to read ``field`` from its input."""
+    alias = field.validation_alias
+    if isinstance(alias, AliasChoices):
+        alias = alias.choices[0]
+    if isinstance(alias, AliasPath):
+        return alias.path
+    return [alias or name]
 
 
 def raised_message(what: str, exc: BaseException) -> str:
@@ -260,9 +299,11 @@ def _validate_output(
     ``dict`` with no fields stripped (a model's fields go by wire name, extras
     included), and the failures not at or below a ``reported`` path.
     """
-    data = _field_values(raw) if isinstance(raw, model) else _as_input(raw)
+    returned_model = isinstance(raw, model)
+    data = _field_values(raw) if returned_model else _as_input(raw)
     try:
-        return model.model_validate(data), []
+        candidate = _field_values(raw, for_reading=True) if returned_model else data
+        return model.model_validate(candidate), []
     except ValidationError as exc:
         errors = _parse_errors(exc, model)
         kept = [

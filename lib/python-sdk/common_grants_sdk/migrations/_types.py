@@ -118,9 +118,6 @@ class MigrationSchemaEntry(Generic[FromT, ToT]):
     common_schema: type[ToT]
     to_common: MigrationTransform[FromT, ToT]
     from_common: MigrationTransform[ToT, FromT]
-    # The stages each direction runs, so a chain composes them without re-parsing.
-    _upgrade: tuple[_Stage, ...] = field(default=(), repr=False, compare=False)
-    _downgrade: tuple[_Stage, ...] = field(default=(), repr=False, compare=False)
 
 
 class MigrationSchemas:

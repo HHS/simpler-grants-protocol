@@ -14,7 +14,7 @@ import types
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Annotated, Any, Literal, Union, get_args, get_origin, get_type_hints
 
-from pydantic import BaseModel
+from pydantic import BaseModel, RootModel
 
 # ``$`` counts as identifier-safe (``$schema``), matching the TypeScript SDK's paths.
 _IDENTIFIER = re.compile(r"\A[A-Za-z_$][A-Za-z0-9_$]*\Z")
@@ -28,20 +28,25 @@ def _wire_name(info: Any, name: str) -> str:
 
 
 def _field_for(model: type[BaseModel], seg: str) -> tuple[str, Any] | None:
-    """Find the field ``seg`` names, by attribute name or any string alias."""
+    """Find the field ``seg`` names, by any string alias or attribute name.
+
+    Aliases win, as in Pydantic's ``loc``: one field's alias can be another's name.
+    """
     fields = model.model_fields
-    if seg in fields:
-        info = fields[seg]
-        return _wire_name(info, seg), info.annotation
     for name, info in fields.items():
         if seg in (info.alias, info.validation_alias, info.serialization_alias):
             return _wire_name(info, name), info.annotation
+    if seg in fields:
+        return _wire_name(fields[seg], seg), fields[seg].annotation
     return None
 
 
 def _unwrap(tp: Any) -> Any:
-    """Strip ``Annotated`` and ``Optional`` wrappers that add no loc segment."""
+    """Strip ``Annotated``, ``Optional`` and ``RootModel``, which add no segment."""
     while True:
+        if isinstance(tp, type) and issubclass(tp, RootModel):
+            tp = tp.model_fields["root"].annotation
+            continue
         origin = get_origin(tp)
         if origin is Annotated:
             tp = get_args(tp)[0]
