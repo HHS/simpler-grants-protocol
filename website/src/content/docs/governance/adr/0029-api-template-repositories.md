@@ -39,8 +39,10 @@ Each standalone template is a supported developer-tooling surface. Before `templ
 
 - a named owner and documented maintenance expectations;
 - integration with the applicable CommonGrants SDK for request and response validation;
-- a generated OpenAPI document and automated CommonGrants contract validation;
+- a generated OpenAPI document;
 - dependency automation and tests against its supported SDK range.
+
+Automated CommonGrants contract validation is also part of the support contract, but it does not block removing `templates/`. It is added once `cg check spec` can reliably validate the documents these templates generate.
 
 Package-local example code under `lib/ts-sdk/examples/` and `lib/python-sdk/examples/` remains inside package boundaries and under package CI. References from those examples to the legacy CA and PA backends are part of the migration: they must point to a maintained template, package-local mock, or active external API before the root `examples/` directory is deleted.
 
