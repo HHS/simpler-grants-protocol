@@ -33,23 +33,23 @@ function upgradeOrganization(org: OrganizationV04): TransformResult<unknown> {
 }
 
 function downgradeOrganization(org: OrganizationV05): TransformResult<unknown> {
-  const { status, aliases, relationships, ...rest } = org;
-  const added = { status, aliases, relationships };
+  const result: Record<string, unknown> = { ...org };
   const errors: TransformError[] = [];
   for (const field of ORGANIZATION_V05_FIELDS) {
-    const value = added[field];
+    const value = org[field];
     if (value !== undefined) {
       errors.push(loss("migration.dropped", [field], value, `${field} has no v0.4.0 field`));
     }
+    delete result[field];
   }
-  return { result: rest, errors };
+  return { result, errors };
 }
 
-/** Renames the key each nested form is identified by, keeping every other property. */
-function renameFormKey<From extends string, To extends string>(
-  forms: Record<string, Record<From, string> & Record<string, unknown>>,
-  from: From,
-  to: To
+/** Renames one property on every nested form, keeping the rest. */
+function renameFormKey(
+  forms: Record<string, Record<string, unknown>>,
+  from: string,
+  to: string
 ): Record<string, Record<string, unknown>> {
   return Object.fromEntries(
     Object.entries(forms).map(([key, form]) => {

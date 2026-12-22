@@ -1,20 +1,22 @@
 /**
  * Tests for the `v0.4.0` to `v0.5.0` migration step (`@/migrations/v0_4-v0_5`).
  *
- * Covers the step's identity and declared objects, the `Competition` upgrade
- * and downgrade, the `Organization` upgrade,
- * pass-through of custom fields and out-of-contract properties, and the
- * `Organization` downgrade, which drops `status`, `aliases` and `relationships`
- * and reports each as a `TransformError`.
+ * Covers the step's identity and declared objects, the `Organization` upgrade
+ * and its downgrade, which drops `status`, `aliases` and `relationships` and
+ * reports each as a `TransformError`, the `Competition` upgrade, which builds
+ * the `opportunity` reference from the resolver and renames each form's `name`
+ * to `title`, and the `Competition` downgrade, which reverses it. Both objects
+ * pass custom fields and out-of-contract properties through.
  */
 
 import { describe, it, expect } from "vitest";
 
 import type { MigrationContext } from "@/migrations";
 import { v0_4ToV0_5 } from "@/migrations/v0_4-v0_5/index";
+import type { OppRef } from "@/types";
 
 // ############################################################################
-// Fixtures
+// Organization fixtures
 // ############################################################################
 
 const orgId = "3fa85f64-5717-4562-b3fc-2c963f66afa6";
@@ -243,9 +245,7 @@ describe("v0_4ToV0_5", () => {
               id: "11111111-1111-4111-8111-111111111111",
               title: "Research Opportunity",
               extra: "x",
-            }) as ReturnType<
-              NonNullable<NonNullable<MigrationContext["resolvers"]>["opportunity"]>
-            >,
+            }) as OppRef,
         },
       });
 
