@@ -1332,6 +1332,47 @@ class TestResolvers:
         assert err.path == "opportunity.title"
         assert err.cause is boom
 
+    @pytest.mark.parametrize("raw_id", [str(OPP_ID).upper(), OPP_ID.hex])
+    def test_unparsed_id_is_reported_once_with_cause(self, raw_id: str) -> None:
+        boom = LookupError("index offline")
+
+        def raising(opp_id: UUID) -> OppRef | None:
+            raise boom
+
+        # The invalid title makes the step run on the raw dict, so its
+        # source_value is the raw ID string, not the UUID it looked up.
+        out = make_v4_v5().schemas.Competition.to_common(
+            {"title": 5, "opportunityId": raw_id},
+            MigrationContext(resolvers=Resolvers(opportunity=raising)),
+        )
+        assert [(e.code, e.path, e.cause) for e in out.errors] == [
+            (None, "title", None),
+            ("migration.unresolved", "opportunity.title", boom),
+        ]
+
+    def test_failed_lookup_is_reported_when_the_step_raises(self) -> None:
+        boom = LookupError("index offline")
+
+        def raising(opp_id: UUID) -> OppRef | None:
+            raise boom
+
+        def unchecked(record: Any, context: MigrationContext | None = None) -> Any:
+            assert context is not None and context.resolvers.opportunity is not None
+            ref: Any = context.resolvers.opportunity(OPP_ID)
+            return TransformResult(result={"name": ref.title}, errors=[])
+
+        out = _org_step(unchecked).schemas.Organization.to_common(
+            {"name": "A"}, MigrationContext(resolvers=Resolvers(opportunity=raising))
+        )
+        unresolved, crash = out.errors
+        assert (unresolved.code, unresolved.path, unresolved.cause) == (
+            "migration.unresolved",
+            "opportunity.title",
+            boom,
+        )
+        assert crash.code is None
+        assert isinstance(crash.cause, AttributeError)
+
     def test_none_returning_resolver(self) -> None:
         out = self._upgrade(lambda opp_id: None)
         [err] = out.errors
@@ -1536,3 +1577,4 @@ def test_downgrade_drops_reference_preview_without_reporting() -> None:
     )
     assert isinstance(out.result, CompV4)
     assert out.result.opportunity_id == opp
+    assert out.errors == []

@@ -79,13 +79,14 @@ def _attach_resolver_failures(
 ) -> None:
     """Give each resolver failure its own ``migration.unresolved`` error.
 
-    Each failure, raising or ``None``-returning, pairs with one unpaired
-    ``migration.unresolved`` error the step reported: first one whose
-    ``source_value`` is the lookup key, otherwise, in order, the next unpaired
-    one with no ``source_value``. An error whose ``source_value`` names another
-    value is about something else and is never paired. A paired error takes the
-    raised exception, if any, as ``cause``. A failure left without a step error
-    gets a synthesized one, so a failed lookup is never silent.
+    Each failure, raising or ``None``-returning, pairs with one
+    ``migration.unresolved`` error the step reported: first an unpaired one whose
+    ``source_value`` is the lookup key, then one already at the path the resolver
+    fills, whatever its ``source_value``, so that path is reported once. Otherwise
+    it takes, in order, the next unpaired one with no ``source_value``. An error at
+    another path whose ``source_value`` names another value is never paired. A
+    paired error takes the raised exception, if any, as ``cause``. A failure left
+    without a step error gets a synthesized one, so a failed lookup is never silent.
     """
     if not failures:
         return
@@ -103,8 +104,15 @@ def _attach_resolver_failures(
             match.cause = failure.exc
     unkeyed = [e for e in unpaired if e.source_value is None]
     for failure in leftover:
-        if unkeyed:
-            match = unkeyed.pop(0)
+        path = _RESOLVER_PATHS.get(failure.name)
+        match = next(
+            (e for e in errors if e.code == _UNRESOLVED and path and e.path == path),
+            None,
+        )
+        if match is None and unkeyed:
+            match = unkeyed[0]
+        if match is not None:
+            unkeyed = [e for e in unkeyed if e is not match]
             if failure.exc is not None and match.cause is None:
                 match.cause = failure.exc
             continue
@@ -117,7 +125,7 @@ def _attach_resolver_failures(
             TransformError(
                 f"could not resolve {failure.name} {failure.key!r}: {reason}",
                 code=_UNRESOLVED,
-                path=_RESOLVER_PATHS.get(failure.name),
+                path=path,
                 source_value=failure.key,
                 cause=failure.exc,
             )
@@ -155,7 +163,11 @@ def _parse_errors(exc: ValidationError, model: type[Any]) -> list[TransformError
 
 
 def _as_input(record: Any) -> Any:
-    """The wire form of a model, to validate it against another model."""
+    """The wire form of a model, to validate it against another model.
+
+    Fields the caller didn't set are left out, including ones with a default, so
+    a step must set every field the other model requires.
+    """
     if isinstance(record, BaseModel):
         return record.model_dump(by_alias=True, exclude_unset=True)
     return record
@@ -167,7 +179,7 @@ def _validate_output(
     """Validate ``raw`` into ``model``.
 
     On success, returns the validated model. On failure, returns ``raw`` as a
-    ``dict`` with no fields stripped (a model is dumped by wire name, extras
+    ``dict`` with no set fields stripped (a model is dumped by wire name, extras
     included), and the failures not at or below a ``reported`` path.
     """
     data = _as_input(raw)
@@ -215,6 +227,8 @@ def run_stage(
     try:
         out = stage.fn(record, guarded)
     except Exception as exc:
+        # The step may have raised because a lookup failed, so report that too.
+        _attach_resolver_failures(failures, errors)
         errors.append(
             TransformError(
                 f"migration step {stage.step} raised {exc!r}",

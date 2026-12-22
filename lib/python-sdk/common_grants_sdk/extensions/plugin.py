@@ -230,17 +230,15 @@ def define_plugin(
                 f"schemas.{fld.name}: holds the {entry.schema_name!r} extensible "
                 f"schema; the attribute name must match the schema name"
             )
-    resolved_meta = meta
-    if protocol_version is not None:
-        if meta.protocol_version not in (None, protocol_version):
-            errors.append(
-                f"protocol_version {protocol_version!r} conflicts with "
-                f"meta.protocol_version {meta.protocol_version!r}"
-            )
-        else:
-            resolved_meta = meta.model_copy(
-                update={"protocol_version": protocol_version}
-            )
+    # Checked here too so a conflict is listed with the slot errors above.
+    if protocol_version is not None and meta.protocol_version not in (
+        None,
+        protocol_version,
+    ):
+        errors.append(
+            f"protocol_version {protocol_version!r} conflicts with "
+            f"meta.protocol_version {meta.protocol_version!r}"
+        )
     if errors:
         raise PluginDefinitionError("plugin", errors)
     resolved_routes: PluginRoutes[Any, Any] = (
@@ -254,6 +252,6 @@ def define_plugin(
     return Plugin(
         schemas=schemas,
         routes=resolved_routes,
-        meta=resolved_meta,
-        protocol_version=resolved_meta.protocol_version,
+        meta=meta,
+        protocol_version=protocol_version,
     )
