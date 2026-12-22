@@ -32,9 +32,9 @@ Translating data from one protocol version to another (migration plugins, chaine
 :::note[At a glance]
 
 - **Per-version schemas.** Both SDKs ship schemas generated from TypeSpec for each supported protocol version. A client never converts a response from one version to another implicitly.
-- **One client, version-scoped views.** A client has a default protocol version. `client.forVersion("0.5.0")` (Python: `client.for_version("0.5.0")`) returns an immutable view pinned to another version that shares the client's transport, auth, and configuration. There is no per-call version override.
-- **ADR 0032 negotiation built in.** The client sends `CG-Version` on versioned `/common-grants/` routes only (excluding `/common-grants/versions` and custom routes), checks `CG-Version-Served` on major and minor before parsing any response to those requests, and raises typed version errors. A missing `CG-Version-Served` warns for versions before `0.6.0` and fails for `0.6.0` and later, with an override. Discovery is an explicit call, and lifecycle headers reach an optional callback.
-- **Plugins bind one protocol version.** `definePlugin()` / `define_plugin()` take a top-level `protocolVersion` / `protocol_version` that selects the base schemas, the route filters, and the version `plugin.getClient()` uses.
+- **One client, version-scoped views.** A client pins a protocol version with `protocolVersion`, or sends none and gets the server's default. `client.forVersion("0.5.0")` (Python: `client.for_version("0.5.0")`) returns an immutable view pinned to another version that shares the client's transport, auth, and configuration. There is no per-call version override.
+- **ADR 0032 negotiation built in.** A pinned client sends `CG-Version` on versioned `/common-grants/` routes only (excluding `/common-grants/versions` and custom routes), checks `CG-Version-Served` on major and minor before parsing any successful response to those requests, and raises typed version errors. A missing `CG-Version-Served` warns for versions before `0.6.0` and fails for `0.6.0` and later, with an override. Discovery is an explicit call, and lifecycle headers reach an optional callback.
+- **Plugins bind one protocol version.** `definePlugin()` / `define_plugin()` take a top-level `protocolVersion` / `protocol_version` that selects the base schemas, the route filters, and the version `plugin.getClient()` pins.
 - **Generation, nullability, and unknown properties.** Both Zod and Pydantic emitters project each version (`0.3.0` through the latest) directly from TypeSpec, with fixed per-version rules for nullability (one scoped ADR 0024 exception), unknown properties, and canonical 32-hex UUIDs.
 - **Window, layout, and retention.** The SDKs support `0.3.0` through the latest version, exported by major and minor (`schemas/v0.5`, `schemas.v0_5`), with unversioned imports aliasing the latest. Retired versions are dropped only in breaking SDK releases.
 - **Shared behavior, idiomatic syntax.** Both SDKs behave the same way. They differ deliberately in naming, in extension ergonomics, and in date types: TypeScript returns validated ISO 8601 strings, and Python returns native `date`, `time`, and `datetime`.
@@ -48,15 +48,17 @@ Translating data from one protocol version to another (migration plugins, chaine
   - A response confirmed in another version is never parsed with the requested version's schema: a mismatch fails before parsing, on every page.
   - Data is never silently reshaped or dropped between versions; translation is an explicit, separate step.
   - Plugins declare the contract they target, so custom fields, filters, and the plugin's client can't mix versions.
-  - Unversioned imports keep working, so existing code upgrades without import changes.
+  - Unversioned imports and clients that set no version keep working, so existing code upgrades without import or configuration changes.
+  - A misspelled property in a request body is rejected before the request is sent.
   - Both SDKs read from the same TypeSpec source, so their schemas can't drift apart.
 - **Negative consequences**
   - Package size grows with each bundled version until retired versions are pruned.
   - Moving TypeScript generated date fields from `Date` objects to strings is a breaking change for code that calls date methods on them.
-  - Standard models (including award and request models that previously rejected unknown properties) now strip unknown properties (`drop`), so misspelled optional keys in a request body are ignored rather than rejected.
+  - Request bodies that previously ignored unknown properties, such as opportunity search, now reject them, so code with an unnoticed typo starts to fail.
+  - Models used in both requests and responses, such as search filters, need a strict form for sending and a tolerant form for reading.
   - Reaching a second version takes a `forVersion()` call rather than an inline option.
   - The unversioned import moves to each new protocol version on SDK releases; pinned code has to use the versioned paths.
-  - Omitting `protocolVersion` defaults to the latest bundled version (`0.6.0` or later), so callers who never choose a version will fail against pre-negotiation servers (`UnconfirmedVersionError`) or older-baseline negotiating servers (`406 version.unsupported`) until they set `protocolVersion` or relax `unconfirmedVersion`.
+  - A client that sets no `protocolVersion` gets best-effort types: it parses with the latest bundled schemas whatever version the server's default is. Callers that need a guaranteed contract have to pin a version.
   - For frozen `0.3.0`–`0.6.0` contracts, reads treat `null` on plain optional fields as omitted, which tolerates a producer sending `null` where the contract forbids it and hides that drift from consumers (see the ADR 0024 exception under Protocol conformance).
   - Below `0.6.0`, an unconfirmed response is parsed as the requested version by default, with a warning; ADR 0032 treats such a response as unconfirmed (see the exception under Protocol conformance).
 
@@ -90,22 +92,23 @@ Translating data from one protocol version to another (migration plugins, chaine
 - **Version-correct types:** each response is typed and validated against the contract of the version that served it.
 - **Lossless by default:** no implicit conversion between versions whose models don't map one-to-one.
 - **Single-client ergonomics:** one client covers mixed versions without duplicating transport, auth, or configuration.
-- **Incremental adoption:** works against servers that predate negotiation (when pinned below `0.6.0` or configured via `unconfirmedVersion`) and lets single-version callers operate without per-call version flags.
+- **Incremental adoption:** works against servers that predate negotiation (when unpinned, pinned below `0.6.0`, or configured via `unconfirmedVersion`) and lets single-version callers operate without per-call version flags.
 - **Cross-SDK consistency:** the same architecture and behavior in both SDKs, with differences limited to justified language idioms.
 - **Bounded footprint:** install size and startup cost stay bounded as versions accumulate.
 - **Single source of truth:** every version's schemas come from TypeSpec, not from hand-maintained copies.
 
 ### Options considered
 
-| Decision                                                  | Chosen                                                                         | Alternatives rejected                                                                                                      |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| [Schema storage](#schema-storage)                         | Per-version generated schemas, explicit translation elsewhere                  | Snapshots with no translation boundary; one latest schema with automatic up- and down-conversion; one schema per SDK major |
-| [Client version tracking](#client-version-tracking)       | Default plus version-scoped views                                              | Default plus per-call override; separate pinned clients                                                                    |
-| [Missing `CG-Version-Served`](#missing-cg-version-served) | Warn below `0.6.0`, error from `0.6.0` on                                      | Always error; always warn                                                                                                  |
-| [Optional-field nullability](#optional-field-nullability) | A: declared nullability kept, tolerant read and strict write (`0.3.0`–`0.6.0`) | B: strict TypeSpec fidelity; C: nullable optionals in Core `0.7.0+`                                                        |
-| [Plugin boundary](#plugin-boundary)                       | Top-level `protocolVersion`                                                    | Metadata-only field; defer all plugin versioning                                                                           |
-| [Supported window](#supported-window-and-packaging)       | `0.3.0` to latest                                                              | `0.4.0` to latest; `0.1.0` to latest                                                                                       |
-| [TypeScript date output](#typescript-date-output)         | Validated ISO strings                                                          | Keep `Date` transforms; ISO strings in both SDKs                                                                           |
+| Decision                                                  | Chosen                                                                         | Alternatives rejected                                                                                                        |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| [Schema storage](#schema-storage)                         | Per-version generated schemas, explicit translation elsewhere                  | Snapshots with no translation boundary; one latest schema with automatic up- and down-conversion; one schema per SDK major   |
+| [Client version tracking](#client-version-tracking)       | Default plus version-scoped views                                              | Default plus per-call override; separate pinned clients                                                                      |
+| [No version pinned](#no-version-pinned)                   | Send no header, parse with the latest schemas                                  | Send the latest version and error if unconfirmed; send the latest version and warn if unconfirmed; require `protocolVersion` |
+| [Missing `CG-Version-Served`](#missing-cg-version-served) | Warn below `0.6.0`, error from `0.6.0` on                                      | Always error; always warn                                                                                                    |
+| [Optional-field nullability](#optional-field-nullability) | A: declared nullability kept, tolerant read and strict write (`0.3.0`–`0.6.0`) | B: strict TypeSpec fidelity; C: nullable optionals in Core `0.7.0+`                                                          |
+| [Plugin boundary](#plugin-boundary)                       | Top-level `protocolVersion`                                                    | Metadata-only field; defer all plugin versioning                                                                             |
+| [Supported window](#supported-window-and-packaging)       | `0.3.0` to latest                                                              | `0.4.0` to latest; `0.1.0` to latest                                                                                         |
+| [TypeScript date output](#typescript-date-output)         | Validated ISO strings                                                          | Keep `Date` transforms; ISO strings in both SDKs                                                                             |
 
 ## Decision details
 
@@ -148,7 +151,7 @@ from common_grants_sdk.schemas import OpportunityBase as Latest
 
 #### How do I call one or more protocol versions from a single client?
 
-A client has a default protocol version: the one set at construction, or the latest the SDK bundles. `forVersion()` returns an immutable view pinned to another version. The view shares the parent's transport, auth, and configuration, and exposes only the resources that version defines.
+A client is pinned to the `protocolVersion` set at construction. Without one it is unpinned: it sends no `CG-Version`, the server responds in its default version, and responses are parsed with the latest bundled schemas. `forVersion()` returns an immutable view pinned to another version. The view shares the parent's transport, auth, and configuration, and exposes only the resources that version defines.
 
 <Tabs syncKey="sdk-lang">
 <TabItem label="TypeScript">
@@ -159,7 +162,7 @@ import { Client, Auth } from "@common-grants/sdk/client";
 const client = new Client({
   baseUrl: "https://grants.example.org",
   auth: Auth.apiKey("your-api-key"),
-  protocolVersion: "0.6.0", // optional; defaults to the SDK's latest
+  protocolVersion: "0.6.0", // optional; when omitted, the server's default applies
 });
 
 const current = await client.opportunities.get(oppId); // typed as 0.6
@@ -171,6 +174,8 @@ client.forVersion("0.3.0").awards; // compile error: awards start in 0.4.0
 const scoped = await client.negotiate(); // opt-in; uses discovery
 if (scoped.protocolVersion === "0.5.0") {
   // narrowed to the 0.5 view
+} else if (scoped.protocolVersion === null) {
+  // the server doesn't advertise its versions; types are best effort
 }
 ```
 
@@ -183,7 +188,7 @@ from common_grants_sdk.client import Auth, Client, Config
 client = Client(
     config=Config(base_url="https://grants.example.org"),
     auth=Auth.api_key("your-api-key"),
-    protocol_version="0.6.0",  # optional; defaults to the SDK's latest
+    protocol_version="0.6.0",  # optional; when omitted, the server's default applies
 )
 
 current = client.opportunities.get(opp_id)  # typed as 0.6
@@ -194,15 +199,17 @@ scoped = client.negotiate()  # opt-in; uses discovery
 match scoped.protocol_version:
     case "0.6.0": ...
     case "0.5.0": ...
+    case None: ...  # the server doesn't advertise its versions
 ```
 
 </TabItem>
 </Tabs>
 
-- `protocolVersion` (`protocol_version`) supersedes the earlier single-version `version` configuration option and `CG_API_VERSION` environment fallback when the versioned client becomes the default.
+- `protocolVersion` (`protocol_version`) and `forVersion()` accept a version as `"0.5"` or `"0.5.0"`. The client always sends the full version, and `client.protocolVersion` always reports it. On an unpinned client it is `null` (`None`).
+- `protocolVersion` is the only supported way to pin a version. The earlier `version` option and `CG_API_VERSION` environment variable keep working as before, sending the header and parsing with the latest schemas, and log one deprecation warning that points to `protocolVersion`, which wins when both are set. Both are removed in a later breaking release. `CG_API_VERSION` has no replacement, because a value read at run time can't determine response types.
 - Calling `forVersion()` on a plugin's client returns an unextended base view for that version on the same transport. Plugin custom fields apply only to the plugin's own version.
 - In Python, a view borrows the parent's connection pool and never closes it. Each bundled version has its own view class, so `protocol_version` passed to `Client(...)` or `for_version(...)` selects a view type that static checkers can see.
-- `negotiate()` reads discovery, matches bundled versions against the server's baseline on major and minor, and returns the bundled view for the newest overlapping version. It is the only call that picks a version for you. It raises `VersionNegotiationError` when discovery returns 404 or when no major-and-minor pair overlaps.
+- `negotiate()` reads discovery, matches bundled versions against the server's baseline on major and minor, and returns the bundled view for the newest overlapping version. It is the only call that picks a version for you. When discovery returns 404, it returns an unpinned view, even from a pinned client, because ADR 0032 defines that response as a server with one version it doesn't advertise. It raises `VersionNegotiationError` when no major-and-minor pair overlaps.
 
 Interface sketch:
 
@@ -211,6 +218,13 @@ Interface sketch:
 
 ```ts
 type ProtocolVersion = "0.3.0" | "0.4.0" | "0.5.0" | "0.6.0";
+type LatestVersion = "0.6.0";
+
+// Accepted as input: "0.5" or "0.5.0"
+type ProtocolVersionInput = ProtocolVersion | "0.3" | "0.4" | "0.5" | "0.6";
+type ResolvedVersion<V extends ProtocolVersionInput> = V extends ProtocolVersion
+  ? V
+  : Extract<ProtocolVersion, `${V}.0`>;
 
 interface ClientConfig {
   baseUrl?: string;
@@ -221,8 +235,10 @@ interface ClientConfig {
 
 interface ClientBase {
   getVersions(): Promise<VersionDiscovery | null>;
-  forVersion<W extends ProtocolVersion>(version: W): VersionedClientMap[W];
-  negotiate(): Promise<AnyVersionedClient>; // tagged union on protocolVersion
+  forVersion<W extends ProtocolVersionInput>(
+    version: W,
+  ): VersionedClientMap[ResolvedVersion<W>];
+  negotiate(): Promise<AnyVersionedClient | UnpinnedClient>; // tagged union on protocolVersion
 }
 
 // One view type per bundled version
@@ -244,9 +260,22 @@ interface VersionedClientMap {
 }
 type AnyVersionedClient = VersionedClientMap[ProtocolVersion];
 
-declare const Client: new <V extends ProtocolVersion = LatestVersion>(
-  options: ClientConfig & { protocolVersion?: V; auth?: AuthMethod },
-) => VersionedClientMap[V];
+// Latest types, with no version sent or confirmed
+interface UnpinnedClient extends Omit<
+  VersionedClientMap[LatestVersion],
+  "protocolVersion"
+> {
+  readonly protocolVersion: null;
+}
+
+declare const Client: {
+  new (
+    options: ClientConfig & { protocolVersion?: undefined; auth?: AuthMethod },
+  ): UnpinnedClient;
+  new <V extends ProtocolVersionInput>(
+    options: ClientConfig & { protocolVersion: V; auth?: AuthMethod },
+  ): VersionedClientMap[ResolvedVersion<V>];
+};
 ```
 
 </TabItem>
@@ -262,18 +291,18 @@ class Client:  # shared base; owns transport and configuration
         config: Config | None = None,
         auth: Auth | None = None,
         *,
-        protocol_version: Literal["0.5.0"],
+        protocol_version: Literal["0.5", "0.5.0"],
         **options: Unpack[ClientOptions],
     ) -> "ClientV0_5": ...
-    # one overload per bundled version; without protocol_version, the latest view
+    # one overload per bundled version; without protocol_version, UnpinnedClient
 
     @overload
-    def for_version(self, version: Literal["0.3.0"]) -> "ClientV0_3": ...
+    def for_version(self, version: Literal["0.3", "0.3.0"]) -> "ClientV0_3": ...
     @overload
-    def for_version(self, version: Literal["0.5.0"]) -> "ClientV0_5": ...
+    def for_version(self, version: Literal["0.5", "0.5.0"]) -> "ClientV0_5": ...
     # one overload per bundled version
     def get_versions(self) -> VersionDiscovery | None: ...
-    def negotiate(self) -> "AnyVersionedClient": ...
+    def negotiate(self) -> "AnyVersionedClient | UnpinnedClient": ...
 
 # One view class per bundled version
 class ClientV0_3(Client):
@@ -287,6 +316,11 @@ class ClientV0_5(Client):
 
 AnyVersionedClient = ClientV0_3 | ClientV0_4 | ClientV0_5 | ClientV0_6
 
+class UnpinnedClient(Client):  # latest types, with no version sent or confirmed
+    protocol_version: None
+    opportunities: OpportunitiesV0_6
+    awards: AwardsV0_6
+
 class ClientOptions(TypedDict, total=False):
     unconfirmed_version: Literal["error", "warn", "allow"]
     on_version_lifecycle: Callable[[VersionLifecycleEvent], None]
@@ -299,8 +333,9 @@ class ClientOptions(TypedDict, total=False):
 
 The client applies [ADR 0032](/governance/adr/0032-api-version-negotiation/) on every request:
 
-- **Selecting.** It sends `CG-Version` with its effective version on routes under `/common-grants/` only, never on `/common-grants/versions` or on custom routes. It validates the value as `MAJOR.MINOR.PATCH` before sending (preventing header injection) and merges headers case-insensitively, so it never sends two values (`version.conflict`).
-- **Confirming.** On every route the client sent `CG-Version` to, it validates `CG-Version-Served` as a single `MAJOR.MINOR.PATCH` value and compares it with the request on major and minor before parsing the body. A patch difference (`0.5.0` served as `0.5.1`) is valid and parsed with the `0.5` schemas. A major or minor difference, or a malformed or folded header value, raises `VersionMismatchError`. Paginated `list()` and `search()` calls check every page.
+- **Selecting.** A pinned client sends `CG-Version` with its version on routes under `/common-grants/` only, never on `/common-grants/versions` or on custom routes. It validates the value as `MAJOR.MINOR.PATCH` before sending (preventing header injection) and merges headers case-insensitively, so it never sends two values (`version.conflict`). An unpinned client sends no `CG-Version`.
+- **Confirming.** Error responses become an `ApiError` or `VersionError` first; only successful responses go through this check. On every route the client sent `CG-Version` to, it validates `CG-Version-Served` as a single `MAJOR.MINOR.PATCH` value and compares it with the request on major and minor before parsing the body. A patch difference (`0.5.0` served as `0.5.1`) is valid and parsed with the `0.5` schemas. A major or minor difference, or a malformed or folded header value, raises `VersionMismatchError`. Paginated `list()` and `search()` calls check every page.
+- **Unpinned responses.** An unpinned client didn't ask for a version, so a missing `CG-Version-Served` is not an error or a warning. If the header names a different major or minor version than the latest bundled schemas, the client warns once per base URL and served version and still parses the response. Failing there would break existing clients when a server on an older version adopts negotiation.
 - **Unconfirmed responses.** A successful response without `CG-Version-Served`, on a route the client sent `CG-Version` to, follows `unconfirmedVersion` (`unconfirmed_version`). By default it warns when the requested version is earlier than `0.6.0`, because compliant servers for those versions predate the header, and raises `UnconfirmedVersionError` for `0.6.0` and later. The error message names both causes: a server that predates negotiation, and a cross-origin response whose `Access-Control-Expose-Headers` hides the header.
 - **Discovering.** `client.getVersions()` (Python: `client.get_versions()`) calls `GET /common-grants/versions` only when asked; no constructor or first call makes a hidden request. It returns `null` (`None`) on 404, parses unknown fields without failing, and offers helpers that look up a route's versions by major and minor. Python adds `Auth.none()` and makes `Config`'s API key optional so discovery works without credentials.
 - **Errors.** Both SDKs raise a structured hierarchy and branch on `errors[0].code`. Responses that are not JSON, such as proxy pages, still produce an `ApiError` (Python: `APIError`) rather than a parsing failure. Version errors and lifecycle events carry routes, version strings, and dates—never grant or applicant data—and the SDKs don't log raw error bodies automatically.
@@ -314,7 +349,7 @@ ApiError / APIError               status, headers, parsed error body when presen
         └── VersionRetiredError   406 version.retired; adds sunset
 VersionMismatchError              client-side: served major.minor differs or header is malformed
 UnconfirmedVersionError           client-side: no CG-Version-Served on a 2xx response
-VersionNegotiationError           client-side: discovery 404 or no overlapping version
+VersionNegotiationError           client-side: no overlapping version
 ```
 
 `VersionRetiredError` subclasses `VersionUnsupportedError` because ADR 0032 tells clients to handle both the same way.
@@ -325,7 +360,7 @@ VersionNegotiationError           client-side: discovery 404 or no overlapping v
 
 #### How do I declare which protocol version my plugin targets?
 
-`definePlugin()` and `define_plugin()` take a top-level `protocolVersion` / `protocol_version`, exposed on the returned plugin and mirrored on `plugin.meta` when `meta` is provided. It defaults to the SDK's latest version. It controls:
+`definePlugin()` and `define_plugin()` take a top-level `protocolVersion` / `protocol_version`, exposed on the returned plugin and mirrored on `plugin.meta` when `meta` is provided. It accepts the same forms as the client's. When omitted, the plugin builds on the SDK's latest schemas and filters, and its client is unpinned. When set, it controls:
 
 - which base schemas the plugin's custom fields extend, and the defaults for schema slots the plugin leaves empty, so no slot falls back to another version;
 - which filter schemas the plugin's route declarations are checked against;
@@ -377,7 +412,7 @@ Both Zod and Pydantic emitters build each version's model graph (`0.3.0` through
 
 Generated schemas enforce these shared cross-SDK contract rules:
 
-- **Unknown properties (`drop` by default, preserve where open).** Standard models—including award models (`AwardBase`) and request or scalar filter models that previously rejected unknown properties—ignore and strip unknown properties on both read and write (`drop`), matching Core's TypeSpec models (which declare no seal; published JSON Schemas are sealed separately) so additive protocol evolution stays forward-compatible without breaking existing consumers. Models explicitly opened with `...Record<unknown>` (`VersionDiscovery`, `VersionErrorDetail` subtypes, form schemas) preserve unknown properties, and models extending or spreading a typed `Record<T>`—such as `MappingSchema` and `*DefaultFilters` (`OppDefaultFilters`, `AwdDefaultFilters`, `AppDefaultFilters`)—preserve unknown keys whose values match `T`.
+- **Unknown properties (`reject` in requests, `drop` in responses, preserve where open).** Request bodies reject unknown properties, including in nested objects, except where the contract allows custom ones, such as `customFilters`. A request targets one version, so an unknown property is a mistake rather than a newer addition. Responses ignore and strip unknown properties, so additive protocol evolution doesn't break existing consumers. Models that appear in both, such as search filters that a server echoes back, are strict when sent and tolerant when read. Models explicitly opened with `...Record<unknown>` (`VersionDiscovery`, `VersionErrorDetail` subtypes, form schemas) preserve unknown properties, and models extending or spreading a typed `Record<T>`—such as `MappingSchema` and `*DefaultFilters` (`OppDefaultFilters`, `AwdDefaultFilters`, `AppDefaultFilters`)—preserve unknown keys whose values match `T`.
 - **Loose 32-hex UUIDs.** UUID fields accept any canonical 32-hex-digit UUID across all variants and versions, not only RFC 9562 ones.
 - **Strict Python scalar filters.** Python numeric filters reject `bool` where a number is expected, because `bool` is a subclass of `int`, and boolean filters reject numbers and strings.
 - **Spec-aligned defaults and enums.** Defaults and enum casing follow TypeSpec directly: places where prior hand-written schemas drifted from the specification are corrected and listed in the release changelog.
@@ -385,7 +420,7 @@ Generated schemas enforce these shared cross-SDK contract rules:
 #### How are optional fields and `null` handled?
 
 - **Declared nullability is always kept.** Where a version's projected contract makes a field nullable, both SDKs preserve `null` on both read and write. This covers explicit `| null` (`ApplicationBase.submittedAt`), `unknown` fields (`CustomField.value`), and fields `MergePatchUpdate` makes nullable in merge-patch payloads such as `OrgPatchData`, where `null` deletes a field ([RFC 7396](https://www.rfc-editor.org/rfc/rfc7396)).
-- **Plain optional fields in frozen `0.3.0`–`0.6.0` contracts (`drop`).** The published contracts declare them optional and non-nullable. On read, both SDKs treat `null` as an omitted field (`undefined` in TypeScript, unset in Python). On write, both SDKs omit unset optional fields and never write `null` for them; Python serializes with unset fields excluded. This applies only to frozen `0.3.0`–`0.6.0` contracts (see the ADR 0024 exception under Protocol conformance).
+- **Plain optional fields in frozen `0.3.0`–`0.6.0` contracts (`drop`).** The published contracts declare them optional and non-nullable. On read, both SDKs treat `null` as an omitted field (`undefined` in TypeScript, unset in Python). On write, both SDKs omit unset optional fields and never write `null` for them. Python also omits a plain optional field explicitly set to `None`, however it was set. This applies only to frozen `0.3.0`–`0.6.0` contracts (see the ADR 0024 exception under Protocol conformance).
 - **Merge-patch safety boundary (`reject`).** Fields that are required on the underlying model become optional—not nullable—in a `MergePatchUpdate` body (for example, `OrgPatchData.name`). Once merge-patch models are generated, those fields must strictly reject `null` (`reject`) rather than dropping it, so a payload such as `{"name": null}` fails validation instead of silently succeeding as a no-op.
 
 #### Where do TypeScript and Python intentionally differ?
@@ -518,7 +553,58 @@ Separate clients ([Kubernetes](https://github.com/kubernetes/client-go)' per-gro
 - but can compromise on duplicating transport, auth, and discovery for one server that serves several versions
   :::
 
+### No version pinned
+
+| Criteria                 | No header | Latest, error | Latest, warn | Require a version |
+| ------------------------ | :-------: | :-----------: | :----------: | :---------------: |
+| Incremental adoption     |    ✅     |      ❌       |      🟡      |        ❌         |
+| Single-client ergonomics |    ✅     |      🟡       |      🟡      |        🟡         |
+| Version-correct types    |    🟡     |      ✅       |      🟡      |        ✅         |
+
+#### Send no header, parse with the latest schemas — Selected
+
+:::note[Bottom line]
+Sending no header is best if:
+
+- we want clients that never chose a version to keep working as they do today, as ADR 0032 intends
+- but can compromise on best-effort types until the caller pins a version
+  :::
+
+#### Send the latest version, error if unconfirmed — Rejected
+
+:::note[Bottom line]
+Sending the latest version and erroring is best if:
+
+- we want every response confirmed, even for callers who never chose a version
+- but can compromise on failing against every server that predates negotiation or doesn't serve the latest version, and on an SDK upgrade changing the version requested
+  :::
+
+#### Send the latest version, warn if unconfirmed — Rejected
+
+:::note[Bottom line]
+Sending the latest version and warning is best if:
+
+- we want servers that predate negotiation to work without configuration
+- but can compromise on a 406 from negotiating servers that don't serve the latest version
+  :::
+
+#### Require `protocolVersion` — Rejected
+
+:::note[Bottom line]
+Requiring a version is best if:
+
+- we want every caller to choose a contract explicitly
+- but can compromise on every existing caller changing code to upgrade
+  :::
+
 ### Missing `CG-Version-Served`
+
+These options apply to pinned clients.
+
+| Criteria              | Depends on the requested version | Always error | Always warn |
+| --------------------- | :------------------------------: | :----------: | :---------: |
+| Incremental adoption  |                ✅                |      ❌      |     ✅      |
+| Version-correct types |                🟡                |      ✅      |     ❌      |
 
 #### Depends on the requested version — Selected
 
@@ -713,19 +799,19 @@ ISO strings in both SDKs are best if:
 
 ### Protocol conformance
 
-| Aspect                             | Convention                                                                                                                           | Conforms / Diverges                                                                                |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
-| Version selection and confirmation | ADR 0032: `CG-Version`, `CG-Version-Served`, major and minor match, `/common-grants/` only                                           | **Diverges (scoped exception)**: unconfirmed responses below `0.6.0` (see below)                   |
-| Discovery and open models          | ADR 0032: `GET /common-grants/versions`, open models tolerate unknown fields, 404 means not published                                | Conforms: open and typed-`Record` models preserve unknown properties; standard models strip them   |
-| Version errors                     | ADR 0032: 400 `version.malformed` / `version.conflict`, 406 `version.unsupported` / `version.retired`                                | Conforms                                                                                           |
-| Lifecycle headers                  | ADR 0032: `Deprecation`, `Sunset`, `Link`                                                                                            | Conforms                                                                                           |
-| Pagination, filtering, sorting     | [ADR 0011](/governance/adr/0011-pagination/), [ADR 0012](/governance/adr/0012-filtering/), [ADR 0013](/governance/adr/0013-sorting/) | Conforms: per-version schemas follow each version's contract                                       |
-| Identifiers and timestamps         | [ADR 0023](/governance/adr/0023-org-ids/); `createdAt` / `lastModifiedAt`                                                            | Conforms                                                                                           |
-| Field names and response shapes    | camelCase wire fields; success and error envelopes                                                                                   | Conforms: Python's snake_case attributes alias the camelCase wire names                            |
-| Date and time values               | Core `isoDate`, `isoTime`, `utcDateTime` as ISO 8601 strings                                                                         | Conforms                                                                                           |
-| Plugin structure and transport     | [ADR 0022](/governance/adr/0022-plugin-framework/): functional top-level keys; transport out of scope                                | Conforms (additive): adds an optional top-level `protocolVersion`, mirrored on `meta` when present |
-| Optional-field nullability         | [ADR 0024](/governance/adr/0024-optional-field-nullability/): `null` means "doesn't apply", absent means "not provided"              | **Diverges (scoped exception)**: frozen `0.3.0`–`0.6.0` contracts only (see below)                 |
+| Aspect                             | Convention                                                                                                                           | Conforms / Diverges                                                                                    |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| Version selection and confirmation | ADR 0032: `CG-Version`, `CG-Version-Served`, major and minor match, `/common-grants/` only                                           | **Diverges (scoped exception)**: unconfirmed responses below `0.6.0` (see below)                       |
+| Discovery and open models          | ADR 0032: `GET /common-grants/versions`, open models tolerate unknown fields, 404 means not published                                | Conforms: open and typed-`Record` models preserve unknown properties; other response models strip them |
+| Version errors                     | ADR 0032: 400 `version.malformed` / `version.conflict`, 406 `version.unsupported` / `version.retired`                                | Conforms                                                                                               |
+| Lifecycle headers                  | ADR 0032: `Deprecation`, `Sunset`, `Link`                                                                                            | Conforms                                                                                               |
+| Pagination, filtering, sorting     | [ADR 0011](/governance/adr/0011-pagination/), [ADR 0012](/governance/adr/0012-filtering/), [ADR 0013](/governance/adr/0013-sorting/) | Conforms: per-version schemas follow each version's contract                                           |
+| Identifiers and timestamps         | [ADR 0023](/governance/adr/0023-org-ids/); `createdAt` / `lastModifiedAt`                                                            | Conforms                                                                                               |
+| Field names and response shapes    | camelCase wire fields; success and error envelopes                                                                                   | Conforms: Python's snake_case attributes alias the camelCase wire names                                |
+| Date and time values               | Core `isoDate`, `isoTime`, `utcDateTime` as ISO 8601 strings                                                                         | Conforms                                                                                               |
+| Plugin structure and transport     | [ADR 0022](/governance/adr/0022-plugin-framework/): functional top-level keys; transport out of scope                                | Conforms (additive): adds an optional top-level `protocolVersion`, mirrored on `meta` when present     |
+| Optional-field nullability         | [ADR 0024](/governance/adr/0024-optional-field-nullability/): `null` means "doesn't apply", absent means "not provided"              | **Diverges (scoped exception)**: frozen `0.3.0`–`0.6.0` contracts only (see below)                     |
 
 **ADR exception — ADR 0032, unconfirmed responses.** ADR 0032 says a successful response without `CG-Version-Served` must not be read as the requested version. By default, the SDKs parse it as the requested version when that version is earlier than `0.6.0`, with a warning. Conformance fails consumers of compliant `0.3.0`–`0.5.0` servers: those contracts predate the header, so every response they send is unconfirmed, and a literal reading would make the SDKs unusable against them. The exception is scoped: it applies only below `0.6.0`, it warns by default, `unconfirmedVersion: "error"` restores the literal rule, and from `0.6.0` the default is the literal rule.
 
-**ADR exception — ADR 0024, optional-field nullability in frozen `0.3.0`–`0.6.0` contracts.** ADR 0024 says consumers must not treat `null` and absent as equivalent. For plain optional fields in the frozen `0.3.0`–`0.6.0` contracts, the SDKs read `null` as an omitted field (`undefined` in TypeScript, unset in Python) and never write `null` for unset optional fields. Conformance fails for those versions because their published contracts declare plain optional fields non-nullable—a three-state reading contradicts them, and applied without care it would turn merge-patch deletes into "doesn't apply"—while deployed servers already send `null` on some optional fields. The exception is scoped: it applies only to plain optional fields in `0.3.0`–`0.6.0`, declared nullable fields and `unknown` values preserve `null` on both read and write, and required-on-model fields in merge-patch bodies (such as `OrgPatchData.name`) strictly reject `null`. **This ADR does not supersede ADR 0024 for `0.7.0` and later.**
+**ADR exception — ADR 0024, optional-field nullability in frozen `0.3.0`–`0.6.0` contracts.** ADR 0024 says consumers must not treat `null` and absent as equivalent. For plain optional fields in the frozen `0.3.0`–`0.6.0` contracts, the SDKs read `null` as an omitted field (`undefined` in TypeScript, unset in Python) and never write `null` for them. Conformance fails for those versions because their published contracts declare plain optional fields non-nullable—a three-state reading contradicts them, and applied without care it would turn merge-patch deletes into "doesn't apply"—while deployed servers already send `null` on some optional fields. The exception is scoped: it applies only to plain optional fields in `0.3.0`–`0.6.0`, declared nullable fields and `unknown` values preserve `null` on both read and write, and required-on-model fields in merge-patch bodies (such as `OrgPatchData.name`) strictly reject `null`. **This ADR does not supersede ADR 0024 for `0.7.0` and later.**
