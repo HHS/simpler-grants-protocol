@@ -141,7 +141,8 @@ class TestAwardGet:
 
         with pytest.raises(APIError) as exc:
             client.awards.get(AWARD_ID)
-        assert exc.value.error.status == 404
+        assert exc.value.status == 404
+        assert exc.value.error is not None
 
     def test_get_invalid_award_raises(self, client):
         bad = {k: v for k, v in MINIMAL_AWARD.items() if k != "title"}
@@ -329,7 +330,8 @@ class TestAwardSearch:
 
         with pytest.raises(APIError) as exc:
             client.awards.search(page=1)
-        assert exc.value.error.status == 404
+        assert exc.value.status == 404
+        assert exc.value.error is not None
 
 
 class TestAwardPluginFilters:
