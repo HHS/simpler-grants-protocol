@@ -184,6 +184,24 @@ class TestApiErrorAttributes:
         assert str(err) == f"0: {err.message}"
         assert err.__cause__ is None
 
+    def test_network_error_without_message_falls_back_to_type_name(self):
+        """A transport error with empty text falls back to its class name."""
+
+        def fail(request: httpx.Request) -> httpx.Response:
+            raise httpx.PoolTimeout("", request=request)
+
+        client = Client(config=Config(base_url=BASE_URL, api_key="test-key"))
+        client.http = httpx.Client(transport=httpx.MockTransport(fail))
+        with pytest.raises(APIError) as exc_info:
+            client.opportunities.get(OPP_ID)
+        err = exc_info.value
+        assert err.status == 0
+        assert err.headers is None
+        assert err.error is None
+        assert err.message == "PoolTimeout"
+        assert str(err) == "0: PoolTimeout"
+        assert err.__cause__ is None
+
 
 class TestApiErrorConstructor:
     """APIError can be built from an Error body or from status and message."""

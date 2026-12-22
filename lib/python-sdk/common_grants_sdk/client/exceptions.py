@@ -113,6 +113,7 @@ class VersionError(APIError):
         code: ``version.malformed``, ``version.conflict``, ``version.unsupported``,
             or ``version.retired``
         status: The HTTP status code (400 or 406)
+        message: The version rejection description (``detail.message``)
         supported: The versions the route serves
         default_version: The version the route serves when none is requested
         requested: The version requested, when the error reports it
@@ -138,7 +139,7 @@ class VersionError(APIError):
             status: The HTTP status code of the response
             headers: The response headers
         """
-        super().__init__(error, headers, status=status)
+        super().__init__(error, headers, status=status, message=detail.message)
         self.error = error
         self.detail = detail
         self.code: str = detail.code
@@ -160,7 +161,7 @@ class VersionError(APIError):
             self.sunset = detail.sunset
 
     def __str__(self) -> str:
-        return f"{self.status} {self.code}: {self.detail.message}"
+        return f"{self.status} {self.code}: {self.message}"
 
 
 class VersionMalformedError(VersionError):
@@ -283,4 +284,6 @@ def raise_api_error(httpx_error: httpx.HTTPError) -> None:
         raise APIError(error, response.headers) from httpx_error
 
     # Handle errors that do not contain HTTP responses (e.g. network errors etc.)
-    raise APIError(None, status=0, message=str(httpx_error))
+    raise APIError(
+        None, status=0, message=str(httpx_error) or type(httpx_error).__name__
+    )

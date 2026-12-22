@@ -504,7 +504,8 @@ class TestVersionErrorSubclasses:
         assert err.headers["X-Request-Id"] == "req-9"
         assert isinstance(err.error, Error)
         assert err.error.status == status
-        assert err.message == "Version error"
+        assert err.message == "Version 0.4.0 is not supported"
+        assert err.error.message == "Version error"
 
     def test_retired_is_unsupported(self, make_client):
         """VersionRetiredError is caught by ``except VersionUnsupportedError``."""
