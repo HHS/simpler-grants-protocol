@@ -74,7 +74,7 @@ Package-local example code under `lib/ts-sdk/examples/` and `lib/python-sdk/exam
 5. **Clear ownership** — make every supported template's maintenance responsibility and lifecycle explicit.
 6. **Protocol-repository focus** — remove standalone application dependency trees and framework release cadence from the protocol monorepo.
 7. **Compatibility** — account explicitly for affected published CLIs whose manifest URL cannot be changed.
-8. **Integrity** — do not retain a mutable runtime template manifest on `main` after `cg init` is retired.
+8. **Integrity** — do not leave mutable executable template content on `main` without an enforced check.
 9. **Migration safety** — verify a replacement before deleting the corresponding monorepo project.
 10. **Proportional maintenance** — keep the number of maintained repositories proportional to demonstrated adopter demand rather than duplicating maintenance within one language.
 
@@ -97,7 +97,7 @@ The location decision does not determine the transition for installed CLIs, whos
 | Keep `templates/` unchanged for a window after retirement | Gives installed clients a bounded transition window               | Keeps mutable, unsupported template content on `main` without an integrity check (Criterion 8) | Rejected |
 | Remove the manifest after the retirement release          | Ends the `main` runtime contract once the retirement is published | Breaks `cg init` in installed clients without a transition window                              | Selected |
 
-A permanent manifest conflicts with the decision to end the unsupported runtime contract. Leaving `templates/` unchanged, with its relative paths, for a window after retirement is technically feasible under `UriTemplateSource.readFile`, but it is rejected because it leaves mutable, unsupported executable content on `main` after `cg init` is retired (Criterion 8). Keeping `templates/` intact until the retirement CLI ships and then removing all of it is feasible, gives notice through the retirement release, and ends the runtime contract cleanly.
+A permanent manifest conflicts with the decision to end the unsupported runtime contract. Leaving `templates/` unchanged, with its relative paths, for a window after retirement is technically feasible under `UriTemplateSource.readFile`, but it is rejected because it leaves mutable executable content on `main` without an enforced check (Criterion 8). Keeping `templates/` intact until the retirement CLI ships and then removing all of it is feasible, gives notice through the retirement release, and ends the runtime contract cleanly.
 
 ## Evaluation
 
