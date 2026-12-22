@@ -52,9 +52,9 @@ Package-local example code under `lib/ts-sdk/examples/` and `lib/python-sdk/exam
 - Template repositories can evolve, test, and automate dependencies on framework-specific schedules without adding application dependencies to the protocol monorepo.
 - The quickstart remains a complete evaluator path without preserving a generator for a small TypeSpec project.
 - Installed CLIs keep a working `cg init` until the retirement release, because `templates/` stays on `main` until then.
-- After removal, `main` is no longer a runtime template source for installed CLI releases, and no security-sensitive runtime manifest or digest-verification workflow has to be kept on `main` for 90 days.
+- After removal, `main` is no longer a runtime template source for installed CLI releases.
 - Each language has one default path, so documentation does not have to explain a choice between TypeScript frameworks.
-- Existing FastAPI work remained available as migration input rather than being discarded and recreated.
+- Existing FastAPI work remains available as migration input rather than being discarded and recreated.
 
 ### Negative consequences
 
