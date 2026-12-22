@@ -12,11 +12,15 @@ const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
  * JSON-quoted brackets, e.g. `identifiers["org:us:ein"].id`.
  *
  * ADR 0022 transforms keep their `.join(".")` formatting; only migration
- * steps use this.
+ * steps use this. Step authors use it for the paths of the losses they report,
+ * so a reported loss suppresses the matching validation failure.
  *
  * @returns The formatted path, or `undefined` for an empty path
  *
- * @internal
+ * @example
+ * ```typescript
+ * formatPath(["identifiers", "org:us:ein", "allIds"]); // 'identifiers["org:us:ein"].allIds'
+ * ```
  */
 export function formatPath(segments: readonly PropertyKey[]): string | undefined {
   if (segments.length === 0) return undefined;

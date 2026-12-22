@@ -1,0 +1,95 @@
+# Migrations
+
+Translate records between CommonGrants protocol versions ([ADR 0034](https://commongrants.org/governance/adr/0034-plugin-version-migrations/)). Import from `@common-grants/sdk/migrations`.
+
+A migration step covers one adjacent version pair and runs in both directions. It is a transforms-only [plugin](../extensions/README.md): per object, the source schema is the older version and the common schema is the newer one, so `toCommon` upgrades and `fromCommon` downgrades. First-party steps for the demonstration chain land with [#585](https://github.com/HHS/simpler-grants-protocol/issues/585).
+
+## Writing a step
+
+```typescript
+import { z } from "zod";
+import { defineMigration, resolveReference } from "@common-grants/sdk/migrations";
+import { TransformError } from "@common-grants/sdk/extensions";
+
+const CompetitionV0_4 = z.object({ id: z.string(), opportunityId: z.string() });
+const CompetitionV0_5 = z.object({
+  id: z.string(),
+  opportunity: z.object({ id: z.string(), title: z.string() }),
+});
+
+export const v0_4ToV0_5 = defineMigration({
+  from: "0.4.0",
+  to: "0.5.0",
+  schemas: {
+    Competition: {
+      fromSchema: CompetitionV0_4,
+      toSchema: CompetitionV0_5,
+      upgrade: (record, context) => {
+        const ref = resolveReference(
+          context,
+          "opportunity",
+          record.opportunityId,
+          "opportunity.title"
+        );
+        const errors: TransformError[] = ref.error ? [ref.error] : [];
+        return {
+          result: {
+            id: record.id,
+            opportunity: { id: record.opportunityId, title: ref.value?.title },
+          },
+          errors,
+        };
+      },
+      downgrade: record => ({
+        result: { id: record.id, opportunityId: record.opportunity.id },
+        errors: [],
+      }),
+    },
+  },
+});
+
+// Without a resolver: one `migration.unresolved` error at `opportunity.title`.
+v0_4ToV0_5.schemas.Competition.toCommon({ id: "c1", opportunityId: "o1" });
+
+// With one: no errors.
+v0_4ToV0_5.schemas.Competition.toCommon(
+  { id: "c1", opportunityId: "o1" },
+  { resolvers: { opportunity: id => ({ id, title: "Opportunity title" }) } }
+);
+```
+
+`defineMigration()` fills `meta` with a `name` such as `commongrants-migration-v0.4-v0.5`, a `sourceSystem` of `commongrants`, `capabilities: ["transforms"]`, `migratesFrom: from`, and `protocolVersion: to`. Its `getClient()` sends `CG-Version` for the `to` version. The `from` / `to` pair is not checked; keep each step to one adjacent pair.
+
+## What each transform does
+
+1. Parses the input with the source version's schema. Failures become `TransformError`s without a `code`, and the step continues on the unparsed input.
+2. Runs the author function with the optional `MigrationContext`. A thrown error becomes a `TransformError` with the error as `cause`, and `result` is the parsed input (the raw input if parsing failed); transforms never throw.
+3. Validates the output against the target version's schema, even after the step reported losses. Failures at or below a path the step already reported are left out, so a missing `opportunity.title` gets one `migration.unresolved` entry, not a second validation error. Input parse failures count as reported too.
+4. Returns the validated value on success, or the step's unvalidated output on failure, with no fields stripped.
+
+Error paths use the ADR 0034 format: dot notation, with keys that aren't plain identifiers in brackets, such as `identifiers["org:us:ein"].id`. Build the paths of the losses a step reports with `formatPath()` so they match validation paths; ADR 0022 `buildTransforms()` errors use `.join(".")` paths and won't suppress them.
+
+Losses use the `code` on `TransformError`:
+
+| Code                   | Meaning                                                     |
+| ---------------------- | ----------------------------------------------------------- |
+| `migration.dropped`    | The target version has no place for a field that was set    |
+| `migration.unresolved` | The target version requires a field the source can't supply |
+| `migration.narrowed`   | The value is kept but reduced to fit the target type        |
+
+`sourceValue` and `cause` can contain applicant data; redact before logging, as with any [`TransformError`](../extensions/README.md#error-handling).
+
+## API
+
+The main exports; `index.ts` also exports the supporting types, such as `MigrationTransform` and `MigrationPluginInput`.
+
+| Export                 | Kind      | Description                                                                                                                 |
+| ---------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `defineMigration()`    | function  | Compiles a step into a `Migration`.                                                                                         |
+| `formatPath()`         | function  | Formats a path segment list in the ADR 0034 format, for the paths of reported losses.                                       |
+| `resolveReference()`   | function  | Looks up a value with a context resolver; a missing, `undefined`, or throwing resolver becomes `migration.unresolved`.      |
+| `Migration`            | interface | A step: `from`, `to`, `protocolVersion`, `meta`, and per-object `schemas`. Assignable to `Plugin<MigrationPluginInput<S>>`. |
+| `MigrationContext`     | interface | Optional second argument of every migration transform; holds `resolvers`.                                                   |
+| `MigrationObjectInput` | interface | Per-object author input: `fromSchema`, `toSchema`, `upgrade`, `downgrade`.                                                  |
+| `MigrationCode`        | type      | `migration.dropped`, `migration.unresolved`, or `migration.narrowed`.                                                       |
+| `ProtocolVersion`      | type      | Versions a step can connect: `0.3.0` through `0.6.0`.                                                                       |
