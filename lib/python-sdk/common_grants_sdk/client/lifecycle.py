@@ -41,6 +41,14 @@ def is_protocol_version(value: str) -> bool:
     return True
 
 
+def reported_base_url(base_url: str) -> str:
+    """``base_url`` for logs and events: no userinfo and no trailing slashes."""
+    url = httpx.URL(base_url)
+    if url.userinfo:
+        base_url = str(url.copy_with(username="", password=""))
+    return base_url.rstrip("/")
+
+
 _SIGNALS: tuple[VersionLifecycleSignal, ...] = get_args(VersionLifecycleSignal)
 
 
@@ -59,7 +67,7 @@ class VersionLifecycleEvent:
     Carries routes, versions and dates only, never response bodies.
 
     Attributes:
-        base_url: The client's base URL
+        base_url: The client's base URL, without userinfo
         path: The request path, without the query string
         status: The HTTP status of the response
         requested_version: The version sent in ``CG-Version``, if any
@@ -121,24 +129,33 @@ def _parse_deprecation(raw: str) -> VersionLifecycleDate:
     return _parse_http_date(raw)
 
 
-_LINK_SPLIT = re.compile(r",(?=\s*<)")
-_LINK_VALUE = re.compile(r"\s*<([^>]*)>(.*)", re.DOTALL)
-_REL_PARAM = re.compile(r';\s*rel\s*=\s*(?:"([^"]*)"|([^\s;,]+))', re.IGNORECASE)
+# The start of a link-value (its target is unset when unclosed), a rel parameter, or
+# any other quoted string. Quoted strings are consumed whole, so their content is
+# never read as a link or a parameter; an unclosed one runs to the end.
+_LINK_TOKEN = re.compile(
+    r',\s*<(?:([^<>]*)>)?|;\s*rel\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^\s;,"]+))'
+    r'|"(?:[^"\\]|\\.)*"?',
+    re.IGNORECASE | re.DOTALL,
+)
 
 
 def _parse_links(header: str) -> dict[str, str]:
     """The lifecycle relations of a ``Link`` header (RFC 8288)."""
     links: dict[str, str] = {}
-    for part in _LINK_SPLIT.split(header):
-        match = _LINK_VALUE.match(part)
-        if not match:
+    target: Optional[str] = None
+    # The leading comma makes the first link-value start like the others
+    for match in _LINK_TOKEN.finditer(f",{header}"):
+        uri, quoted_rel, bare_rel = match.groups()
+        if match.group().startswith(","):
+            target = uri
+        rel = bare_rel if quoted_rel is None else quoted_rel
+        if rel is None or target is None:
             continue
-        rel = _REL_PARAM.search(match.group(2))
-        raw_rel = (rel.group(1) or rel.group(2) or "") if rel else ""
-        relations = raw_rel.lower().split()
-        for relation in relations:
+        for relation in rel.lower().split():
             if relation in _SIGNALS and relation not in links:
-                links[relation] = match.group(1)
+                links[relation] = target
+        # Only a link's first rel parameter counts
+        target = None
     return links
 
 

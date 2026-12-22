@@ -298,8 +298,8 @@ class VersionNegotiationError(Exception):
             server_versions: The versions the API lists
             supported_versions: The versions the SDK supports
         """
-        self.server_versions = tuple(server_versions)
-        self.supported_versions = tuple(supported_versions)
+        self.server_versions = server_versions
+        self.supported_versions = supported_versions
         super().__init__(
             "Cannot negotiate a protocol version: the API serves "
             f"{', '.join(self.server_versions)} and the SDK supports "

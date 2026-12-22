@@ -169,7 +169,7 @@ export function resolveConfig(config: ClientConfig): ResolvedConfig {
     pageSize: config.pageSize ?? getEnvInt(ENV_PAGE_SIZE) ?? DEFAULT_PAGE_SIZE,
     maxItems: config.maxItems ?? getEnvInt(ENV_MAX_ITEMS) ?? DEFAULT_MAX_ITEMS,
     version,
-    unconfirmedVersion: config.unconfirmedVersion,
-    onVersionLifecycle: config.onVersionLifecycle,
+    unconfirmedVersion,
+    onVersionLifecycle,
   };
 }

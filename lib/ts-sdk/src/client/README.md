@@ -80,7 +80,7 @@ const client = new Client({
 
 #### Environment variables <!-- omit in toc -->
 
-Every config value except `auth` can be set via an environment variable. Explicit constructor values take precedence over environment variables.
+The config values in this table can be set via environment variables. Explicit constructor values take precedence over environment variables.
 
 | Config     | Environment Variable      | Default    |
 | ---------- | ------------------------- | ---------- |

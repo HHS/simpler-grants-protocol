@@ -37,6 +37,7 @@ from .lifecycle import (
     log_lifecycle,
     logger,
     read_lifecycle,
+    reported_base_url,
     warn_unconfirmed,
 )
 from .opportunities import Opportunities
@@ -255,7 +256,7 @@ class BaseClient:
         if policy == "error":
             raise UnconfirmedVersionError(requested)
         if policy == "warn":
-            warn_unconfirmed(self.config.base_url.rstrip("/"), requested)
+            warn_unconfirmed(reported_base_url(self.config.base_url), requested)
 
     def _report_lifecycle(
         self, path: str, response: httpx.Response, requested: Optional[str]
@@ -266,7 +267,7 @@ class BaseClient:
             return
         event = read_lifecycle(
             response.headers,
-            base_url=self.config.base_url.rstrip("/"),
+            base_url=reported_base_url(self.config.base_url),
             path=_pathname(path),
             status=response.status_code,
             requested_version=requested,

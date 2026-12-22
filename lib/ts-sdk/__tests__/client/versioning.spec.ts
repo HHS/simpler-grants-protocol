@@ -1080,6 +1080,55 @@ describe("Client version negotiation", () => {
       expect(callback).not.toHaveBeenCalled();
     });
 
+    /** The event links the client reads from one `Link` header, or undefined with no event. */
+    const linksFrom = async (link: string) => {
+      server.use(
+        http.get("/common-grants/opportunities", () =>
+          HttpResponse.json({}, { headers: { Link: link } })
+        )
+      );
+      const events: VersionLifecycleEvent[] = [];
+      const client = new Client({ baseUrl: freshUrl(), onVersionLifecycle: e => events.push(e) });
+      await client.get("/common-grants/opportunities");
+      return events[0]?.links;
+    };
+
+    it.each([
+      [
+        '<https://docs.example/guide>; title="Migration guide, <v0.5> to <v0.6>"; rel="deprecation"',
+        { deprecation: "https://docs.example/guide" },
+      ],
+      ['<https://a.example>; title="see; rel=deprecation "; rel="next"', undefined],
+      [
+        '<https://a.example>; title="a \\" , <https://b.example>; rel=sunset"; rel=deprecation',
+        { deprecation: "https://a.example" },
+      ],
+      ['<https://a.example>; rel="next"; rel="deprecation"', undefined],
+      [
+        '<https://a.example>; title=a,b; rel=sunset, <https://b.example>; rel="deprecation"',
+        { sunset: "https://a.example", deprecation: "https://b.example" },
+      ],
+      ['<https://a.example>; title="unclosed; rel=deprecation', undefined],
+      ['<https://a.example>; rel="deprecation', undefined],
+      ["<https://a.example>; title=x, <https://b.example; rel=deprecation", undefined],
+      [
+        "<https://a.example, <https://b.example>; rel=deprecation",
+        { deprecation: "https://b.example" },
+      ],
+    ])("reads the Link header %s", async (link, expected) => {
+      expect(await linksFrom(link)).toEqual(expected);
+    });
+
+    it.each([",<", '"\\', '\\"', ';rel="', ";rel=", '<a>;title="', ", ", "; ", ",<a>;rel=x "])(
+      "reads a long Link header repeating %j in linear time",
+      async part => {
+        const start = performance.now();
+        await linksFrom("<https://a.example>" + part.repeat(100_000));
+        await linksFrom('<https://a.example>; title="' + part.repeat(100_000));
+        expect(performance.now() - start).toBeLessThan(2000);
+      }
+    );
+
     it("does not report lifecycle headers on routes outside /common-grants/", async () => {
       server.use(http.get("/custom/thing", () => HttpResponse.json({}, { headers: deprecated })));
       const callback = vi.fn();

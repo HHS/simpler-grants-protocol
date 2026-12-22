@@ -57,8 +57,9 @@ class Config:
 
         Raises:
             ValueError: If base_url is missing or isn't http(s), version isn't a
-                ``MAJOR.MINOR.PATCH`` protocol version, or unconfirmed_version
-                isn't ``"error"``, ``"warn"`` or ``"allow"``.
+                ``MAJOR.MINOR.PATCH`` protocol version, unconfirmed_version isn't
+                ``"error"``, ``"warn"`` or ``"allow"``, or on_version_lifecycle
+                isn't a callable, None or False.
         """
 
         # set base_url value from param or env var

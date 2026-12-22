@@ -20,7 +20,12 @@ from ...client.client import (
 )
 from ...client.config import Config
 from ...client.exceptions import VersionNegotiationError
-from ...client.lifecycle import _first_time, is_protocol_version, logger
+from ...client.lifecycle import (
+    _first_time,
+    is_protocol_version,
+    logger,
+    reported_base_url,
+)
 from ...client.opportunities import Opportunities
 from ...client.results import ListResult, SearchResult
 from ...extensions.types import OpportunityFilters
@@ -338,7 +343,7 @@ class _UnpinnedTransport(Client):
             return
         if _major_minor(served) == _major_minor(LATEST_VERSION):
             return
-        base_url = self.config.base_url.rstrip("/")
+        base_url = reported_base_url(self.config.base_url)
         if _first_time((base_url, served, "unpinned")):
             logger.warning(
                 "%s served protocol version %s to a client with no pinned version; "

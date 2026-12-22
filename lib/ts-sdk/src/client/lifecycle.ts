@@ -81,19 +81,27 @@ function parseHttpDate(raw: string): VersionLifecycleDate {
   return Number.isNaN(time) ? { raw } : { raw, date: new Date(time) };
 }
 
+// The start of a link-value (its target is unset when unclosed), a rel parameter, or
+// any other quoted string. Quoted strings are consumed whole, so their content is
+// never read as a link or a parameter; an unclosed one runs to the end.
+const LINK_TOKEN =
+  /,\s*<(?:([^<>]*)>)?|;\s*rel\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^\s;,"]+))|"(?:[^"\\]|\\.)*"?/gis;
+
 /** Reads the lifecycle relations from a `Link` header (RFC 8288). */
 function parseLinks(header: string): Partial<Record<VersionLifecycleSignal, string>> {
   const links: Partial<Record<VersionLifecycleSignal, string>> = {};
-  // Split on commas that start a new link-value; a comma inside a parameter stays
-  for (const part of header.split(/,(?=\s*<)/)) {
-    const match = /^\s*<([^>]*)>(.*)$/s.exec(part);
-    if (!match) continue;
-    const rel = /;\s*rel\s*=\s*(?:"([^"]*)"|([^\s;,]+))/i.exec(match[2]);
-    const relations = (rel?.[1] ?? rel?.[2] ?? "").toLowerCase().split(/\s+/);
-    for (const relation of relations) {
+  let target: string | undefined;
+  // The leading comma makes the first link-value start like the others
+  for (const [token, uri, quotedRel, bareRel] of `,${header}`.matchAll(LINK_TOKEN)) {
+    if (token.startsWith(",")) target = uri;
+    const rel = quotedRel ?? bareRel;
+    if (rel === undefined || target === undefined) continue;
+    for (const relation of rel.toLowerCase().split(/\s+/)) {
       const signal = LINK_RELATIONS.find(r => r === relation);
-      if (signal && links[signal] === undefined) links[signal] = match[1];
+      if (signal && links[signal] === undefined) links[signal] = target;
     }
+    // Only a link's first rel parameter counts
+    target = undefined;
   }
   return links;
 }

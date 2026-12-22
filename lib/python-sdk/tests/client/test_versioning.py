@@ -3,6 +3,7 @@
 from typing import Any, Callable
 
 import logging
+import time
 
 import httpx
 import pytest
@@ -1110,6 +1111,107 @@ class TestVersionLifecycle:
         )
         assert client.get("/common-grants/opportunities").status_code == 200
         assert events == []
+
+    @staticmethod
+    def _links_from(make_client, link: str) -> dict[str, str] | None:
+        """The event links the client reads from one Link header, if any."""
+        events: list[VersionLifecycleEvent] = []
+        client, _ = make_client(
+            lambda r: httpx.Response(200, json=_empty_page(), headers={"Link": link}),
+            on_version_lifecycle=events.append,
+        )
+        client.get("/common-grants/opportunities")
+        return events[0].links if events else None
+
+    @pytest.mark.parametrize(
+        "link, expected",
+        [
+            (
+                '<https://docs.example/guide>; title="Migration guide, <v0.5> to '
+                '<v0.6>"; rel="deprecation"',
+                {"deprecation": "https://docs.example/guide"},
+            ),
+            ('<https://a.example>; title="see; rel=deprecation "; rel="next"', None),
+            (
+                '<https://a.example>; title="a \\" , <https://b.example>; rel=sunset"; '
+                "rel=deprecation",
+                {"deprecation": "https://a.example"},
+            ),
+            ('<https://a.example>; rel="next"; rel="deprecation"', None),
+            (
+                "<https://a.example>; title=a,b; rel=sunset, "
+                '<https://b.example>; rel="deprecation"',
+                {"sunset": "https://a.example", "deprecation": "https://b.example"},
+            ),
+            ('<https://a.example>; title="unclosed; rel=deprecation', None),
+            ('<https://a.example>; rel="deprecation', None),
+            ("<https://a.example>; title=x, <https://b.example; rel=deprecation", None),
+            (
+                "<https://a.example, <https://b.example>; rel=deprecation",
+                {"deprecation": "https://b.example"},
+            ),
+        ],
+    )
+    def test_link_parameters(self, make_client, link, expected):
+        """Quoted values are opaque, and malformed headers don't raise."""
+        assert self._links_from(make_client, link) == expected
+
+    @pytest.mark.parametrize(
+        "part",
+        [
+            ",<",
+            '"\\',
+            '\\"',
+            ';rel="',
+            ";rel=",
+            '<a>;title="',
+            ", ",
+            "; ",
+            ",<a>;rel=x ",
+        ],
+    )
+    def test_long_hostile_link_is_linear(self, make_client, part):
+        """A long hostile Link header is read quickly."""
+        start = time.perf_counter()
+        self._links_from(make_client, "<https://a.example>" + part * 100_000)
+        self._links_from(make_client, '<https://a.example>; title="' + part * 100_000)
+        assert time.perf_counter() - start < 2
+
+    @pytest.mark.parametrize(
+        "base_url, reported",
+        [
+            ("https://user:secret@api.example.com/v1/", "https://api.example.com/v1"),
+            ("https://user:secret@api.example.com", "https://api.example.com"),
+            ("https://API.example.com:443/v1//", "https://API.example.com:443/v1"),
+        ],
+    )
+    def test_base_url_is_reported_without_userinfo(self, caplog, base_url, reported):
+        """Events and warnings omit userinfo, but requests still authenticate."""
+        seen: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            headers = {"Deprecation": "@1767225600"}
+            return httpx.Response(200, json=_empty_page(), headers=headers)
+
+        events: list[VersionLifecycleEvent] = []
+        with caplog.at_level(logging.WARNING, logger="common_grants_sdk.client"):
+            for callback in (None, events.append):
+                config = Config(
+                    base_url=base_url, version="0.5.0", on_version_lifecycle=callback
+                )
+                client = Client(config=config)
+                client.http = httpx.Client(transport=httpx.MockTransport(handler))
+                client.get("/common-grants/opportunities")
+
+        assert [event.base_url for event in events] == [reported]
+        # One unconfirmed-version warning and one lifecycle warning
+        assert len(caplog.records) == 2
+        for record in caplog.records:
+            assert f"{reported} " in record.getMessage()
+            assert "secret" not in record.getMessage()
+        has_userinfo = "@" in base_url
+        assert all(("Authorization" in r.headers) is has_userinfo for r in seen)
 
     def test_throwing_lifecycle_callback_is_logged_without_failing_request(
         self, make_client, caplog

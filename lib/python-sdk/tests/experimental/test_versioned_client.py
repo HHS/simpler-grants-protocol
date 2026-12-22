@@ -634,6 +634,18 @@ class TestNegotiateWithoutDiscovery:
             other.negotiate().opportunities.get(OPP_ID)
             assert len(caplog.records) == 3
 
+    def test_warning_omits_base_url_userinfo(self, make_client, caplog):
+        """The password in a base URL authenticates but isn't logged."""
+        config = Config(base_url="https://user:secret@api.example.com/")
+        vc, seen = make_client(respond=_legacy("0.5.0"), config=config)
+        with caplog.at_level(logging.WARNING, logger="common_grants_sdk.client"):
+            vc.negotiate().opportunities.get(OPP_ID)
+        assert len(caplog.records) == 1
+        message = caplog.records[0].getMessage()
+        assert message.startswith("https://api.example.com served")
+        assert "secret" not in message
+        assert seen[-1].headers["Authorization"].startswith("Basic ")
+
     @pytest.mark.parametrize("served", ["0.6.0", "0.6.3", "0.6", "0.6.0, 0.5.0"])
     def test_no_warning_without_another_version(self, make_client, caplog, served):
         """The latest major.minor, or a value naming no single version, is silent."""
