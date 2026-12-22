@@ -10,6 +10,7 @@
       "@/client": ["./src/client/index.ts"],
       "@/constants": ["./src/constants.ts"],
       "@/extensions": ["./src/extensions/index.ts"],
+      "@/migrations": ["./src/migrations/index.ts"],
       "@/schemas": ["./src/schemas/index.ts"],
       "@/types": ["./src/types.ts"],
       "@/*": ["./src/*.ts"],
