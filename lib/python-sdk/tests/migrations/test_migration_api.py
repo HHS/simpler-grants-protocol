@@ -11,11 +11,11 @@ from __future__ import annotations
 import copy
 import pickle
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Annotated, Any, Literal, Optional, Union
 from uuid import UUID, uuid4
 
 import pytest
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from common_grants_sdk.client.client import Client
 from common_grants_sdk.client.config import Config
@@ -116,6 +116,35 @@ class FormV5(_Wire):
 class Nested(_Wire):
     forms: dict[str, FormV5]
     rows: list[FormV5] = Field(default_factory=list)
+
+
+class Person(_Wire):
+    kind: Literal["p"] = "p"
+    full_name: str = Field(validation_alias="fullName", serialization_alias="fullName")
+    nickname: Optional[str] = None
+
+
+class Company(_Wire):
+    kind: Literal["c"] = "c"
+    legal: str
+
+
+class Unions(_Wire):
+    who: Union[Person, Company] = Field(discriminator="kind")
+    ref: Union[UUID, int]
+    code: Union[Literal["x"], int]
+    forms: Union[list[FormV5], str]
+
+
+class Contacts(_Wire):
+    status: str = "active"
+    people: list[Annotated[Union[Person, Company], Field(discriminator="kind")]]
+
+
+class ContactsTarget(_Wire):
+    status: str
+    people: list[Annotated[Union[Person, Company], Field(discriminator="kind")]]
+    note: str = ""
 
 
 # ---------------------------------------------------------------------------
@@ -711,6 +740,21 @@ class TestPathFormat:
             format_validation_path(("forms", "año", "title"), Nested)
             == 'forms["año"].title'
         )
+
+    def test_union_labels_are_not_segments(self) -> None:
+        with pytest.raises(ValidationError) as caught:
+            Unions.model_validate(
+                {
+                    "who": {"kind": "p", "fullName": 1},
+                    "ref": "x",
+                    "code": "y",
+                    "forms": [{"title": 1}],
+                }
+            )
+        paths = {
+            format_validation_path(e["loc"], Unions) for e in caught.value.errors()
+        }
+        assert paths == {"who.fullName", "ref", "code", "forms", "forms[0].title"}
 
     def test_pep_563_extra_annotation_resolves(self) -> None:
         from common_grants_sdk.extensions import CustomFieldSet
@@ -1373,6 +1417,74 @@ class TestResolvers:
         assert crash.code is None
         assert isinstance(crash.cause, AttributeError)
 
+    def test_unreported_failures_for_two_keys_are_both_reported(self) -> None:
+        a, b = uuid4(), uuid4()
+        causes = {a: LookupError("a"), b: LookupError("b")}
+
+        def raising(opp_id: UUID) -> OppRef | None:
+            raise causes[opp_id]
+
+        def silent(record: Any, context: MigrationContext | None = None) -> Any:
+            assert context is not None and context.resolvers.opportunity is not None
+            context.resolvers.opportunity(a)
+            context.resolvers.opportunity(b)
+            return TransformResult(result={"name": "A"}, errors=[])
+
+        out = _org_step(silent).schemas.Organization.to_common(
+            {"name": "A"}, MigrationContext(resolvers=Resolvers(opportunity=raising))
+        )
+        assert [(e.source_value, e.cause) for e in out.errors] == [
+            (a, causes[a]),
+            (b, causes[b]),
+        ]
+
+    def test_reported_key_does_not_absorb_another_keys_failure(self) -> None:
+        a, b = uuid4(), uuid4()
+        boom = LookupError("b")
+
+        def resolver(opp_id: UUID) -> OppRef | None:
+            if opp_id == b:
+                raise boom
+            return None
+
+        def reports_a(record: Any, context: MigrationContext | None = None) -> Any:
+            assert context is not None and context.resolvers.opportunity is not None
+            context.resolvers.opportunity(a)
+            context.resolvers.opportunity(b)
+            only_a = TransformError(
+                "unresolved",
+                code="migration.unresolved",
+                path="opportunity.title",
+                source_value=a,
+            )
+            return TransformResult(result={"name": "A"}, errors=[only_a])
+
+        out = _org_step(reports_a).schemas.Organization.to_common(
+            {"name": "A"}, MigrationContext(resolvers=Resolvers(opportunity=resolver))
+        )
+        assert [(e.source_value, e.cause) for e in out.errors] == [(a, None), (b, boom)]
+
+    def test_repeated_lookup_of_one_key_is_reported_once(self) -> None:
+        key = uuid4()
+
+        def repeats(record: Any, context: MigrationContext | None = None) -> Any:
+            assert context is not None and context.resolvers.opportunity is not None
+            context.resolvers.opportunity(key)
+            context.resolvers.opportunity(key)
+            error = TransformError(
+                "unresolved",
+                code="migration.unresolved",
+                path="competitions[0].opportunity.title",
+                source_value=key,
+            )
+            return TransformResult(result={"name": "A"}, errors=[error])
+
+        out = _org_step(repeats).schemas.Organization.to_common(
+            {"name": "A"},
+            MigrationContext(resolvers=Resolvers(opportunity=lambda opp_id: None)),
+        )
+        assert [e.path for e in out.errors] == ["competitions[0].opportunity.title"]
+
     def test_none_returning_resolver(self) -> None:
         out = self._upgrade(lambda opp_id: None)
         [err] = out.errors
@@ -1578,3 +1690,28 @@ def test_downgrade_drops_reference_preview_without_reporting() -> None:
     assert isinstance(out.result, CompV4)
     assert out.result.opportunity_id == opp
     assert out.errors == []
+
+
+def test_defaults_on_a_returned_model_are_kept() -> None:
+    step = define_migration(
+        from_version="0.4.0",
+        to_version="0.5.0",
+        schemas={
+            "Contacts": MigrationObjectInput(
+                from_schema=Contacts,
+                to_schema=ContactsTarget,
+                upgrade=lambda record, context=None: TransformResult(
+                    result=record, errors=[]
+                ),
+                downgrade=identity,
+            )
+        },
+    )
+    out = step.schemas.Contacts.to_common(Contacts(people=[Person(full_name="N")]))
+    assert out.errors == []
+    assert isinstance(out.result, ContactsTarget)
+    assert out.result.status == "active"
+    [person] = out.result.people
+    assert isinstance(person, Person)
+    # An unset optional stays absent rather than becoming an explicit null.
+    assert "nickname" not in person.model_fields_set

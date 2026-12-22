@@ -12,7 +12,7 @@ import json
 import re
 import types
 from collections.abc import Iterable, Mapping, Sequence
-from typing import Annotated, Any, Union, get_args, get_origin, get_type_hints
+from typing import Annotated, Any, Literal, Union, get_args, get_origin, get_type_hints
 
 from pydantic import BaseModel
 
@@ -54,15 +54,35 @@ def _unwrap(tp: Any) -> Any:
         return tp
 
 
-def _union_member(tp: Any, seg: str) -> Any | None:
-    """Pydantic adds a member's name to ``loc`` for unions of several types."""
-    if get_origin(tp) not in (Union, types.UnionType):
-        return None
-    for member in get_args(tp):
-        bare = _unwrap(member)
-        label = getattr(bare, "__name__", None)
-        if seg in (label, repr(bare), str(bare)):
-            return bare
+def _is_union(tp: Any) -> bool:
+    return get_origin(tp) in (Union, types.UnionType)
+
+
+def _union_member(tp: Any, label: str | int) -> Any | None:
+    """The union member a Pydantic ``loc`` label names, if it can be told.
+
+    The label is the member's type name, a container such as ``list[Form]``, or, in
+    a discriminated union, the value of the member's discriminator field.
+    """
+    members = [_unwrap(member) for member in get_args(tp)]
+    for member in members:
+        if get_origin(member) is None and label == getattr(member, "__name__", None):
+            return member
+    containers = [
+        member
+        for member in members
+        if isinstance(origin := get_origin(member), type)
+        and str(label).startswith(f"{origin.__name__}[")
+    ]
+    if containers:
+        # Two of the same container can't be told apart by the label.
+        return containers[0] if len(containers) == 1 else None
+    for member in members:
+        if isinstance(member, type) and issubclass(member, BaseModel):
+            for info in member.model_fields.values():
+                literal = _unwrap(info.annotation)
+                if get_origin(literal) is Literal and label in get_args(literal):
+                    return member
     return None
 
 
@@ -112,16 +132,16 @@ def format_validation_path(loc: Sequence[str | int], model: Any) -> str:
     name, then joins the segments: ``("identifiers", "org_us_ein", "id")`` on a
     model whose ``identifiers`` holds the ``org:us:ein`` alias gives
     ``identifiers["org:us:ein"].id``. Segments the walk can't place (an unknown
-    shape, a union tag that isn't a member name) are kept as they are.
+    shape) are kept as they are, except union labels, which never name a field.
     """
     segments: list[str | int] = []
     current: Any = model
     for raw in loc:
         tp = _unwrap(current) if current is not None else None
-        member = _union_member(tp, raw) if isinstance(raw, str) and tp else None
-        if member is not None:
-            # A union tag, not a field: descend into the member without a segment.
-            current = member
+        if _is_union(tp):
+            # Pydantic labels which member failed. That's not a field, so descend
+            # into the member without a segment.
+            current = _union_member(tp, raw)
             continue
         if isinstance(tp, type) and issubclass(tp, BaseModel) and isinstance(raw, str):
             found = _field_for(tp, raw)

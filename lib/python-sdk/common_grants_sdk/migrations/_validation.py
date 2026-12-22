@@ -79,20 +79,26 @@ def _attach_resolver_failures(
 ) -> None:
     """Give each resolver failure its own ``migration.unresolved`` error.
 
-    Each failure, raising or ``None``-returning, pairs with one
-    ``migration.unresolved`` error the step reported: first an unpaired one whose
-    ``source_value`` is the lookup key, then one already at the path the resolver
-    fills, whatever its ``source_value``, so that path is reported once. Otherwise
-    it takes, in order, the next unpaired one with no ``source_value``. An error at
-    another path whose ``source_value`` names another value is never paired. A
-    paired error takes the raised exception, if any, as ``cause``. A failure left
+    Repeated failures for one key count once. Each failure, raising or
+    ``None``-returning, pairs with one unpaired ``migration.unresolved`` error the
+    step reported: first one whose ``source_value`` is the lookup key, then one at
+    the path the resolver fills, whatever its ``source_value`` (a step may report
+    the raw ID it parsed the key from), then, in order, the next one with no
+    ``source_value``. Any other error is about something else and is never paired.
+    A paired error takes the raised exception, if any, as ``cause``. A failure left
     without a step error gets a synthesized one, so a failed lookup is never silent.
     """
     if not failures:
         return
     unpaired = [e for e in errors if getattr(e, "code", None) == _UNRESOLVED]
-    leftover: list[_ResolverFailure] = []
+    distinct: list[_ResolverFailure] = []
     for failure in failures:
+        if not any(
+            f.name == failure.name and _same_key(f.key, failure.key) for f in distinct
+        ):
+            distinct.append(failure)
+    leftover: list[_ResolverFailure] = []
+    for failure in distinct:
         match = next(
             (e for e in unpaired if _same_key(e.source_value, failure.key)), None
         )
@@ -102,17 +108,13 @@ def _attach_resolver_failures(
         unpaired.remove(match)
         if failure.exc is not None and match.cause is None:
             match.cause = failure.exc
-    unkeyed = [e for e in unpaired if e.source_value is None]
     for failure in leftover:
         path = _RESOLVER_PATHS.get(failure.name)
-        match = next(
-            (e for e in errors if e.code == _UNRESOLVED and path and e.path == path),
-            None,
+        match = next((e for e in unpaired if path and e.path == path), None) or next(
+            (e for e in unpaired if e.source_value is None), None
         )
-        if match is None and unkeyed:
-            match = unkeyed[0]
         if match is not None:
-            unkeyed = [e for e in unkeyed if e is not match]
+            unpaired.remove(match)
             if failure.exc is not None and match.cause is None:
                 match.cause = failure.exc
             continue
@@ -165,12 +167,30 @@ def _parse_errors(exc: ValidationError, model: type[Any]) -> list[TransformError
 def _as_input(record: Any) -> Any:
     """The wire form of a model, to validate it against another model.
 
-    Fields the caller didn't set are left out, including ones with a default, so
-    a step must set every field the other model requires.
+    Unset fields keep their default, except ``None``: an explicit null could fail
+    where the other model lets the field be absent but not null.
     """
     if isinstance(record, BaseModel):
-        return record.model_dump(by_alias=True, exclude_unset=True)
+        return _drop_unset_nones(
+            record.model_dump(by_alias=True),
+            record.model_dump(by_alias=True, exclude_unset=True),
+        )
     return record
+
+
+def _drop_unset_nones(full: Any, set_only: Any) -> Any:
+    """``full`` without the ``None`` values that ``set_only`` doesn't have."""
+    if isinstance(full, dict):
+        given = set_only if isinstance(set_only, dict) else {}
+        return {
+            key: _drop_unset_nones(value, given.get(key))
+            for key, value in full.items()
+            if value is not None or key in given
+        }
+    if isinstance(full, list):
+        given = set_only if isinstance(set_only, list) else [None] * len(full)
+        return [_drop_unset_nones(v, g) for v, g in zip(full, given, strict=True)]
+    return full
 
 
 def _validate_output(
@@ -179,7 +199,7 @@ def _validate_output(
     """Validate ``raw`` into ``model``.
 
     On success, returns the validated model. On failure, returns ``raw`` as a
-    ``dict`` with no set fields stripped (a model is dumped by wire name, extras
+    ``dict`` with no fields stripped (a model is dumped by wire name, extras
     included), and the failures not at or below a ``reported`` path.
     """
     data = _as_input(raw)
