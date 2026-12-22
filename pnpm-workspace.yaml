@@ -68,3 +68,9 @@ overrides:
   # Delete each entry once its parent resolves css-what >=8.1.0.
   'css-select>css-what@<8.1.0': '>=8.1.0 <9'
   'svgo>css-what@<8.1.0': '>=8.1.0 <9'
+  # GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr, GHSA-qx47-vpjg-465w,
+  # GHSA-f3vc-4w2g-4762, GHSA-5pwf-qwq7-cwxj, and GHSA-pvqx-4ghw-x6gp are patched
+  # only in domutils >=4.1.0, so this crosses css-select's domutils 3 range on
+  # purpose. css-select uses domutils only as its default adapter, and svgo passes
+  # its own. Delete once css-select resolves domutils >=4.1.0.
+  'css-select>domutils@<4.1.0': '>=4.1.0 <5'
