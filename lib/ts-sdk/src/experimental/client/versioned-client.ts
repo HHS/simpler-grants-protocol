@@ -87,7 +87,9 @@ export interface UnpinnedClient extends Omit<VersionedClient, "protocolVersion">
  * results are typed per version.
  *
  * Version errors from the API surface as `VersionError` and
- * `VersionMismatchError` from `@common-grants/sdk/client`.
+ * `VersionMismatchError` from `@common-grants/sdk/client`. A response that
+ * doesn't confirm its version follows `unconfirmedVersion`, which by default
+ * throws `UnconfirmedVersionError` from 0.6.0.
  *
  * `negotiate()` reads the API's discovery document and returns a client for
  * the newest version both sides support, or an `UnpinnedClient` when the API has

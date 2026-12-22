@@ -69,6 +69,8 @@ class VersionedOpportunities(Generic[BaseT, DetailsT]):
             APIError: If the API request fails
             VersionError: If the API rejects the protocol version
             VersionMismatchError: If the API serves a different version
+            UnconfirmedVersionError: If the API doesn't confirm the version it served
+                and ``unconfirmed_version`` is ``"error"``, the default from 0.6.0
             ValidationError: If the response doesn't match the version's model
         """
         return cast(DetailsT, self._opportunities.get(opp_id, schema=self._details))
@@ -89,6 +91,8 @@ class VersionedOpportunities(Generic[BaseT, DetailsT]):
             APIError: If the API request fails
             VersionError: If the API rejects the protocol version
             VersionMismatchError: If the API serves a different version
+            UnconfirmedVersionError: If the API doesn't confirm the version it served
+                and ``unconfirmed_version`` is ``"error"``, the default from 0.6.0
         """
         return cast(
             "ListResult[BaseT]",
@@ -119,6 +123,8 @@ class VersionedOpportunities(Generic[BaseT, DetailsT]):
             FilterError: If a filter value is invalid
             VersionError: If the API rejects the protocol version
             VersionMismatchError: If the API serves a different version
+            UnconfirmedVersionError: If the API doesn't confirm the version it served
+                and ``unconfirmed_version`` is ``"error"``, the default from 0.6.0
         """
         return cast(
             "SearchResult[BaseT]",
@@ -137,7 +143,9 @@ class VersionedClient(Generic[BaseT, DetailsT]):
 
     Wraps a stable ``Client`` pinned to the version: requests carry ``CG-Version``,
     and a response served at a different major or minor raises
-    ``VersionMismatchError``. Experimental: may change in any minor release.
+    ``VersionMismatchError``. A response that doesn't confirm its version follows
+    ``unconfirmed_version``, which by default raises ``UnconfirmedVersionError``
+    from 0.6.0. Experimental: may change in any minor release.
 
     Example::
 
