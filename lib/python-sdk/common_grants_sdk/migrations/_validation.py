@@ -21,6 +21,8 @@ from ._paths import format_validation_path, is_covered_by, models_in
 from ._types import MigrationContext, Resolvers, _Stage
 
 _UNRESOLVED = "migration.unresolved"
+# These name a field in the source version, not the target.
+_SOURCE_CODES = ("migration.dropped", "migration.narrowed")
 
 # Where an unresolved lookup lands when the step itself didn't report it: the
 # target-version field the resolver exists to fill.
@@ -175,6 +177,7 @@ def _set_cause(
     """
     if exc is None or error.cause is not None:
         return
+    # Not copy.copy: it calls __init__, which a subclass may give required arguments.
     copied = type(error).__new__(type(error), *error.args)
     copied.__dict__.update(error.__dict__)
     copied.cause = exc
@@ -203,14 +206,13 @@ def _canonical(key: Any) -> str:
 def _target_paths(errors: Sequence[TransformError]) -> list[str]:
     """Paths in the target version's namespace that errors already cover.
 
-    ``migration.unresolved`` and code-less (validation) errors name target paths;
     ``migration.dropped`` and ``migration.narrowed`` name source paths, so they
-    never suppress a target validation failure.
+    never suppress a target validation failure. Any other error does.
     """
     return [
         e.path
         for e in errors
-        if e.path is not None and getattr(e, "code", None) in (None, _UNRESOLVED)
+        if e.path is not None and getattr(e, "code", None) not in _SOURCE_CODES
     ]
 
 
@@ -230,24 +232,38 @@ def _parse_errors(exc: ValidationError, model: type[Any]) -> list[TransformError
     return errors
 
 
-def _as_input(record: Any, model: type[Any]) -> Any:
+def _as_input(record: Any, model: type[Any], *, for_reading: bool = True) -> Any:
     """``record`` in the form to validate against ``model``.
 
     A model becomes its wire form, and so does any model nested in a ``dict`` or
-    list, unless ``model`` uses that class itself and can take it as is.
+    list. A nested model of a class that ``model`` uses becomes its field values
+    instead, so its contents are validated too: Pydantic accepts an instance as is,
+    even one that ``model_copy(update=...)`` made invalid. ``for_reading`` is as in
+    ``_field_values``.
     """
     if isinstance(record, BaseModel):
         return _wire_form(record)
-    return _nested_as_input(record, models_in(model))
+    return _without_models(record, models_in(model), for_reading=for_reading)
 
 
-def _nested_as_input(value: Any, accepted: tuple[type[BaseModel], ...]) -> Any:
+def _without_models(
+    value: Any, own: tuple[type[BaseModel], ...], *, for_reading: bool = False
+) -> Any:
+    """``value`` with nested models replaced: ``own`` ones by their field values,
+    others by their wire form."""
     if isinstance(value, BaseModel):
-        return value if isinstance(value, accepted) else _wire_form(value)
+        if isinstance(value, own):
+            return _field_values(value, for_reading=for_reading)
+        return _wire_form(value)
     if isinstance(value, dict):
-        return {key: _nested_as_input(item, accepted) for key, item in value.items()}
+        return {
+            key: _without_models(item, own, for_reading=for_reading)
+            for key, item in value.items()
+        }
     if type(value) in (list, tuple):
-        return type(value)(_nested_as_input(item, accepted) for item in value)
+        return type(value)(
+            _without_models(item, own, for_reading=for_reading) for item in value
+        )
     return value
 
 
@@ -353,7 +369,8 @@ def _validate_output(
         if isinstance(raw, model):
             candidate = _field_values(raw, for_reading=True)
         else:
-            data = candidate = _as_input(raw, model)
+            data = _as_input(raw, model, for_reading=False)
+            candidate = _as_input(raw, model)
         return model.model_validate(candidate), []
     except ValidationError as exc:
         errors = _parse_errors(exc, model)
@@ -371,7 +388,7 @@ def _validate_output(
 def _partial(record: Any) -> Any:
     """The record a failed step was given, without models. Never raises."""
     try:
-        return _nested_as_input(record, ())
+        return _without_models(record, ())
     except Exception:  # a custom serializer
         return _field_values(record)
 
@@ -426,8 +443,9 @@ def run_stage(
         # A model of another class (such as a source plugin's output) is read by
         # its wire form, as a dict would be.
         try:
-            record = _as_input(record, stage.in_schema)
-            record = stage.in_schema.model_validate(record)
+            candidate = _as_input(record, stage.in_schema)
+            record = _as_input(record, stage.in_schema, for_reading=False)
+            record = stage.in_schema.model_validate(candidate)
         except ValidationError as exc:
             # Continue on the unparsed input; the failures carry no code.
             errors.extend(_parse_errors(exc, stage.in_schema))

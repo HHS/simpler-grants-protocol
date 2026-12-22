@@ -2237,3 +2237,51 @@ def test_recursive_alias_in_a_target_schema() -> None:
     ).to_common({"name": "A"})
     assert out.errors == []
     assert out.result.tree == [ident]
+
+
+def test_invalid_target_models_nested_in_a_returned_dict_are_reported() -> None:
+    bad = Aliased(written="w").model_copy(update={"read": 5})
+
+    class Holder(BaseModel):
+        one: Aliased
+        many: list[Aliased]
+
+    out = _object_step(
+        OrgV3,
+        Holder,
+        lambda record, context=None: TransformResult(
+            {"one": bad, "many": [bad]}, errors=[]
+        ),
+    ).to_common({"name": "A"})
+    assert [e.path for e in out.errors] == ["one.readIn", "many[0].readIn"]
+    # The partial result uses the names the model writes, not the ones it reads.
+    assert out.result["one"] == {"writtenOut": "w", "read": 5}
+
+
+def test_newer_subclass_nested_in_a_returned_dict_is_checked() -> None:
+    class Old(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        id: str
+
+    class New(Old):
+        added: str
+
+    class OldHolder(BaseModel):
+        item: Old
+
+    out = _object_step(
+        OrgV3,
+        OldHolder,
+        lambda record, context=None: TransformResult(
+            {"item": New(id="1", added="x")}, errors=[]
+        ),
+    ).to_common({"name": "A"})
+    assert [e.path for e in out.errors] == ["item.added"]
+
+
+def test_other_error_codes_suppress_the_failure_at_their_path() -> None:
+    reported = TransformError("no name", code="acme.missing", path="name")
+    out = _org_step(
+        lambda record, context=None: TransformResult({}, errors=[reported])
+    ).schemas.Organization.to_common({"name": "A"})
+    assert out.errors == [reported]
