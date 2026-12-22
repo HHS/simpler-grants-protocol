@@ -17,7 +17,7 @@ const CompetitionV0_5 = z.object({
   opportunity: z.object({ id: z.string(), title: z.string() }),
 });
 
-export const v0_4ToV0_5 = defineMigration({
+export const myV0_4ToV0_5 = defineMigration({
   from: "0.4.0",
   to: "0.5.0",
   schemas: {
@@ -49,10 +49,10 @@ export const v0_4ToV0_5 = defineMigration({
 });
 
 // Without a resolver: one `migration.unresolved` error at `opportunity.title`.
-v0_4ToV0_5.schemas.Competition.toCommon({ id: "c1", opportunityId: "o1" });
+myV0_4ToV0_5.schemas.Competition.toCommon({ id: "c1", opportunityId: "o1" });
 
 // With one: no errors.
-v0_4ToV0_5.schemas.Competition.toCommon(
+myV0_4ToV0_5.schemas.Competition.toCommon(
   { id: "c1", opportunityId: "o1" },
   { resolvers: { opportunity: id => ({ id, title: "Opportunity title" }) } }
 );
@@ -74,8 +74,8 @@ Error paths use the ADR 0034 format: dot notation, with keys that aren't plain i
 ```typescript
 import { chainMigrations } from "@common-grants/sdk/migrations";
 import { v0_3ToV0_4 } from "@common-grants/sdk/migrations/v0.3-v0.4";
+import { v0_4ToV0_5 } from "@common-grants/sdk/migrations/v0.4-v0.5";
 
-// v0_4ToV0_5 is the next step in the demonstration chain and hasn't shipped yet.
 const toV0_5 = chainMigrations(v0_3ToV0_4, v0_4ToV0_5);
 toV0_5.schemas.Organization.toCommon(orgV0_3); // 0.3.0 to 0.5.0
 toV0_5.schemas.Organization.fromCommon(orgV0_5); // 0.5.0 to 0.3.0
@@ -107,9 +107,10 @@ Both forward the optional context to the migration and concatenate errors. Only 
 
 Each step has its own subpath, so you load only the pairs you use.
 
-| Subpath                                   | Export       | Objects        |
-| ----------------------------------------- | ------------ | -------------- |
-| `@common-grants/sdk/migrations/v0.3-v0.4` | `v0_3ToV0_4` | `Organization` |
+| Subpath                                   | Export       | Objects                       |
+| ----------------------------------------- | ------------ | ----------------------------- |
+| `@common-grants/sdk/migrations/v0.3-v0.4` | `v0_3ToV0_4` | `Organization`                |
+| `@common-grants/sdk/migrations/v0.4-v0.5` | `v0_4ToV0_5` | `Competition`, `Organization` |
 
 ### `v0_3ToV0_4`
 
@@ -124,6 +125,19 @@ Upgrade moves `ein`, `uei`, and `duns` into `identifiers` keyed `org:us:ein`, `o
 | `registry` set                       | unaffected               | `migration.dropped` `.registry` |
 
 UEI and DUNS behave the same. `identifiers.systemId` and `identifiers.otherIds` are reported as `migration.dropped`. Other properties, including `customFields`, pass through in both directions.
+
+### `v0_4ToV0_5`
+
+`Competition` upgrade replaces `opportunityId` with an `opportunity` reference. Its `id` is always `opportunityId`; `title`, and `identifiers` when known, come from the `opportunity` resolver in the `MigrationContext`. Without a resolver, or when it returns `undefined` or throws, the step reports `migration.unresolved` at `opportunity.title`. Each form under `forms.forms` renames `name` to `title`. Downgrade sets `opportunityId` from `opportunity.id` and renames `title` back to `name`; the reference's `title` and `identifiers` preview the opportunity, so they aren't reported.
+
+```typescript
+const context = { resolvers: { opportunity: id => opportunities.get(id) } };
+v0_4ToV0_5.schemas.Competition.toCommon(competitionV0_4, context);
+```
+
+`Organization` is unchanged on upgrade. Downgrade removes `status`, `aliases`, and `relationships` and reports each one that is set as `migration.dropped`, in that order.
+
+Other properties, including `customFields`, pass through both objects in both directions.
 
 ## Errors
 
