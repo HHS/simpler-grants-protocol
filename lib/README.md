@@ -65,7 +65,7 @@ Once the PR is merged into `main`, the `cd-release.yml` workflow updates (or ope
 
 Nothing is published at this point. Merges can stack in the Release PR until the team is ready to ship.
 
-Merges into a [hold branch](#hold-branches) don't trigger this. Release Please runs on pushes to `main`, or when `cd-release.yml` is dispatched from `main`.
+Merges into a [hold branch](#hold-branches) don't trigger this. Release Please runs on pushes to `main`, or when `cd-release.yml` is dispatched from `main` with `release-please` as the package.
 
 ### Step 4: Merge the Release PR to publish
 
