@@ -69,6 +69,40 @@ v0_4ToV0_5.schemas.Competition.toCommon(
 
 Error paths use the ADR 0034 format: dot notation, with keys that aren't plain identifiers in brackets, such as `identifiers["org:us:ein"].id`. Build the paths of the losses a step reports with `formatPath()` so they match validation paths; ADR 0022 `buildTransforms()` errors use `.join(".")` paths and won't suppress them.
 
+## Chaining steps
+
+```typescript
+import { chainMigrations } from "@common-grants/sdk/migrations";
+
+const toV0_5 = chainMigrations(v0_3ToV0_4, v0_4ToV0_5);
+toV0_5.schemas.Organization.toCommon(orgV0_3); // 0.3.0 to 0.5.0
+toV0_5.schemas.Organization.fromCommon(orgV0_5); // 0.5.0 to 0.3.0
+```
+
+Each step's `to` must be the next step's `from`; otherwise `chainMigrations()` throws `MigrationChainError` (`not-adjacent`), and with no steps it throws `empty`. A chain is a migration, so chains can be chained.
+
+Per object, `toCommon` runs the steps that declare it in order and `fromCommon` runs them in reverse, with the same context. Only the first of those steps parses the input. A step whose output fails validation still passes its result on, errors are concatenated in the order the steps ran, and a later step's validation failure at or below a path an earlier step reported is left out, except after `migration.narrowed`, where the value was kept.
+
+## Attaching a chain to a plugin
+
+```typescript
+import { withMigration } from "@common-grants/sdk/migrations";
+
+const orgs = withMigration(pluginV0_4, v0_4ToV0_5);
+const { result, errors } = orgs.Organization.toCommon(sourceRecord, context);
+```
+
+`withMigration()` returns translation functions, not a plugin, so the plugin and its `getClient()` keep their own version. The plugin can sit at either end; `toCommon` always goes from the source system to the other end, and `fromCommon` comes back:
+
+| Plugin at        | `toCommon`                           | `fromCommon`                           |
+| ---------------- | ------------------------------------ | -------------------------------------- |
+| migration `from` | plugin `toCommon`, then `toCommon`   | `fromCommon`, then plugin `fromCommon` |
+| migration `to`   | plugin `toCommon`, then `fromCommon` | `toCommon`, then plugin `fromCommon`   |
+
+Both forward the optional context to the migration and concatenate errors. Only objects the plugin declares transforms for and the migration declares a step for are exposed. A plugin whose `protocolVersion` is missing or is neither end throws `MigrationChainError` (`version-mismatch`).
+
+## Errors
+
 Losses use the `code` on `TransformError`:
 
 | Code                   | Meaning                                                     |
@@ -85,6 +119,9 @@ The main exports; `index.ts` also exports the supporting types, such as `Migrati
 
 | Export                 | Kind      | Description                                                                                                                 |
 | ---------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `chainMigrations()`    | function  | Composes adjacent steps into one `Migration`.                                                                               |
+| `withMigration()`      | function  | Attaches a migration to a plugin at either end; returns per-object `toCommon` / `fromCommon`.                               |
+| `MigrationChainError`  | class     | Thrown when a chain is built or attached: `reason` is `not-adjacent`, `empty`, or `version-mismatch`.                       |
 | `defineMigration()`    | function  | Compiles a step into a `Migration`.                                                                                         |
 | `formatPath()`         | function  | Formats a path segment list in the ADR 0034 format, for the paths of reported losses.                                       |
 | `resolveReference()`   | function  | Looks up a value with a context resolver; a missing, `undefined`, or throwing resolver becomes `migration.unresolved`.      |

@@ -69,8 +69,7 @@ export function defineMigration<
 
   const meta: MigrationMeta<F, T> = {
     ...options.meta,
-    name:
-      options.meta?.name ?? `commongrants-migration-v${shortVersion(from)}-v${shortVersion(to)}`,
+    name: options.meta?.name ?? defaultMigrationName(from, to),
     sourceSystem: options.meta?.sourceSystem ?? "commongrants",
     capabilities: ["transforms"],
     migratesFrom: from,
@@ -88,11 +87,25 @@ export function defineMigration<
     };
   }
 
-  // definePlugin supplies the default schema-only entries and the client.
+  return createMigration(from, to, meta, compiled) as Migration<F, T, CompiledMigrationSchemas<S>>;
+}
+
+/**
+ * Builds a `Migration` from compiled per-object entries: `definePlugin()`
+ * supplies the default schema-only entries and a client pinned to `to`.
+ *
+ * @internal
+ */
+export function createMigration(
+  from: ProtocolVersion,
+  to: ProtocolVersion,
+  meta: MigrationMeta<ProtocolVersion, ProtocolVersion>,
+  compiled: Record<string, object>
+): Migration {
   const base = definePlugin({ meta, protocolVersion: to });
 
-  // Cast is safe: the runtime object mirrors Migration<F, T, CompiledMigrationSchemas<S>>,
-  // but TypeScript can't verify the per-key compiled entries from Object.entries().
+  // Cast is safe: the runtime object mirrors Migration, but TypeScript can't
+  // verify the per-key compiled entries built at runtime.
   return {
     ...base,
     from,
@@ -103,7 +116,12 @@ export function defineMigration<
     getClient(config?: ClientConfig & { auth?: AuthMethod }) {
       return base.getClient({ ...config, version: config?.version ?? to });
     },
-  } as unknown as Migration<F, T, CompiledMigrationSchemas<S>>;
+  } as unknown as Migration;
+}
+
+/** Default `meta.name` for a version pair, e.g. `commongrants-migration-v0.4-v0.5`. */
+export function defaultMigrationName(from: ProtocolVersion, to: ProtocolVersion): string {
+  return `commongrants-migration-v${shortVersion(from)}-v${shortVersion(to)}`;
 }
 
 /** `"0.4.0"` to `"0.4"`. */

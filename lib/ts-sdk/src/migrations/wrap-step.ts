@@ -21,7 +21,19 @@ type AuthorTransform = (record: unknown, context?: MigrationContext) => Transfor
  * Chains use it for every step after the first that declares an object, since
  * the previous step already validated or reported its output.
  */
-const UNPARSED = new WeakMap<object, MigrationTransform<unknown, unknown>>();
+const UNPARSED = new WeakMap<object, UnparsedTransform>();
+
+/**
+ * A step transform without the input parse. `reported` holds the errors
+ * earlier steps in the chain already returned: except for `migration.narrowed`
+ * (the value was kept), validation failures at or below
+ * their paths are left out, so one loss yields one error across the chain.
+ */
+type UnparsedTransform = (
+  record: unknown,
+  context?: MigrationContext,
+  reported?: readonly TransformError[]
+) => TransformResult<unknown>;
 
 /**
  * Returns the variant of a wrapped step transform that skips the input parse,
@@ -29,9 +41,7 @@ const UNPARSED = new WeakMap<object, MigrationTransform<unknown, unknown>>();
  *
  * @internal
  */
-export function getUnparsedTransform(
-  transform: object
-): MigrationTransform<unknown, unknown> | undefined {
+export function getUnparsedTransform(transform: object): UnparsedTransform | undefined {
   return UNPARSED.get(transform);
 }
 
@@ -48,8 +58,8 @@ export function wrapStep(
   inputSchema: z.ZodType,
   outputSchema: z.ZodType
 ): MigrationTransform<unknown, unknown> {
-  const unparsed = (record: unknown, context?: MigrationContext) =>
-    runAndValidate(fn, record, context, outputSchema, []);
+  const unparsed: UnparsedTransform = (record, context, reported = []) =>
+    runAndValidate(fn, record, context, outputSchema, [], reported);
 
   const wrapped = (input: unknown, context?: MigrationContext): TransformResult<unknown> => {
     const parsed = inputSchema.safeParse(input);
@@ -61,12 +71,46 @@ export function wrapStep(
   return wrapped;
 }
 
+/**
+ * Runs step transforms in order with the same context, passing each result on
+ * (even after a failed validation) and concatenating errors. Only the first
+ * transform parses its input; later ones use their unparsed variant when one
+ * exists. The composed transform registers its own unparsed variant, so a chain
+ * nested in another chain skips the parse too.
+ *
+ * @internal
+ */
+export function composeSteps(
+  transforms: readonly MigrationTransform<unknown, unknown>[]
+): MigrationTransform<unknown, unknown> {
+  const run =
+    (parseFirst: boolean): UnparsedTransform =>
+    (record, context, reported = []) => {
+      let result = record;
+      const errors: TransformError[] = [];
+      transforms.forEach((transform, i) => {
+        const unparsed = i === 0 && parseFirst ? undefined : UNPARSED.get(transform);
+        const output = unparsed
+          ? unparsed(result, context, [...reported, ...errors])
+          : transform(result, context);
+        result = output.result;
+        errors.push(...output.errors);
+      });
+      return { result, errors };
+    };
+
+  const composed = run(true);
+  UNPARSED.set(composed, run(false));
+  return composed as MigrationTransform<unknown, unknown>;
+}
+
 function runAndValidate(
   fn: AuthorTransform,
   record: unknown,
   context: MigrationContext | undefined,
   outputSchema: z.ZodType,
-  errors: TransformError[]
+  errors: TransformError[],
+  earlier: readonly TransformError[] = []
 ): TransformResult<unknown> {
   let output: TransformResult<unknown>;
   try {
@@ -83,7 +127,10 @@ function runAndValidate(
   const validated = outputSchema.safeParse(output.result);
   if (validated.success) return { result: validated.data, errors: reported };
 
-  const reportedPaths = reported.map(e => e.path).filter((p): p is string => p !== undefined);
+  const carried = earlier.filter(e => e.code !== "migration.narrowed");
+  const reportedPaths = [...carried, ...reported]
+    .map(e => e.path)
+    .filter((p): p is string => p !== undefined);
   const failures = toTransformErrors(validated.error).filter(
     e => e.path === undefined || !reportedPaths.some(p => isAtOrBelow(e.path!, p))
   );
