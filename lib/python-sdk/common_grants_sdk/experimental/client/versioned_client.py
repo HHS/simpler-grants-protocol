@@ -9,16 +9,25 @@ import copy
 from typing import Any, Generic, Literal, Optional, Union, cast, overload
 from uuid import UUID
 
+import httpx
+
 from ...client.auth import Auth
-from ...client.client import Client, _major_minor
+from ...client.client import (
+    VERSION_SERVED_HEADER,
+    Client,
+    _is_versioned_path,
+    _major_minor,
+)
 from ...client.config import Config
 from ...client.exceptions import VersionNegotiationError
+from ...client.lifecycle import _first_time, is_protocol_version, logger
 from ...client.opportunities import Opportunities
 from ...client.results import ListResult, SearchResult
 from ...extensions.types import OpportunityFilters
 from ...schemas.pydantic.models import OpportunityBase, VersionDiscovery
 from ..schemas import v0_4, v0_6
 from .versions import (
+    LATEST_VERSION,
     SUPPORTED_VERSIONS,
     VERSIONS,
     BaseT,
@@ -251,7 +260,7 @@ class VersionedClient(Generic[BaseT, DetailsT]):
         """
         return self._client.get_versions()
 
-    def negotiate(self) -> AnyVersionedClient:
+    def negotiate(self) -> AnyVersionedClient | UnpinnedClient:
         """A view pinned to the newest version both the SDK and the API support.
 
         Reads the discovery document and matches its versions against
@@ -259,25 +268,25 @@ class VersionedClient(Generic[BaseT, DetailsT]):
         config, auth and connection pool, like ``for_version``; this client is
         left unchanged.
 
-        In Python the return type doesn't narrow on ``protocol_version`` yet;
-        callers who need a precise type should re-pin with ``for_version(...)``.
+        If the API has no discovery document (404), returns an ``UnpinnedClient``,
+        whose ``protocol_version`` is None, even when this client is pinned.
+
+        In Python the return type narrows with ``isinstance(scoped,
+        UnpinnedClient)`` but not on ``protocol_version`` yet; callers who need a
+        precise pinned type should re-pin with ``for_version(...)``.
 
         Raises:
-            VersionNegotiationError: ``discovery_not_found`` if the API has no
-                discovery document (404); ``no_supported_version`` if it lists no
-                version the SDK supports
-            APIError: If the discovery request fails
+            VersionNegotiationError: If the API lists no version the SDK supports
+            APIError: If the discovery request fails with a status other than 404
         """
         discovery = self.get_versions()
         if discovery is None:
-            raise VersionNegotiationError("discovery_not_found", (), SUPPORTED_VERSIONS)
+            return UnpinnedClient(self)
         served = {_major_minor(v) for v in discovery.versions}
         # SUPPORTED_VERSIONS is oldest first, so the last match is the newest
         matches = [v for v in SUPPORTED_VERSIONS if _major_minor(v) in served]
         if not matches:
-            raise VersionNegotiationError(
-                "no_supported_version", tuple(discovery.versions), SUPPORTED_VERSIONS
-            )
+            raise VersionNegotiationError(tuple(discovery.versions), SUPPORTED_VERSIONS)
         return cast(AnyVersionedClient, self.for_version(matches[-1]))
 
     def close(self) -> None:
@@ -296,6 +305,100 @@ class VersionedClient(Generic[BaseT, DetailsT]):
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:
         """Context manager exit; closes the HTTP client."""
         self.close()
+
+
+class _UnpinnedTransport(Client):
+    """A ``Client`` that sends no ``CG-Version`` and warns on a non-latest response."""
+
+    @classmethod
+    def borrow(cls, client: Client) -> _UnpinnedTransport:
+        """Share ``client``'s auth and httpx pool, with no version configured."""
+        transport = cls.__new__(cls)
+        transport.__dict__.update(client.__dict__)
+        transport.config = copy.copy(client.config)
+        # Set after construction, so CG_API_VERSION isn't read
+        transport.config.version = None
+        return transport
+
+    def _check_version(
+        self, path: str, response: httpx.Response, headers: httpx.Headers
+    ) -> httpx.Response:
+        response = super()._check_version(path, response, headers)
+        if response.is_success and _is_versioned_path(path):
+            self._warn_if_not_latest(response)
+        return response
+
+    def _warn_if_not_latest(self, response: httpx.Response) -> None:
+        """Warn once per base URL and served version.
+
+        A missing or malformed header names no version, so it is ignored.
+        """
+        served = (response.headers.get(VERSION_SERVED_HEADER) or "").strip()
+        if not is_protocol_version(served):
+            return
+        if _major_minor(served) == _major_minor(LATEST_VERSION):
+            return
+        base_url = self.config.base_url.rstrip("/")
+        if _first_time((base_url, served, "unpinned")):
+            logger.warning(
+                "%s served protocol version %s to a client with no pinned version; "
+                "reading the response with the %s models. Use for_version() to pin a "
+                "version.",
+                base_url,
+                served,
+                LATEST_VERSION,
+            )
+
+
+class UnpinnedClient:
+    """A view with no pinned version, returned by ``VersionedClient.negotiate()``.
+
+    ``negotiate()`` returns it when the API has no discovery document. It sends no
+    ``CG-Version`` and reads responses with the latest supported version's models.
+    A response without ``CG-Version-Served`` is read silently, whatever
+    ``unconfirmed_version`` says. One served at another major or minor version is
+    still read, with one warning per base URL and served version.
+
+    Like a ``for_version`` view, it borrows its parent's config, auth and
+    connection pool, and closing it leaves the pool open. Experimental: may change
+    in any minor release.
+
+    Attributes:
+        protocol_version: Always None
+        opportunities: Opportunities parsed with the latest version's models
+        for_version: See ``VersionedClient.for_version``
+        get_versions: See ``VersionedClient.get_versions``
+        negotiate: See ``VersionedClient.negotiate``
+    """
+
+    protocol_version: None
+
+    def __init__(self, parent: VersionedClient[Any, Any]):
+        """Initialize the view.
+
+        Args:
+            parent: The client whose config, auth and connection pool to borrow
+        """
+        self.protocol_version = None
+        self.opportunities: VersionedOpportunities[
+            v0_6.OpportunityBase[Any], v0_6.OpportunityDetails[Any]
+        ] = VersionedOpportunities(
+            _UnpinnedTransport.borrow(parent._client), VERSIONS[LATEST_VERSION]
+        )
+        # Bound methods, so the parent's for_version overloads apply here too
+        self.for_version = parent.for_version
+        self.get_versions = parent.get_versions
+        self.negotiate = parent.negotiate
+
+    def close(self) -> None:
+        """Do nothing: the connection pool belongs to the parent client."""
+
+    def __enter__(self) -> UnpinnedClient:
+        """Context manager entry; returns the view."""
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+        """Context manager exit; leaves the parent's connection pool open."""
 
 
 AnyVersionedClient = Union[

@@ -184,8 +184,8 @@ class BaseClient:
 
         Raises:
             VersionError: If the API rejects the requested protocol version
-            VersionMismatchError: If the API serves a different major or minor
-                version than the one sent
+            VersionMismatchError: If a successful response is served at a different
+                major or minor version than the one sent
             UnconfirmedVersionError: If a successful protocol response omits
                 ``CG-Version-Served`` and ``unconfirmed_version`` resolves to
                 ``"error"``
@@ -199,8 +199,8 @@ class BaseClient:
 
         Raises:
             VersionError: If the API rejects the requested protocol version
-            VersionMismatchError: If the API serves a different major or minor
-                version than the one sent
+            VersionMismatchError: If a successful response is served at a different
+                major or minor version than the one sent
             UnconfirmedVersionError: If a successful protocol response omits
                 ``CG-Version-Served`` and ``unconfirmed_version`` resolves to
                 ``"error"``
@@ -225,18 +225,20 @@ class BaseClient:
     ) -> httpx.Response:
         """Apply version checks when the request carried ``CG-Version``.
 
-        Then reports lifecycle headers on protocol routes, only for responses that
-        passed those checks. Every other error response is returned unchanged.
+        ``CG-Version-Served`` is checked only on successful responses. An error
+        response that isn't a version error is returned unchanged. Then reports
+        lifecycle headers on protocol routes, unless a check raised.
         """
         sent_version = headers.get(VERSION_HEADER)
         versioned = _is_versioned_path(path)
         # Only a request that named a version can be rejected for it
         if sent_version is not None:
             _raise_for_version_error(response)
-            _check_served_version(response, sent_version)
-            if versioned and response.is_success:
-                self._check_confirmed_version(response, sent_version)
-        # Report lifecycle only for responses that passed the version checks
+            if response.is_success:
+                _check_served_version(response, sent_version)
+                if versioned:
+                    self._check_confirmed_version(response, sent_version)
+        # A response that failed a version check has raised by now and isn't reported
         if versioned:
             self._report_lifecycle(path, response, sent_version)
         return response

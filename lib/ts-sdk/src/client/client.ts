@@ -27,7 +27,8 @@ import type { Paginated, VersionDiscovery } from "../types.js";
 import type { z } from "zod";
 
 const VERSION_HEADER = "CG-Version";
-const VERSION_SERVED_HEADER = "CG-Version-Served";
+/** @internal */
+export const VERSION_SERVED_HEADER = "CG-Version-Served";
 const PROTOCOL_PREFIX = "/common-grants/";
 const DISCOVERY_PATH = "/common-grants/versions";
 
@@ -35,7 +36,8 @@ function normalizePathname(path: string): string {
   return `/${path.split("?")[0].replace(/^\/+|\/+$/g, "")}`;
 }
 
-function isVersionedPath(path: string): boolean {
+/** @internal */
+export function isVersionedPath(path: string): boolean {
   const pathname = normalizePathname(path);
   return pathname.startsWith(PROTOCOL_PREFIX) && pathname !== DISCOVERY_PATH;
 }
@@ -152,10 +154,11 @@ export class Client {
    *
    * Sends `CG-Version` on protocol routes when a version is configured. A
    * `CG-Version` in `init.headers` replaces it, in any letter case. Version
-   * checks run only when the request carries `CG-Version`; every other error
-   * response is returned unchanged. Responses on protocol routes that carry
-   * `Deprecation`, `Sunset`, or a lifecycle `Link` relation are passed to
-   * `onVersionLifecycle`.
+   * checks run only when the request carries `CG-Version`, and
+   * `CG-Version-Served` is checked only on successful responses. An error
+   * response that isn't a version error is returned unchanged. Responses on
+   * protocol routes that carry `Deprecation`, `Sunset`, or a lifecycle `Link`
+   * relation are passed to `onVersionLifecycle`.
    *
    * @param path - API path (will be appended to baseUrl)
    * @param init - Fetch init options
@@ -164,7 +167,8 @@ export class Client {
    * @throws {VersionError} If the API rejects the requested protocol version
    *   (as `VersionMalformedError`, `VersionConflictError`,
    *   `VersionUnsupportedError`, or `VersionRetiredError`)
-   * @throws {VersionMismatchError} If the API serves a different major or minor version than the one sent
+   * @throws {VersionMismatchError} If a successful response is served at a different major or
+   *   minor version than the one sent
    * @throws {UnconfirmedVersionError} If a successful protocol response omits
    *   `CG-Version-Served` and `unconfirmedVersion` resolves to `"error"`
    *
@@ -196,16 +200,18 @@ export class Client {
     // Only a request that named a version can be rejected for it
     if (sentVersion !== null) {
       await this.throwIfVersionError(response);
-      this.checkServedVersion(response, sentVersion);
-      if (versioned && response.ok) this.checkConfirmedVersion(response, sentVersion);
+      if (response.ok) {
+        this.checkServedVersion(response, sentVersion);
+        if (versioned) this.checkConfirmedVersion(response, sentVersion);
+      }
     }
-    // Report lifecycle only for responses that passed the version checks
+    // A response that failed a version check has thrown by now and isn't reported
     if (versioned) this.reportLifecycle(path, response, sentVersion ?? undefined);
     return response;
   }
 
   /** `CG-Version` header for protocol routes; the discovery route and custom routes ignore it. */
-  private versionHeaders(path: string): Record<string, string> {
+  protected versionHeaders(path: string): Record<string, string> {
     const { version } = this.config;
     if (!version || !isVersionedPath(path)) return {};
     return { [VERSION_HEADER]: version };

@@ -136,7 +136,12 @@ export function readLifecycle(
 const MAX_LOGGED = 1024;
 const loggedLifecycle = new Set<string>();
 
-function firstTime(key: string): boolean {
+/**
+ * Whether a warning key is new to the process-wide cache.
+ *
+ * @internal
+ */
+export function firstTime(key: string): boolean {
   if (loggedLifecycle.has(key)) return false;
   if (loggedLifecycle.size >= MAX_LOGGED) {
     loggedLifecycle.delete(loggedLifecycle.values().next().value!);

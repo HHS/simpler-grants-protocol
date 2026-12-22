@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import warnings
 from typing import Any, Callable
 
@@ -10,7 +11,9 @@ import httpx
 import pytest
 
 from common_grants_sdk.client import (
+    APIError,
     Auth,
+    Client,
     Config,
     UnconfirmedVersionError,
     VersionError,
@@ -27,6 +30,7 @@ with warnings.catch_warnings():
     from common_grants_sdk.experimental.client import (
         LATEST_VERSION,
         SUPPORTED_VERSIONS,
+        UnpinnedClient,
         VersionedClient,
         VersionNegotiationError,
     )
@@ -466,25 +470,21 @@ class TestNegotiate:
         assert seen[-1].headers["CG-Version"] == "0.4.0"
         assert seen[-1].headers["X-API-Key"] == "secret"
 
-    def test_discovery_not_found(self, make_client):
-        """A 404 raises VersionNegotiationError(discovery_not_found)."""
-        vc, _ = make_client(respond=_no_discovery)
-        with pytest.raises(VersionNegotiationError) as exc_info:
+    def test_other_discovery_failures_raise_api_error(self, make_client):
+        """Only a 404 means "no discovery document"."""
+        vc, _ = make_client(respond=lambda r: httpx.Response(500, json={}))
+        with pytest.raises(APIError) as exc_info:
             vc.negotiate()
-        err = exc_info.value
-        assert isinstance(err, RootVersionNegotiationError)
-        assert err.reason == "discovery_not_found"
-        assert err.server_versions == ()
-        assert err.supported_versions == SUPPORTED_VERSIONS
-        assert "for_version" in str(err)
+        assert exc_info.value.status == 500
 
     def test_no_supported_version(self, make_client):
-        """No overlap raises VersionNegotiationError(no_supported_version)."""
+        """No overlap raises VersionNegotiationError."""
         vc, _ = make_client(respond=_discovery(["0.2.0", "1.0.0"]))
         with pytest.raises(VersionNegotiationError) as exc_info:
             vc.negotiate()
         err = exc_info.value
-        assert err.reason == "no_supported_version"
+        assert isinstance(err, RootVersionNegotiationError)
+        assert not hasattr(err, "reason")
         assert err.server_versions == ("0.2.0", "1.0.0")
         assert err.supported_versions == SUPPORTED_VERSIONS
         assert "0.2.0, 1.0.0" in str(err)
@@ -502,6 +502,167 @@ class TestNegotiate:
         vc._client.http = httpx.Client(transport=httpx.MockTransport(handler))
         assert vc.negotiate().protocol_version == "0.5.0"
         assert "X-API-Key" not in seen[0].headers
+
+
+def _legacy(served: str | None = None) -> Callable[[httpx.Request], httpx.Response]:
+    """No discovery document; other routes answer 200, naming ``served`` if given."""
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        response = _no_discovery(request)
+        if served is not None and response.is_success:
+            response.headers["CG-Version-Served"] = served
+        return response
+
+    return respond
+
+
+class TestNegotiateWithoutDiscovery:
+    """negotiate() returns an unpinned view when discovery answers 404."""
+
+    @pytest.fixture(autouse=True)
+    def _fresh_dedupe(self, monkeypatch):
+        """Reset the process-wide logging dedupe."""
+        from common_grants_sdk.client import lifecycle
+
+        monkeypatch.setattr(lifecycle, "_logged", {})
+
+    @pytest.mark.parametrize("env", [None, "0.5.0", "not-a-version"])
+    @pytest.mark.parametrize("pinned", ["0.4", None])
+    def test_sends_no_version_and_parses_with_latest(
+        self, make_client, monkeypatch, env, pinned
+    ):
+        """No route gets CG-Version, whatever CG_API_VERSION or the parent says."""
+        config = Config(base_url=BASE_URL, api_key="test-key")
+        if env is not None:
+            monkeypatch.setenv("CG_API_VERSION", env)
+        vc, seen = make_client(pinned, respond=_legacy(), config=config)
+        view = vc.negotiate()
+        assert isinstance(view, UnpinnedClient)
+        assert view.protocol_version is None
+
+        assert isinstance(view.opportunities.get(OPP_ID), v0_6.OpportunityDetails)
+        for result in (view.opportunities.list(), view.opportunities.search()):
+            assert isinstance(result.items[0], v0_6.OpportunityBase)
+        view.get_versions()
+        assert len(seen) == 5
+        assert all("CG-Version" not in request.headers for request in seen)
+
+        # The parent is still pinned
+        expected = "0.4.0" if pinned else "0.6.0"
+        assert vc.protocol_version == expected
+        vc.opportunities.get(OPP_ID)
+        assert seen[-1].headers["CG-Version"] == expected
+
+    def test_ignores_env_version_without_a_config(self, monkeypatch):
+        """A client built from the environment negotiates past a bad CG_API_VERSION."""
+        monkeypatch.setenv("CG_API_BASE_URL", BASE_URL)
+        monkeypatch.setenv("CG_API_VERSION", "not-a-version")
+        seen: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return _legacy()(request)
+
+        with VersionedClient() as vc:
+            vc._client.http = httpx.Client(transport=httpx.MockTransport(handler))
+            vc.negotiate().opportunities.get(OPP_ID)
+        assert "CG-Version" not in seen[-1].headers
+
+    def test_keeps_config_auth_and_borrowed_pool(self, make_client):
+        """The view uses the parent's settings, and closing it leaves the pool open."""
+        config = Config(base_url=BASE_URL, api_key="secret", page_size=7)
+        vc, seen = make_client(respond=_legacy(), config=config)
+        with vc.negotiate() as view:
+            view.opportunities.list()
+        assert seen[-1].headers["X-API-Key"] == "secret"
+        assert seen[-1].url.params["pageSize"] == "7"
+
+        view.close()
+        assert not vc._client.http.is_closed
+        vc.opportunities.list()
+        vc.close()
+        with pytest.raises(RuntimeError):
+            view.opportunities.list()
+
+    def test_view_methods_work(self, make_client, caplog):
+        """for_version, get_versions and negotiate work on the view."""
+        vc, seen = make_client(respond=_legacy("0.5.0"))
+        view = vc.negotiate()
+        assert view.get_versions() is None
+        assert view.negotiate().protocol_version is None
+
+        pinned = view.for_version("0.5")
+        assert isinstance(pinned, VersionedClient)
+        assert pinned.protocol_version == "0.5.0"
+        with caplog.at_level(logging.WARNING, logger="common_grants_sdk.client"):
+            pinned.opportunities.get(OPP_ID)
+        assert seen[-1].headers["CG-Version"] == "0.5.0"
+        assert caplog.records == []
+        with pytest.raises(VersionMismatchError):
+            view.for_version("0.6").opportunities.get(OPP_ID)
+
+    @pytest.mark.parametrize("policy", ["error", "warn", "allow", None])
+    def test_missing_served_header_is_silent(self, make_client, caplog, policy):
+        """An unconfirmed response is neither an error nor a warning."""
+        config = Config(base_url=BASE_URL, unconfirmed_version=policy)
+        vc, _ = make_client(respond=_legacy(), config=config)
+        with caplog.at_level(logging.WARNING, logger="common_grants_sdk.client"):
+            assert vc.negotiate().opportunities.get(OPP_ID) is not None
+        assert caplog.records == []
+
+    def test_warns_once_per_base_url_and_served_version(self, make_client, caplog):
+        """A version other than the latest warns once and still parses."""
+        served = ["0.5.0"]
+        respond = lambda r: _legacy(served[0])(r)  # noqa: E731
+        vc, _ = make_client(respond=respond)
+        view = vc.negotiate()
+        with caplog.at_level(logging.WARNING, logger="common_grants_sdk.client"):
+            detail = view.opportunities.get(OPP_ID)
+            view.opportunities.list()
+            assert isinstance(detail, v0_6.OpportunityDetails)
+            assert len(caplog.records) == 1
+            assert "0.5.0" in caplog.records[0].getMessage()
+            assert "0.6.0" in caplog.records[0].getMessage()
+
+            served[0] = "0.4.0"
+            view.opportunities.get(OPP_ID)
+            assert len(caplog.records) == 2
+
+            other, _ = make_client(
+                respond=respond, config=Config(base_url="https://other.example.com")
+            )
+            other.negotiate().opportunities.get(OPP_ID)
+            assert len(caplog.records) == 3
+
+    @pytest.mark.parametrize("served", ["0.6.0", "0.6.3", "0.6", "0.6.0, 0.5.0"])
+    def test_no_warning_without_another_version(self, make_client, caplog, served):
+        """The latest major.minor, or a value naming no single version, is silent."""
+        vc, _ = make_client(respond=_legacy(served))
+        with caplog.at_level(logging.WARNING, logger="common_grants_sdk.client"):
+            assert vc.negotiate().opportunities.get(OPP_ID) is not None
+        assert caplog.records == []
+
+    def test_no_warning_on_an_error_response(self, make_client, caplog):
+        """An error response raises APIError without a version warning."""
+        vc, _ = make_client(
+            respond=lambda r: httpx.Response(
+                404, json={}, headers={"CG-Version-Served": "0.5.0"}
+            )
+        )
+        view = vc.negotiate()
+        with caplog.at_level(logging.WARNING, logger="common_grants_sdk.client"):
+            with pytest.raises(APIError) as exc_info:
+                view.opportunities.get(OPP_ID)
+        assert exc_info.value.status == 404
+        assert caplog.records == []
+
+    def test_stable_client_without_a_version_stays_silent(self, caplog):
+        """The warning belongs to the experimental client only."""
+        client = Client(config=Config(base_url=BASE_URL))
+        client.http = httpx.Client(transport=httpx.MockTransport(_legacy("0.5.0")))
+        with caplog.at_level(logging.WARNING, logger="common_grants_sdk.client"):
+            client.opportunities.list(page=1)
+        assert caplog.records == []
 
 
 class TestPolicyPassthrough:

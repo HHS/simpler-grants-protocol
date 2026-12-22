@@ -8,13 +8,14 @@
         ├── VersionConflictError     400 version.conflict
         └── VersionUnsupportedError  406 version.unsupported; adds requested, scope
             └── VersionRetiredError  406 version.retired; adds sunset
-    VersionMismatchError             client-side: served major.minor differs, or the
-                                     CG-Version-Served value is malformed or folded
+    VersionMismatchError             client-side: served major.minor differs on a 2xx
+                                     response, or the CG-Version-Served value is
+                                     malformed or folded
     UnconfirmedVersionError          client-side: no CG-Version-Served on a 2xx response
-    VersionNegotiationError          client-side: negotiate() found no usable version
+    VersionNegotiationError          client-side: negotiate() found no overlapping version
 """
 
-from typing import Literal, Optional, overload
+from typing import Optional, overload
 
 import httpx
 from pydantic import ValidationError
@@ -225,7 +226,7 @@ def version_error_for(
 
 
 class VersionMismatchError(Exception):
-    """Raised when the API serves a different major or minor protocol version.
+    """Raised when a successful response is served at a different major or minor version.
 
     A patch difference is allowed. Also raised when ``CG-Version-Served`` is
     malformed (not ``MAJOR.MINOR.PATCH`` with no leading zeros) or folds several
@@ -278,49 +279,32 @@ class UnconfirmedVersionError(Exception):
         )
 
 
-NegotiationFailure = Literal["discovery_not_found", "no_supported_version"]
-
-
 class VersionNegotiationError(Exception):
-    """Raised by ``negotiate()`` when no protocol version can be picked.
+    """Raised by ``negotiate()`` when the API lists no version the SDK supports.
 
     Attributes:
-        reason: ``discovery_not_found`` when the API has no discovery document
-            (404), ``no_supported_version`` when it lists no version the SDK
-            supports
-        server_versions: The versions the API lists; empty on 404
+        server_versions: The versions the API lists
         supported_versions: The versions the SDK supports
     """
 
     def __init__(
         self,
-        reason: NegotiationFailure,
         server_versions: tuple[str, ...],
         supported_versions: tuple[str, ...],
     ):
         """Initialize class instance.
 
         Args:
-            reason: Why negotiation failed
             server_versions: The versions the API lists
             supported_versions: The versions the SDK supports
         """
-        self.reason: NegotiationFailure = reason
         self.server_versions = tuple(server_versions)
         self.supported_versions = tuple(supported_versions)
-        supported = ", ".join(self.supported_versions)
-        if reason == "discovery_not_found":
-            message = (
-                "Cannot negotiate a protocol version: the API has no discovery "
-                "document (GET /common-grants/versions returned 404). Pick a version "
-                f"with for_version(). Supported versions: {supported}."
-            )
-        else:
-            message = (
-                "Cannot negotiate a protocol version: the API serves "
-                f"{', '.join(self.server_versions)} and the SDK supports {supported}."
-            )
-        super().__init__(message)
+        super().__init__(
+            "Cannot negotiate a protocol version: the API serves "
+            f"{', '.join(self.server_versions)} and the SDK supports "
+            f"{', '.join(self.supported_versions)}."
+        )
 
 
 _MAX_MESSAGE_LENGTH = 1000

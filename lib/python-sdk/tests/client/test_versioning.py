@@ -209,11 +209,63 @@ class TestServedVersionCheck:
         client, _ = make_client(_served("0.5.0"))
         assert client.get("/common-grants/opportunities").status_code == 200
 
-    def test_error_response_with_mismatch_raises(self, make_client):
-        """A 404 carrying a mismatched served version raises."""
-        client, _ = make_client(_served("0.5.0", status=404), version="0.6.0")
-        with pytest.raises(VersionMismatchError):
+    @pytest.mark.parametrize("status", [400, 404, 406, 500])
+    @pytest.mark.parametrize("value", ["0.5.0", "0.6", "0.6.0, 0.5.0"])
+    def test_low_level_error_response_is_returned(self, make_client, value, status):
+        """get and post return an error response unchanged, whatever it was served at."""
+        client, _ = make_client(_served(value, status=status), version="0.6.0")
+        for response in (
+            client.get("/common-grants/opportunities"),
+            client.post("/common-grants/opportunities/search", json={}),
+        ):
+            assert response.status_code == status
+            assert response.json() == _empty_page()
+
+    @pytest.mark.parametrize("status", [404, 500])
+    @pytest.mark.parametrize("value", ["0.5.0", "0.6", "0.6.0, 0.5.0"])
+    def test_resource_error_response_raises_api_error(self, make_client, value, status):
+        """Resource methods raise APIError with the real status."""
+        client, _ = make_client(_served(value, status=status), version="0.6.0")
+        for call in (
+            lambda: client.opportunities.get("00000000-0000-0000-0000-000000000000"),
+            client.opportunities.list,
+            client.opportunities.search,
+        ):
+            with pytest.raises(APIError) as exc_info:
+                call()
+            assert exc_info.value.status == status
+
+    def test_version_error_wins_over_a_mismatch(self, make_client):
+        """A 400 version error raises its subclass despite a mismatched header."""
+        body = _version_error_body("version.conflict", 400)
+        client, _ = make_client(
+            lambda r: httpx.Response(
+                400, json=body, headers={"CG-Version-Served": "0.5.0"}
+            ),
+            version="0.6.0",
+        )
+        with pytest.raises(VersionConflictError):
             client.get("/common-grants/opportunities")
+
+    def test_later_page_mismatch_raises(self, make_client):
+        """Auto-pagination checks every page, not only the first."""
+
+        def respond(request: httpx.Request) -> httpx.Response:
+            page = int(request.url.params["page"])
+            body = _empty_page()
+            body["paginationInfo"] = {
+                "page": page,
+                "pageSize": 1,
+                "totalItems": 2,
+                "totalPages": 2,
+            }
+            served = "0.6.0" if page == 1 else "0.5.0"
+            return httpx.Response(200, json=body, headers={"CG-Version-Served": served})
+
+        client, seen = make_client(respond, version="0.6.0")
+        with pytest.raises(VersionMismatchError):
+            client.opportunities.list()
+        assert len(seen) == 2
 
     def test_lowercase_served_header_is_read(self, make_client):
         """The served header is matched case-insensitively."""
@@ -970,6 +1022,30 @@ class TestVersionLifecycle:
         client.get("/common-grants/opportunities")
         assert events[0].status == 404
         assert events[0].signals == ("sunset",)
+
+    @pytest.mark.parametrize(
+        "served, reported",
+        [("0.5.0", "0.5.0"), ("0.6.01", None), ("0.6.0, 0.5.0", None)],
+    )
+    def test_reported_on_error_responses_served_at_another_version(
+        self, make_client, served, reported
+    ):
+        """A mismatched or malformed served version doesn't hide an error's lifecycle."""
+        events: list[VersionLifecycleEvent] = []
+        client, _ = make_client(
+            lambda r: httpx.Response(
+                500,
+                json={"message": "boom", "errors": []},
+                headers={**_DEPRECATED_HEADERS, "CG-Version-Served": served},
+            ),
+            version="0.6.0",
+            on_version_lifecycle=events.append,
+        )
+        client.get("/common-grants/opportunities")
+        assert len(events) == 1
+        assert events[0].status == 500
+        assert events[0].requested_version == "0.6.0"
+        assert events[0].served_version == reported
 
     def test_oversized_sunset_year_is_kept_raw(self, make_client):
         """An HTTP-date whose year overflows keeps only its raw text."""

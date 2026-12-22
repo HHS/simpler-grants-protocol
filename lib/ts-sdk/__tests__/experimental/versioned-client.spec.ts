@@ -3,7 +3,7 @@
  * and parses opportunity responses with that version's schemas.
  */
 
-import { describe, it, expect, expectTypeOf, beforeAll, afterAll, afterEach } from "vitest";
+import { describe, it, expect, expectTypeOf, beforeAll, afterAll, afterEach, vi } from "vitest";
 import {
   http,
   HttpResponse,
@@ -11,7 +11,9 @@ import {
   createPaginatedHandler,
 } from "../utils/mock-fetch.js";
 import {
+  ApiError,
   Auth,
+  Client,
   UnconfirmedVersionError,
   VersionError,
   VersionMismatchError,
@@ -24,6 +26,7 @@ import {
   LATEST_VERSION,
   VersionNegotiationError,
   type AnyVersionedClient,
+  type UnpinnedClient,
   type VersionedClientConfig,
 } from "@/experimental/client/index";
 import type * as V04 from "@/experimental/schemas/v0_4/index";
@@ -486,26 +489,23 @@ describe("VersionedClient", () => {
       expect(headers?.get("Authorization")).toBe("Bearer token-9");
     });
 
-    it("throws discovery_not_found on 404", async () => {
-      server.use(http.get("/common-grants/versions", () => HttpResponse.json({}, { status: 404 })));
+    it("throws other discovery failures as ApiError", async () => {
+      server.use(http.get("/common-grants/versions", () => HttpResponse.json({}, { status: 500 })));
 
       const error = await new VersionedClient({ baseUrl: BASE_URL }).negotiate().catch(e => e);
 
-      expect(error).toBeInstanceOf(VersionNegotiationError);
-      expect(error).toBeInstanceOf(RootVersionNegotiationError);
-      expect(error.reason).toBe("discovery_not_found");
-      expect(error.serverVersions).toEqual([]);
-      expect(error.supportedVersions).toEqual(SUPPORTED_VERSIONS);
-      expect(error.message).toContain("forVersion");
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error.status).toBe(500);
     });
 
-    it("throws no_supported_version when nothing overlaps", async () => {
+    it("throws when no version overlaps", async () => {
       server.use(discovery(["0.2.0", "1.0.0"]));
 
       const error = await new VersionedClient({ baseUrl: BASE_URL }).negotiate().catch(e => e);
 
       expect(error).toBeInstanceOf(VersionNegotiationError);
-      expect(error.reason).toBe("no_supported_version");
+      expect(error).toBeInstanceOf(RootVersionNegotiationError);
+      expect("reason" in error).toBe(false);
       expect(error.serverVersions).toEqual(["0.2.0", "1.0.0"]);
       expect(error.supportedVersions).toEqual(SUPPORTED_VERSIONS);
       expect(error.message).toContain("0.2.0, 1.0.0");
@@ -517,16 +517,225 @@ describe("VersionedClient", () => {
         http.get(getUrl, () => HttpResponse.json(detailsEnvelope))
       );
 
-      const scoped: AnyVersionedClient = await new VersionedClient({
+      const scoped: AnyVersionedClient | UnpinnedClient = await new VersionedClient({
         baseUrl: BASE_URL,
       }).negotiate();
 
       if (scoped.protocolVersion === "0.5.0") {
         const opp = await scoped.opportunities.get(OPP_ID);
         expectTypeOf(opp).toEqualTypeOf<V05.OpportunityDetails>();
+      } else if (scoped.protocolVersion === null) {
+        expectTypeOf(scoped).toEqualTypeOf<UnpinnedClient>();
+        throw new Error("expected 0.5.0");
       } else {
         throw new Error("expected 0.5.0");
       }
+    });
+  });
+
+  describe("negotiate without a discovery document", () => {
+    // A distinct base URL per test keeps the process-wide warning dedupe apart
+    let n = 0;
+    const freshUrl = () => `https://unpinned-${++n}.example.org`;
+    const listUrl = "/common-grants/opportunities";
+    const page = (number: number, totalPages: number) => ({
+      status: 200,
+      message: "Success",
+      items: [baseOpportunity],
+      paginationInfo: { page: number, pageSize: 1, totalItems: totalPages, totalPages },
+      filterInfo: { filters: {} },
+    });
+
+    /** Answers discovery with 404 and opportunity routes with `served`; returns the requests. */
+    const legacyServer = (served?: string) => {
+      const requests: Request[] = [];
+      const init = served === undefined ? {} : { headers: { "CG-Version-Served": served } };
+      const record =
+        (body: (url: URL) => unknown) =>
+        ({ request, url }: { request: Request; url: string }) => {
+          requests.push(request);
+          return HttpResponse.json(body(new URL(url)), init);
+        };
+      server.use(
+        http.get("/common-grants/versions", ({ request }) => {
+          requests.push(request);
+          return HttpResponse.json({}, { status: 404 });
+        }),
+        http.get(
+          getUrl,
+          record(() => detailsEnvelope)
+        ),
+        http.get(
+          listUrl,
+          record(url => page(Number(url.searchParams.get("page")), 2))
+        ),
+        http.post(
+          `${listUrl}/search`,
+          record(() => page(1, 1))
+        )
+      );
+      return requests;
+    };
+
+    const unpinned = async (config: VersionedClientConfig<"0.4.0" | "0.6.0"> = {}) => {
+      const parent = new VersionedClient({
+        baseUrl: freshUrl(),
+        protocolVersion: "0.4.0",
+        ...config,
+      } as VersionedClientConfig<"0.4.0"> & { protocolVersion: "0.4.0" });
+      const view = await parent.negotiate();
+      if (view.protocolVersion !== null) throw new Error("expected an unpinned view");
+      return { parent, view };
+    };
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.unstubAllEnvs();
+    });
+
+    it.each([undefined, "0.5.0", "not-a-version"])(
+      "sends no CG-Version and parses with the latest schemas when CG_API_VERSION is %s",
+      async env => {
+        if (env !== undefined) vi.stubEnv("CG_API_VERSION", env);
+        const requests = legacyServer();
+
+        const { parent, view } = await unpinned();
+        const opp = await view.opportunities.get(OPP_ID);
+        const list = await view.opportunities.list({ pageSize: 1 });
+        const found = await view.opportunities.search({ query: "x" });
+        await view.getVersions();
+
+        expect(requests).toHaveLength(6);
+        expect(requests.every(request => !request.headers.has("CG-Version"))).toBe(true);
+        expect(opp.awards).toHaveLength(1);
+        expect(list.items).toHaveLength(2);
+        expect(list.items[0].funders?.primary?.name).toBe("Example Agency");
+        expect(found.items[0].funders?.primary?.name).toBe("Example Agency");
+
+        // The parent is still pinned
+        await parent.opportunities.get(OPP_ID);
+        expect(parent.protocolVersion).toBe("0.4.0");
+        expect(requests.at(-1)?.headers.get("CG-Version")).toBe("0.4.0");
+      }
+    );
+
+    it("keeps the config and auth of the original client", async () => {
+      const requests = legacyServer();
+      const { view } = await unpinned({ auth: Auth.bearer("token-7"), maxItems: 1, pageSize: 1 });
+
+      const list = await view.opportunities.list();
+
+      expect(list.items).toHaveLength(1);
+      expect(requests.at(-1)?.headers.get("Authorization")).toBe("Bearer token-7");
+      expect(new URL(requests.at(-1)!.url).searchParams.get("pageSize")).toBe("1");
+    });
+
+    it("forVersion, getVersions, and negotiate work on the view", async () => {
+      const requests = legacyServer("0.5.0");
+      const { view } = await unpinned();
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      expect(await view.getVersions()).toBeNull();
+      expect((await view.negotiate()).protocolVersion).toBeNull();
+
+      const pinned = view.forVersion("0.5");
+      expect(pinned).toBeInstanceOf(VersionedClient);
+      expect(pinned.protocolVersion).toBe("0.5.0");
+      await pinned.opportunities.get(OPP_ID);
+      expect(requests.at(-1)?.headers.get("CG-Version")).toBe("0.5.0");
+      expect(warn).not.toHaveBeenCalled();
+      await expect(view.forVersion("0.6").opportunities.get(OPP_ID)).rejects.toThrow(
+        VersionMismatchError
+      );
+    });
+
+    it.each(["error", "warn", "allow", undefined] as const)(
+      "reads a response without CG-Version-Served silently when unconfirmedVersion is %s",
+      async unconfirmedVersion => {
+        legacyServer();
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const { view } = await unpinned({ unconfirmedVersion });
+
+        await expect(view.opportunities.get(OPP_ID)).resolves.toMatchObject({ id: OPP_ID });
+
+        expect(warn).not.toHaveBeenCalled();
+      }
+    );
+
+    it("warns once per base URL and served version when it differs from the latest", async () => {
+      legacyServer("0.5.0");
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { view } = await unpinned();
+
+      const opp = await view.opportunities.get(OPP_ID);
+      await view.opportunities.list({ pageSize: 1 });
+
+      expect(opp.id).toBe(OPP_ID);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toContain("0.5.0");
+      expect(warn.mock.calls[0][0]).toContain("0.6.0");
+
+      legacyServer("0.4.0");
+      await view.opportunities.get(OPP_ID);
+      expect(warn).toHaveBeenCalledTimes(2);
+
+      const { view: elsewhere } = await unpinned();
+      await elsewhere.opportunities.get(OPP_ID);
+      expect(warn).toHaveBeenCalledTimes(3);
+    });
+
+    it.each(["0.6.0", "0.6.3", "0.6", "0.6.0, 0.5.0"])(
+      "does not warn when CG-Version-Served is %s",
+      async served => {
+        legacyServer(served);
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const { view } = await unpinned();
+
+        await expect(view.opportunities.get(OPP_ID)).resolves.toMatchObject({ id: OPP_ID });
+
+        expect(warn).not.toHaveBeenCalled();
+      }
+    );
+
+    it("does not warn on an error response", async () => {
+      legacyServer();
+      server.use(
+        http.get(getUrl, () =>
+          HttpResponse.json({}, { status: 404, headers: { "CG-Version-Served": "0.5.0" } })
+        )
+      );
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { view } = await unpinned();
+
+      const error = await view.opportunities.get(OPP_ID).catch(e => e);
+
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error.status).toBe(404);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it("leaves the stable Client without a version silent", async () => {
+      legacyServer("0.5.0");
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      await new Client({ baseUrl: freshUrl() }).opportunities.list({ page: 1 });
+
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it("narrows on protocolVersion === null to the latest types", async () => {
+      legacyServer();
+      const scoped = await new VersionedClient({ baseUrl: freshUrl() }).negotiate();
+
+      expectTypeOf(scoped).toEqualTypeOf<AnyVersionedClient | UnpinnedClient>();
+      if (scoped.protocolVersion !== null) throw new Error("expected an unpinned view");
+      expectTypeOf(scoped).toEqualTypeOf<UnpinnedClient>();
+      const opp = await scoped.opportunities.get(OPP_ID);
+      expectTypeOf(opp).toEqualTypeOf<V06.OpportunityDetails>();
+      expectTypeOf(
+        scoped.forVersion("0.4").opportunities.get
+      ).returns.resolves.toEqualTypeOf<V04.OpportunityDetails>();
+      expect(opp.id).toBe(OPP_ID);
     });
   });
 });

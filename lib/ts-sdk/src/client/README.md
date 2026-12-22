@@ -376,7 +376,7 @@ try {
 }
 ```
 
-The client checks the `CG-Version-Served` response header on every response to a request that sent `CG-Version`:
+The client checks the `CG-Version-Served` response header on every successful response to a request that sent `CG-Version`. An error response is never checked: version errors throw a `VersionError`, and for any other error resource methods throw an `ApiError` with the real status while the low-level methods return the response.
 
 - A patch difference (`0.6.0` requested, `0.6.2` served) is accepted.
 - A different major or minor version throws a `VersionMismatchError`, as does a malformed value (one that isn't `MAJOR.MINOR.PATCH` with no leading zeros, such as `0.6.01`) or several values folded into one header (`0.6.0, 0.6.1`).
@@ -398,7 +398,7 @@ When the API rejects the requested version, the client throws a `VersionError` s
 
 Every `VersionError` is an `ApiError` and also has `code`, `detail`, `supported`, `defaultVersion`, and `discovery` when the API publishes one. The extra fields in the table live only on the subclasses (`VersionMalformedError`, `VersionUnsupportedError`, `VersionRetiredError`), so read them after an `instanceof` check on the subclass, or from `detail` after checking `detail.code`; narrowing `err.code` doesn't narrow the class. `VersionRetiredError` extends `VersionUnsupportedError`, so one check covers both: retry with a version from `supported`.
 
-When a protocol response carries `Deprecation`, `Sunset`, or a `Link` with the `deprecation`, `sunset`, `successor-version`, or `version-history` relation, the client builds a `VersionLifecycleEvent` with the parsed dates and link targets and passes it to `onVersionLifecycle`. The callback may be async; a thrown error or rejected promise is logged and never fails the request. Without a callback, it logs one warning per base URL, served version, and actionable signal (`deprecation`, `sunset`, or `successor-version`), so paginated calls don't repeat it; a `version-history` link alone reaches only a configured callback. Lifecycle headers are reported only for responses that pass the version checks above. Pass `onVersionLifecycle: null` to turn that off.
+When a protocol response carries `Deprecation`, `Sunset`, or a `Link` with the `deprecation`, `sunset`, `successor-version`, or `version-history` relation, the client builds a `VersionLifecycleEvent` with the parsed dates and link targets and passes it to `onVersionLifecycle`. The callback may be async; a thrown error or rejected promise is logged and never fails the request. Without a callback, it logs one warning per base URL, served version, and actionable signal (`deprecation`, `sunset`, or `successor-version`), so paginated calls don't repeat it; a `version-history` link alone reaches only a configured callback. Lifecycle headers are reported for successful responses that pass the version checks above and for error responses other than version errors. Pass `onVersionLifecycle: null` to turn that off.
 
 ```ts
 const client = new Client({
@@ -444,14 +444,18 @@ const latest = await client.forVersion("0.6.0").opportunities.get(opp.id); // ty
 - The client sends the version as `CG-Version` (normalized to `MAJOR.MINOR.0`, also exposed as `client.protocolVersion`) and parses with the matching [experimental schemas](../schemas/README.md#experimental-versioned-opportunity-schemas). Return types follow the version you pass.
 - `client.forVersion(version)` returns a client for another version with the same config and auth, and leaves the original unchanged.
 - `client.getVersions()` reads the discovery document, as on `Client`.
-- `await client.negotiate()` reads the discovery document and returns a client for the newest version that both the SDK supports and the API lists, matched on major and minor. It throws `VersionNegotiationError` with `reason` `"discovery_not_found"` when the API has no discovery document, or `"no_supported_version"` when nothing overlaps; `serverVersions` and `supportedVersions` say why. Check `protocolVersion` on the result to narrow its types:
+- `await client.negotiate()` reads the discovery document and returns a client for the newest version that both the SDK supports and the API lists, matched on major and minor. It throws `VersionNegotiationError` when nothing overlaps; `serverVersions` and `supportedVersions` say why. When the API has no discovery document (404), it returns an `UnpinnedClient` instead. Check `protocolVersion` on the result to narrow its types:
 
   ```ts
   const scoped = await client.negotiate();
   if (scoped.protocolVersion === "0.5.0") {
     const opp = await scoped.opportunities.get(id); // typed as v0.5 OpportunityDetails
+  } else if (scoped.protocolVersion === null) {
+    const opp = await scoped.opportunities.get(id); // latest types, version not confirmed
   }
   ```
+
+- An `UnpinnedClient` has the same config, auth, and methods, but sends no `CG-Version` (`CG_API_VERSION` is not read either) and parses with the latest supported schemas. A response without `CG-Version-Served` is read silently, whatever `unconfirmedVersion` says. One served at another major or minor version is still parsed, with one warning per base URL and served version.
 
 - An unsupported version throws at construction or from `forVersion`, listing the supported ones. Version errors, `UnconfirmedVersionError`, and `unconfirmedVersion` and `onVersionLifecycle` behave as described above.
 - `get`, `list`, and `search` follow the stable resource: `get` throws on a response that doesn't parse, while `list` and `search` auto-paginate unless `page` is set and put rows that don't parse in `errors` (unless `onParseError: "throw"` is set). `search` takes the same flat `filters` bag and throws `FilterError` on an invalid value before sending the request.

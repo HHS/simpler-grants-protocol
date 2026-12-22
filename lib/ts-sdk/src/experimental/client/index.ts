@@ -11,6 +11,7 @@
 export {
   VersionedClient,
   type AnyVersionedClient,
+  type UnpinnedClient,
   type VersionedClientConfig,
 } from "./versioned-client.js";
 export { VersionNegotiationError } from "../../client/errors.js";
