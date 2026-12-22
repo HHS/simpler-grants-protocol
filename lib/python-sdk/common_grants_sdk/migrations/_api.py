@@ -69,6 +69,11 @@ class Migration(Plugin[SchemasT], Generic[SchemasT]):
     routes: PluginRoutes[Any, Any] = field(default_factory=PluginRoutes)
 
     def __post_init__(self) -> None:
+        if not isinstance(self.meta, MigrationMeta):
+            raise PluginDefinitionError(
+                "migration",
+                [f"meta must be a MigrationMeta, got {type(self.meta).__name__}"],
+            )
         # Default to to_version before Plugin syncs the version onto meta, so a
         # directly constructed step gets it on both.
         if self.protocol_version is None and self.meta.protocol_version is None:
@@ -423,9 +428,14 @@ def _call_plugin(
 
     A crash returns an empty result (as ``extensions/transforms.py`` does), marked
     so ``_then`` stops instead of handing a foreign record to a migration step.
+    ``build_transforms`` catches its own crashes, so errors with an empty result
+    count as one too.
     """
     try:
-        return fn(record)
+        out = fn(record)
+        if out.errors and out.result == {}:
+            return _PluginCrash(result={}, errors=list(out.errors))
+        return out
     except Exception as exc:
         return _PluginCrash(
             result={},

@@ -29,6 +29,8 @@ from pydantic import (
     model_validator,
 )
 
+from typing_extensions import TypeAliasType
+
 from common_grants_sdk.client.client import Client
 from common_grants_sdk.client.config import Config
 from common_grants_sdk.extensions import (
@@ -43,6 +45,7 @@ from common_grants_sdk.extensions import (
     SchemaOnly,
     TransformError,
     TransformResult,
+    build_transforms,
     define_plugin,
 )
 from common_grants_sdk.extensions.schema import PluginDefinitionError
@@ -1986,3 +1989,251 @@ def test_path_prefers_aliases_and_skips_root_model_unions() -> None:
             model.model_validate(data)
         paths = {format_validation_path(e["loc"], model) for e in caught.value.errors()}
         assert paths == expected
+
+
+class _OldIdent(BaseModel):
+    model_config = ConfigDict(from_attributes=True, extra="allow")
+    id: str
+
+
+class _NewIdent(BaseModel):
+    model_config = ConfigDict(from_attributes=True, extra="allow")
+    id: str
+
+
+class _StrictIdent(BaseModel):
+    id: str
+
+
+class _OldHolder(BaseModel):
+    ident: _OldIdent
+    others: list[_OldIdent] = []
+
+
+class _NewHolder(BaseModel):
+    ident: _NewIdent
+    others: list[_NewIdent] = []
+
+
+class _StrictHolder(BaseModel):
+    ident: _StrictIdent
+    others: list[_StrictIdent] = []
+
+
+def _object_step(from_schema: Any, to_schema: Any, upgrade: Any) -> Any:
+    return define_migration(
+        from_version="0.3.0",
+        to_version="0.4.0",
+        schemas={
+            "Thing": MigrationObjectInput(
+                from_schema=from_schema,
+                to_schema=to_schema,
+                upgrade=upgrade,
+                downgrade=identity,
+            )
+        },
+    ).schemas.Thing
+
+
+@pytest.mark.parametrize("target", [_NewHolder, _StrictHolder])
+def test_older_models_nested_in_a_returned_dict_are_converted(target: Any) -> None:
+    def copies(record: Any, context: MigrationContext | None = None) -> Any:
+        data = {"ident": record.ident, "others": record.others}
+        return TransformResult(result=data, errors=[])
+
+    old = {"id": "1", "custom": "keep"}
+    out = _object_step(_OldHolder, target, copies).to_common(
+        {"ident": old, "others": [old]}
+    )
+    assert out.errors == []
+    assert isinstance(out.result, target)
+    if target is _NewHolder:  # the strict target ignores extras by its own config
+        assert out.result.model_dump() == {"ident": old, "others": [old]}
+
+
+def test_target_models_nested_in_a_returned_dict() -> None:
+    award = Award(note="n", amount=1)
+
+    def builds(others: Any) -> Any:
+        return lambda record, context=None: TransformResult(
+            {"leadAward": award, "others": others}, errors=[]
+        )
+
+    good = _object_step(OrgV3, AwardList, builds([])).to_common({"name": "A"})
+    assert good.errors == []
+    assert good.result.lead_award == award
+    # On failure the partial result is a plain dict all the way down.
+    bad = _object_step(OrgV3, AwardList, builds("x")).to_common({"name": "A"})
+    assert [e.path for e in bad.errors] == ["others"]
+    assert bad.result == {"leadAward": {"note": "n", "amount": 1}, "others": "x"}
+
+
+def test_build_transforms_crash_stops_with_migration() -> None:
+    def crash(data: Any, path: Any) -> Any:
+        raise RuntimeError("bad source")
+
+    up, down = build_transforms(
+        {"name": {"crash": "n"}}, {"n": {"crash": "name"}}, handlers={"crash": crash}
+    )
+    ran: list[Any] = []
+
+    def spy(record: Any, context: MigrationContext | None = None) -> Any:
+        ran.append(record)
+        return identity(record, context)
+
+    plugin = Plugin(
+        schemas=StubSchemas(Organization=_SourceEntry(to_common=up, from_common=down)),
+        routes=PluginRoutes(),
+        meta=PluginMeta(name="acme", source_system="acme"),
+        protocol_version="0.3.0",
+    )
+    out = with_migration(plugin, _org_step(spy)).Organization.to_common({"n": "A"})
+    assert ran == []
+    assert out.result == {}
+    [error] = out.errors
+    assert isinstance(error.cause, RuntimeError)
+
+
+def _wrapped(step: Migration[Any]) -> Migration[Any]:
+    entry = step.schemas.Organization
+    wrapper = replace(
+        entry, to_common=lambda record, context=None: entry.to_common(record, context)
+    )
+    return replace(step, schemas=MigrationSchemas({"Organization": wrapper}))
+
+
+def test_wrapped_transform_in_a_chain_reports_each_failure_once() -> None:
+    crashing = define_migration(
+        from_version="0.3.0",
+        to_version="0.4.0",
+        schemas={
+            "Organization": MigrationObjectInput(
+                from_schema=_RaisingValidator,
+                to_schema=_RaisingValidator,
+                upgrade=identity,
+                downgrade=identity,
+            )
+        },
+    )
+    for step, record in ((_org_step(identity), {}), (crashing, {"name": "A"})):
+        direct = step.schemas.Organization.to_common(record)
+        chained = chain_migrations(_wrapped(step)).schemas.Organization.to_common(
+            record
+        )
+        assert direct.errors
+        assert [(e.path, str(e)) for e in chained.errors] == [
+            (e.path, str(e)) for e in direct.errors
+        ]
+
+
+def test_step_running_another_objects_transform_keeps_its_errors() -> None:
+    other = _object_step(Ident, Ident, identity)
+
+    def runs_other(record: Any, context: MigrationContext | None = None) -> Any:
+        inner = other.to_common({"name": 1})
+        return TransformResult(result={"name": "A"}, errors=inner.errors)
+
+    out = _org_step(runs_other).schemas.Organization.to_common({"name": 5})
+    inner_errors = other.to_common({"name": 1}).errors
+    assert inner_errors
+    assert len(out.errors) == 1 + len(inner_errors)
+
+
+def test_step_returning_none_is_an_error() -> None:
+    out = _org_step(lambda record, context=None: None).schemas.Organization.to_common(
+        {"name": "A"}
+    )
+    assert out.result == {"name": "A"}
+    [error] = out.errors
+    assert isinstance(error.cause, TypeError)
+
+
+class _BadSerializer(BaseModel):
+    name: str
+
+    @field_serializer("name")
+    def _fail(self, value: str) -> str:
+        raise RuntimeError("123-45-6789")
+
+
+def test_raising_serializer_is_an_error() -> None:
+    bad = _BadSerializer(name="A")
+
+    def raises(record: Any, context: MigrationContext | None = None) -> Any:
+        raise ValueError("no")
+
+    outs = [
+        # the input, the step's output, and the input of a step that raises
+        _org_step(
+            lambda record, context=None: TransformResult({"name": "A"}, errors=[])
+        ).schemas.Organization.to_common(bad),
+        _org_step(
+            lambda record, context=None: TransformResult(bad, errors=[])
+        ).schemas.Organization.to_common({"name": "A"}),
+        _object_step(_BadSerializer, OrgV3, raises).to_common({"name": "A"}),
+    ]
+    for out in outs:
+        [error] = out.errors
+        assert error.cause is not None
+        assert "123-45-6789" not in str(error)
+    assert outs[1].result == outs[2].result == {"name": "A"}
+
+
+def test_cause_does_not_carry_over_to_the_next_record() -> None:
+    shared = TransformError(
+        "unresolved", code="migration.unresolved", path="opportunity.title"
+    )
+
+    def step(record: Any, context: MigrationContext | None = None) -> Any:
+        assert context is not None and context.resolvers.opportunity is not None
+        context.resolvers.opportunity(OPP_ID)
+        return TransformResult(result={"name": "A"}, errors=[shared])
+
+    upgrade = _org_step(step).schemas.Organization.to_common
+    for exc in (LookupError("first"), LookupError("second")):
+
+        def raising(opp_id: UUID, exc: Exception = exc) -> OppRef | None:
+            raise exc
+
+        context = MigrationContext(resolvers=Resolvers(opportunity=raising))
+        [error] = upgrade({"name": "A"}, context).errors
+        assert error.cause is exc
+    assert shared.cause is None
+
+
+def test_direct_migration_rejects_a_plain_plugin_meta() -> None:
+    with pytest.raises(PluginDefinitionError, match="MigrationMeta"):
+        Migration(
+            schemas=_org_step(identity).schemas,
+            meta=PluginMeta(name="a", source_system="a"),  # type: ignore[arg-type]
+            from_version="0.3.0",
+            to_version="0.4.0",
+        )
+
+
+_Key = TypeAliasType("_Key", Union[int, UUID])
+_Tree = TypeAliasType("_Tree", "Union[_NewIdent, list[_Tree]]")
+
+
+class _Labels(BaseModel):
+    by_id: dict[UUID, int] = {}
+    key: _Key = 0
+    tree: _Tree = []
+
+
+def test_paths_skip_key_markers_and_alias_unions() -> None:
+    with pytest.raises(ValidationError) as caught:
+        _Labels.model_validate({"by_id": {"bad": 1}, "key": "x"})
+    paths = {format_validation_path(e["loc"], _Labels) for e in caught.value.errors()}
+    assert paths == {"by_id.bad", "key"}
+
+
+def test_recursive_alias_in_a_target_schema() -> None:
+    ident = _NewIdent(id="1")
+    out = _object_step(
+        OrgV3,
+        _Labels,
+        lambda record, context=None: TransformResult({"tree": [ident]}, errors=[]),
+    ).to_common({"name": "A"})
+    assert out.errors == []
+    assert out.result.tree == [ident]

@@ -17,7 +17,7 @@ from pydantic import AliasChoices, AliasPath, BaseModel, RootModel, ValidationEr
 from pydantic.fields import FieldInfo
 
 from ..extensions.types import TransformError, TransformResult
-from ._paths import format_validation_path, is_covered_by
+from ._paths import format_validation_path, is_covered_by, models_in
 from ._types import MigrationContext, Resolvers, _Stage
 
 _UNRESOLVED = "migration.unresolved"
@@ -25,6 +25,21 @@ _UNRESOLVED = "migration.unresolved"
 # Where an unresolved lookup lands when the step itself didn't report it: the
 # target-version field the resolver exists to fill.
 _RESOLVER_PATHS: dict[str, str] = {"opportunity": "opportunity.title"}
+
+
+class MigrationValidationError(TransformError):
+    """A schema validation failure, remembering which schema it came from."""
+
+    schema: Any = None
+
+    @classmethod
+    def crashed(
+        cls, what: str, exc: Exception, value: Any, schema: Any
+    ) -> MigrationValidationError:
+        """The error for a validator or serializer that raised something else."""
+        error = cls(raised_message(what, exc), source_value=value, cause=exc)
+        error.schema = schema
+        return error
 
 
 @dataclasses.dataclass
@@ -83,11 +98,12 @@ def _attach_resolver_failures(
 
     Repeated failures for one key count once, keeping the first exception. Each
     failure, raising or ``None``-returning, pairs with one unpaired
-    ``migration.unresolved`` error the step reported: first one whose ``source_value`` is the lookup key, then one at
-    the path the resolver fills, whatever its ``source_value`` (a step may report
-    the raw ID it parsed the key from), then, in order, the next one with no
-    ``source_value``. Any other error is about something else and is never paired.
-    A paired error takes the raised exception, if any, as ``cause``, and so does
+    ``migration.unresolved`` error the step reported: first one whose
+    ``source_value`` is the lookup key, then one at the path the resolver fills,
+    whatever its ``source_value`` (a step may report the raw ID it parsed the key
+    from), then, in order, the next one with no ``source_value``. Any other error
+    is about something else and is never paired. A paired error is replaced in
+    ``errors`` by a copy with the raised exception, if any, as ``cause``, and so is
     every further error reported for the same key. A failure left without a step
     error gets a synthesized one, so a failed lookup is never silent.
     """
@@ -117,15 +133,13 @@ def _attach_resolver_failures(
             leftover.append(failure)
             continue
         unpaired.remove(match)
-        if failure.exc is not None and match.cause is None:
-            match.cause = failure.exc
+        _set_cause(errors, match, failure.exc)
     # A step may report one failed key at several paths.
     for error in list(unpaired):
         same = next((f for f in distinct if _same_key(error.source_value, f.key)), None)
         if same is not None:
             unpaired.remove(error)
-            if same.exc is not None and error.cause is None:
-                error.cause = same.exc
+            _set_cause(errors, error, same.exc)
     for failure in leftover:
         path = _RESOLVER_PATHS.get(failure.name)
         match = next((e for e in unpaired if path and e.path == path), None) or next(
@@ -133,8 +147,7 @@ def _attach_resolver_failures(
         )
         if match is not None:
             unpaired.remove(match)
-            if failure.exc is not None and match.cause is None:
-                match.cause = failure.exc
+            _set_cause(errors, match, failure.exc)
             continue
         reason = (
             raised_message("resolver", failure.exc)
@@ -150,6 +163,23 @@ def _attach_resolver_failures(
                 cause=failure.exc,
             )
         )
+
+
+def _set_cause(
+    errors: list[TransformError], error: TransformError, exc: BaseException | None
+) -> None:
+    """Swap ``error`` for a copy with ``exc`` as its cause, unless it has one.
+
+    A step may return the same error object for every record, so changing it in
+    place would carry one record's exception over to the next.
+    """
+    if exc is None or error.cause is not None:
+        return
+    copied = type(error).__new__(type(error), *error.args)
+    copied.__dict__.update(error.__dict__)
+    copied.cause = exc
+    index = next(i for i, e in enumerate(errors) if e is error)
+    errors[index] = copied
 
 
 def _same_key(value: Any, key: Any) -> bool:
@@ -190,28 +220,47 @@ def _parse_errors(exc: ValidationError, model: type[Any]) -> list[TransformError
         # Set when a custom validator raised ValueError or AssertionError.
         cause = e.get("ctx", {}).get("error")
         raised = isinstance(cause, Exception)
-        errors.append(
-            TransformError(
-                raised_message("validator", cause) if raised else e["msg"],
-                path=format_validation_path(e["loc"], model),
-                cause=cause if raised else None,
-            )
+        error = MigrationValidationError(
+            raised_message("validator", cause) if raised else e["msg"],
+            path=format_validation_path(e["loc"], model),
+            cause=cause if raised else None,
         )
+        error.schema = model
+        errors.append(error)
     return errors
 
 
-def _as_input(record: Any) -> Any:
-    """The wire form of a model, to validate it against another model.
+def _as_input(record: Any, model: type[Any]) -> Any:
+    """``record`` in the form to validate against ``model``.
 
-    Unset fields keep their default, except ``None``: an explicit null could fail
-    where the other model lets the field be absent but not null.
+    A model becomes its wire form, and so does any model nested in a ``dict`` or
+    list, unless ``model`` uses that class itself and can take it as is.
     """
     if isinstance(record, BaseModel):
-        return _drop_unset_nones(
-            record.model_dump(by_alias=True),
-            record.model_dump(by_alias=True, exclude_unset=True),
-        )
-    return record
+        return _wire_form(record)
+    return _nested_as_input(record, models_in(model))
+
+
+def _nested_as_input(value: Any, accepted: tuple[type[BaseModel], ...]) -> Any:
+    if isinstance(value, BaseModel):
+        return value if isinstance(value, accepted) else _wire_form(value)
+    if isinstance(value, dict):
+        return {key: _nested_as_input(item, accepted) for key, item in value.items()}
+    if type(value) in (list, tuple):
+        return type(value)(_nested_as_input(item, accepted) for item in value)
+    return value
+
+
+def _wire_form(record: BaseModel) -> Any:
+    """A model's wire form.
+
+    Unset fields keep their default, except ``None``: an explicit null could fail
+    where another model lets the field be absent but not null.
+    """
+    return _drop_unset_nones(
+        record.model_dump(by_alias=True),
+        record.model_dump(by_alias=True, exclude_unset=True),
+    )
 
 
 def _drop_unset_nones(full: Any, set_only: Any) -> Any:
@@ -237,7 +286,7 @@ def _field_values(value: Any, *, for_reading: bool = False) -> Any:
 
     Unlike ``model_dump``, it keeps excluded fields, leaves out computed ones and
     ignores custom serializers, so a valid model stays valid when read back. Unset
-    ``None`` values are left out, as in ``_as_input``.
+    ``None`` values are left out, as in ``_wire_form``.
     """
     if isinstance(value, RootModel):
         return _field_values(value.root, for_reading=for_reading)
@@ -299,23 +348,62 @@ def _validate_output(
     ``dict`` with no fields stripped (a model's fields go by wire name, extras
     included), and the failures not at or below a ``reported`` path.
     """
-    returned_model = isinstance(raw, model)
-    data = _field_values(raw) if returned_model else _as_input(raw)
+    data = raw
     try:
-        candidate = _field_values(raw, for_reading=True) if returned_model else data
+        if isinstance(raw, model):
+            candidate = _field_values(raw, for_reading=True)
+        else:
+            data = candidate = _as_input(raw, model)
         return model.model_validate(candidate), []
     except ValidationError as exc:
         errors = _parse_errors(exc, model)
         kept = [
             e for e in errors if e.path is None or not is_covered_by(e.path, reported)
         ]
-        return data, kept
-    except Exception as exc:  # a validator that raises something else
+        return _field_values(data), kept
+    except Exception as exc:  # a serializer, or a validator raising something else
+        data = _field_values(data)
         return data, [
-            TransformError(
-                raised_message("output validation", exc), source_value=data, cause=exc
-            )
+            MigrationValidationError.crashed("output validation", exc, data, model)
         ]
+
+
+def _partial(record: Any) -> Any:
+    """The record a failed step was given, without models. Never raises."""
+    try:
+        return _nested_as_input(record, ())
+    except Exception:  # a custom serializer
+        return _field_values(record)
+
+
+def _without_repeats(
+    new: Sequence[TransformError],
+    earlier: Sequence[TransformError],
+    reported: Sequence[str],
+    schemas: tuple[type[Any], type[Any]],
+) -> list[TransformError]:
+    """``new`` without validation failures at or below a ``reported`` path, or
+    crashes already in ``earlier``.
+
+    A step that wraps a compiled transform validates the record a second time, so
+    the same failure comes back as a step error. Only failures of this step's own
+    ``schemas`` count: a step may also run another object's transform.
+    """
+    # A validator that crashed has no path, so match it by message.
+    crashes = [
+        (e.schema, str(e))
+        for e in earlier
+        if isinstance(e, MigrationValidationError) and e.path is None
+    ]
+
+    def repeats(e: TransformError) -> bool:
+        if not isinstance(e, MigrationValidationError) or e.schema not in schemas:
+            return False
+        if e.path is None:
+            return (e.schema, str(e)) in crashes
+        return is_covered_by(e.path, reported)
+
+    return [e for e in new if not repeats(e)]
 
 
 def run_stage(
@@ -337,24 +425,25 @@ def run_stage(
     if parse_input and not isinstance(record, stage.in_schema):
         # A model of another class (such as a source plugin's output) is read by
         # its wire form, as a dict would be.
-        record = _as_input(record)
         try:
+            record = _as_input(record, stage.in_schema)
             record = stage.in_schema.model_validate(record)
         except ValidationError as exc:
             # Continue on the unparsed input; the failures carry no code.
             errors.extend(_parse_errors(exc, stage.in_schema))
         except Exception as exc:
             errors.append(
-                TransformError(
-                    raised_message("input validation", exc),
-                    source_value=record,
-                    cause=exc,
+                MigrationValidationError.crashed(
+                    "input validation", exc, record, stage.in_schema
                 )
             )
 
     guarded, failures = _guard(context)
     try:
         out = stage.fn(record, guarded)
+        if not isinstance(out, TransformResult):
+            raise TypeError(f"returned {type(out).__name__}, not a TransformResult")
+        step_errors = list(out.errors)
     except Exception as exc:
         # The step may have raised because a lookup failed, so report that too.
         _attach_resolver_failures(failures, errors)
@@ -366,16 +455,19 @@ def run_stage(
                 cause=exc,
             )
         )
-        return TransformResult(result=_as_input(record), errors=errors)
+        return TransformResult(result=_partial(record), errors=errors)
 
-    step_errors = list(out.errors)
-    _attach_resolver_failures(failures, step_errors)
+    schemas = (stage.in_schema, stage.out_schema)
     reported = [
         *prior_reported_paths,
         *(e.path for e in errors if e.path is not None),
-        *_target_paths(step_errors),
     ]
+    step_errors = _without_repeats(step_errors, errors, reported, schemas)
+    _attach_resolver_failures(failures, step_errors)
+    reported += _target_paths(step_errors)
     result, validation_errors = _validate_output(out.result, stage.out_schema, reported)
+    # Paths are already filtered; this drops a crash the step reported itself.
+    validation_errors = _without_repeats(validation_errors, step_errors, (), schemas)
     return TransformResult(
         result=result, errors=errors + step_errors + validation_errors
     )

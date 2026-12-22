@@ -12,9 +12,11 @@ import json
 import re
 import types
 from collections.abc import Iterable, Mapping, Sequence
+from functools import lru_cache
 from typing import Annotated, Any, Literal, Union, get_args, get_origin, get_type_hints
 
 from pydantic import BaseModel, RootModel
+from typing_extensions import TypeAliasType
 
 # ``$`` counts as identifier-safe (``$schema``), matching the TypeScript SDK's paths.
 _IDENTIFIER = re.compile(r"\A[A-Za-z_$][A-Za-z0-9_$]*\Z")
@@ -41,9 +43,20 @@ def _field_for(model: type[BaseModel], seg: str) -> tuple[str, Any] | None:
     return None
 
 
+def _alias_value(tp: Any) -> Any | None:
+    """What a ``type`` alias, plain or subscripted, stands for."""
+    for alias in (tp, get_origin(tp)):
+        if isinstance(alias, TypeAliasType):
+            return alias.__value__
+    return None
+
+
 def _unwrap(tp: Any) -> Any:
-    """Strip ``Annotated``, ``Optional`` and ``RootModel``, which add no segment."""
+    """Strip the wrappers that add no segment, such as ``Annotated``."""
     while True:
+        if (alias := _alias_value(tp)) is not None:
+            tp = alias
+            continue
         if isinstance(tp, type) and issubclass(tp, RootModel):
             tp = tp.model_fields["root"].annotation
             continue
@@ -122,6 +135,29 @@ def _model_extra_type(model: type[BaseModel]) -> Any:
     return None
 
 
+@lru_cache(maxsize=256)
+def models_in(model: type[Any]) -> tuple[type[BaseModel], ...]:
+    """Every model class ``model``'s fields and extras can hold, at any depth."""
+    found: dict[type[BaseModel], None] = {}
+    aliases: list[Any] = []  # an alias can refer to itself
+    pending: list[Any] = [model]
+    while pending:
+        tp = pending.pop()
+        if (alias := _alias_value(tp)) is not None:
+            if not any(alias is seen for seen in aliases):
+                aliases.append(alias)
+                pending.append(alias)
+            pending.extend(get_args(tp))
+        elif isinstance(tp, type) and issubclass(tp, BaseModel):
+            if tp not in found:
+                found[tp] = None
+                pending.extend(f.annotation for f in tp.model_fields.values())
+                pending.append(_model_extra_type(tp))
+        elif get_origin(tp) is not Literal:
+            pending.extend(get_args(tp))
+    return tuple(found)
+
+
 def _segment(seg: str | int, first: bool) -> str:
     if isinstance(seg, int):
         return f"[{seg}]"
@@ -137,12 +173,18 @@ def format_validation_path(loc: Sequence[str | int], model: Any) -> str:
     name, then joins the segments: ``("identifiers", "org_us_ein", "id")`` on a
     model whose ``identifiers`` holds the ``org:us:ein`` alias gives
     ``identifiers["org:us:ein"].id``. Segments the walk can't place (an unknown
-    shape) are kept as they are, except union labels, which never name a field.
+    shape) are kept as they are, except union labels and the ``[key]`` marker for an
+    invalid mapping key, which never name a field.
     """
     segments: list[str | int] = []
     current: Any = model
+    in_mapping = False
     for raw in loc:
+        if in_mapping and raw == "[key]":
+            break
         tp = _unwrap(current) if current is not None else None
+        origin = get_origin(tp)
+        in_mapping = isinstance(origin, type) and issubclass(origin, Mapping)
         if _is_union(tp):
             # Pydantic labels which member failed. That's not a field, so descend
             # into the member without a segment.
