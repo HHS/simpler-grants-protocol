@@ -147,3 +147,119 @@ export interface Migration<
 
 /** The schema-only entries every plugin carries for the extensible objects. */
 type DefaultPluginSchemas = Plugin<object>["schemas"];
+
+// ############################################################################
+// Public types - ChainedMigration, MigratedTransforms
+// ############################################################################
+
+/**
+ * Any migration, whatever objects it declares. A concrete `Migration` isn't
+ * assignable to the default `Migration` once it declares an extensible object,
+ * since the default types that entry as schema-only.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type AnyMigration = Migration<ProtocolVersion, ProtocolVersion, any>;
+
+/**
+ * Keys of a `schemas` map whose entry has transforms, leaving out the default
+ * schema-only entries.
+ *
+ * @internal
+ */
+export type DeclaredKeys<Schemas> = {
+  [K in keyof Schemas]-?: NonNullable<Schemas[K]> extends {
+    toCommon: (...args: never[]) => unknown;
+  }
+    ? K
+    : never;
+}[keyof Schemas];
+
+/** Declared object names across a union of migrations. */
+type StepDeclaredKeys<M> = M extends AnyMigration ? DeclaredKeys<M["schemas"]> : never;
+
+type StepEntry<M extends AnyMigration, K> = K extends keyof M["schemas"] ? M["schemas"][K] : never;
+
+/** The `from`-side record type of object `K` in migration `M`. */
+type StepSource<M extends AnyMigration, K> =
+  StepEntry<M, K> extends { toCommon: MigrationTransform<infer From, unknown> } ? From : unknown;
+
+/** The `to`-side record type of object `K` in migration `M`. */
+type StepTarget<M extends AnyMigration, K> =
+  StepEntry<M, K> extends { fromCommon: MigrationTransform<infer To, unknown> } ? To : unknown;
+
+/** Source type of `K` in the first step that declares it. */
+type FirstSource<Steps, K> = Steps extends readonly [infer Head extends AnyMigration, ...infer Rest]
+  ? K extends DeclaredKeys<Head["schemas"]>
+    ? StepSource<Head, K>
+    : FirstSource<Rest, K>
+  : unknown;
+
+/** Target type of `K` in the last step that declares it. */
+type LastTarget<Steps, K> = Steps extends readonly [...infer Rest, infer Last extends AnyMigration]
+  ? K extends DeclaredKeys<Last["schemas"]>
+    ? StepTarget<Last, K>
+    : LastTarget<Rest, K>
+  : unknown;
+
+type ChainFrom<Steps> = Steps extends readonly [infer Head extends AnyMigration, ...unknown[]]
+  ? Head["from"]
+  : ProtocolVersion;
+
+type ChainTo<Steps> = Steps extends readonly [...unknown[], infer Last extends AnyMigration]
+  ? Last["to"]
+  : ProtocolVersion;
+
+/**
+ * The migration `chainMigrations()` returns: from the first step's `from` to
+ * the last step's `to`, with one entry per object any step declares.
+ */
+export type ChainedMigration<Steps extends readonly AnyMigration[]> = Migration<
+  ChainFrom<Steps>,
+  ChainTo<Steps>,
+  {
+    [K in StepDeclaredKeys<Steps[number]>]: CompiledMigrationObject<
+      FirstSource<Steps, K>,
+      LastTarget<Steps, K>
+    >;
+  }
+>;
+
+/** The parts of a plugin `withMigration()` reads. */
+export interface MigratablePlugin {
+  protocolVersion?: ProtocolVersion;
+  schemas: object;
+}
+
+type PluginSource<P extends MigratablePlugin, K> = K extends keyof P["schemas"]
+  ? P["schemas"][K] extends { toCommon: (source: infer Source) => unknown }
+    ? Source
+    : unknown
+  : unknown;
+
+/**
+ * The target-version record type: the migration's `to` side for a plugin at
+ * its `from`, the `from` side for a plugin at its `to`, or either when the
+ * plugin's `protocolVersion` isn't a literal type. `definePlugin()` types it as
+ * `ProtocolVersion | undefined`, so its plugins get the union.
+ */
+type MigratedTarget<P extends MigratablePlugin, M extends AnyMigration, K> = [
+  P["protocolVersion"],
+] extends [M["from"]]
+  ? StepTarget<M, K>
+  : [P["protocolVersion"]] extends [M["to"]]
+    ? StepSource<M, K>
+    : StepSource<M, K> | StepTarget<M, K>;
+
+/**
+ * Translation functions `withMigration()` returns, per object the plugin
+ * declares transforms for and the migration declares a step for. Not a plugin:
+ * there is no `schemas`, `meta`, or `getClient()`.
+ */
+export type MigratedTransforms<P extends MigratablePlugin, M extends AnyMigration> = {
+  [K in Extract<DeclaredKeys<P["schemas"]>, DeclaredKeys<M["schemas"]>>]: {
+    /** Source-system record to the target version. */
+    toCommon: MigrationTransform<PluginSource<P, K>, MigratedTarget<P, M, K>>;
+    /** Target-version record back to the source system. */
+    fromCommon: MigrationTransform<MigratedTarget<P, M, K>, PluginSource<P, K>>;
+  };
+};
