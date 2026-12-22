@@ -243,8 +243,6 @@ type SameVersion<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : fa
  * The target-version record type: the migration's `to` side for a plugin at
  * its `from`, the `from` side for a plugin at its `to`, or either when the
  * plugin's `protocolVersion` or the migration's ends aren't literal types.
- * `definePlugin()` types `protocolVersion` as `ProtocolVersion | undefined`,
- * so its plugins get the union.
  */
 type MigratedTarget<P extends MigratablePlugin, M extends AnyMigration, K> =
   SameVersion<P["protocolVersion"], M["from"]> extends true

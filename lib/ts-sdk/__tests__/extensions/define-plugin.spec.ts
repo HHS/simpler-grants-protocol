@@ -245,14 +245,14 @@ describe("definePlugin", () => {
       expect("protocolVersion" in meta).toBe(false);
     });
 
-    it("rejects an unknown protocolVersion literal (compile-time)", () => {
+    it("types protocolVersion as the literal passed in and rejects unknown ones (compile-time)", () => {
       // Compile-time only: the guarded block never executes.
       if (false as boolean) {
         // @ts-expect-error: "9.9.9" is not a ProtocolVersion
         definePlugin({ protocolVersion: "9.9.9" });
       }
       const plugin = definePlugin({ protocolVersion: "0.5.0" });
-      expectTypeOf(plugin.protocolVersion).toEqualTypeOf<ProtocolVersion | undefined>();
+      expectTypeOf(plugin.protocolVersion).toEqualTypeOf<"0.5.0">();
       expect(plugin.protocolVersion).toBe("0.5.0");
     });
 
@@ -261,6 +261,8 @@ describe("definePlugin", () => {
 
       const plugin = definePlugin({ meta });
 
+      // Typed wide: the version comes from `meta`, not the option.
+      expectTypeOf(plugin.protocolVersion).toEqualTypeOf<ProtocolVersion | undefined>();
       expect(plugin.protocolVersion).toBe("0.4.0");
       expect(plugin.meta).toBe(meta);
     });

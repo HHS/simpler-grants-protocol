@@ -337,30 +337,51 @@ describe("withMigration", () => {
   });
 
   describe("types", () => {
-    it("types the source side from the plugin and the target as either side of the step", () => {
-      const wrapped = withMigration(orgPlugin("0.4.0", []), orgStep([]));
+    /** A plain `definePlugin()` plugin declaring transforms for Organization at `version`. */
+    function plainOrgPlugin<const V extends ProtocolVersion>(version: V) {
+      return definePlugin({
+        protocolVersion: version,
+        schemas: {
+          Organization: {
+            sourceSchema: SourceOrg,
+            commonSchema: OrgV4,
+            toCommon: (src: SourceOrgType) => ok({ id: src.sourceId }),
+            fromCommon: (common: OrgV4Type) => ok({ sourceId: common.id }),
+          },
+        },
+      });
+    }
 
-      expectTypeOf(wrapped.Organization.toCommon).parameter(0).toEqualTypeOf<SourceOrgType>();
-      // definePlugin() types protocolVersion as ProtocolVersion | undefined, so the direction is unknown.
-      expectTypeOf(wrapped.Organization.toCommon).returns.toEqualTypeOf<
-        TransformResult<OrgV4Type | OrgV5Type>
-      >();
-    });
-
-    it("narrows the target to the other end when the plugin's version is a literal type", () => {
+    it("narrows the target to the other end of the step for a definePlugin() plugin", () => {
       const atFrom = withMigration(
-        { ...orgPlugin("0.4.0", []), protocolVersion: "0.4.0" as const },
+        definePlugin({
+          protocolVersion: "0.4.0",
+          schemas: {
+            Organization: {
+              sourceSchema: SourceOrg,
+              commonSchema: OrgV4,
+              toCommon: (src: SourceOrgType) => ok({ id: src.sourceId }),
+              fromCommon: (common: OrgV4Type) => ok({ sourceId: common.id }),
+            },
+          },
+        }),
         orgStep([])
       );
-      const atTo = withMigration(
-        { ...orgPlugin("0.5.0", []), protocolVersion: "0.5.0" as const },
-        orgStep([])
-      );
+      const atTo = withMigration(plainOrgPlugin("0.5.0"), orgStep([]));
 
+      expectTypeOf(atFrom.Organization.toCommon).parameter(0).toEqualTypeOf<SourceOrgType>();
       expectTypeOf(atFrom.Organization.toCommon).returns.toEqualTypeOf<
         TransformResult<OrgV5Type>
       >();
       expectTypeOf(atTo.Organization.toCommon).returns.toEqualTypeOf<TransformResult<OrgV4Type>>();
+    });
+
+    it("types the target as either side of the step when the plugin's version is wide", () => {
+      const wrapped = withMigration(plainOrgPlugin<ProtocolVersion>("0.4.0"), orgStep([]));
+
+      expectTypeOf(wrapped.Organization.toCommon).returns.toEqualTypeOf<
+        TransformResult<OrgV4Type | OrgV5Type>
+      >();
     });
 
     it("falls back to either side when the migration's ends are not literal types", () => {

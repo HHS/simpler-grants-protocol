@@ -145,6 +145,17 @@ export interface Plugin<
   getClient(config?: ClientConfig & { auth?: AuthMethod }): BuiltClient<T, TRoutes>;
 }
 
+/**
+ * Narrows `protocolVersion` on a `definePlugin()` result to the literal version
+ * passed in, so `withMigration()` can tell which end of a step the plugin is at.
+ * Adds nothing when no version is passed, since one may still come from `meta`.
+ */
+export type PluginProtocolVersion<V extends ProtocolVersion | undefined> = [V] extends [
+  ProtocolVersion,
+]
+  ? { protocolVersion: V }
+  : unknown;
+
 // ############################################################################
 // Internal helper - wrapWithSchemaValidation
 // ############################################################################
@@ -194,7 +205,7 @@ function wrapWithSchemaValidation<TIn, TOut>(
  * `commonSchema` and `sourceSchema`, with both transform outputs validated.
  *
  * @param options - Options containing `schemas` (per-object input), optional `meta`, and optional `protocolVersion`
- * @returns A `Plugin` with `.schemas`, optional `.meta`, and optional `.protocolVersion`
+ * @returns A `Plugin` with `.schemas`, optional `.meta`, and optional `.protocolVersion` (typed as the literal version passed in)
  *
  * @example
  * ```typescript
@@ -220,9 +231,14 @@ function wrapWithSchemaValidation<TIn, TOut>(
 export function definePlugin<
   const T extends PluginSchemasInput,
   const TRoutes extends PluginRoutes = PluginRoutes,
+  const V extends ProtocolVersion | undefined = undefined,
 >(
-  options: DefinePluginOptions<T> & { schemas?: NoUnknownSlots<T>; routes?: TRoutes }
-): Plugin<T, TRoutes> {
+  options: Omit<DefinePluginOptions<T>, "protocolVersion"> & {
+    schemas?: NoUnknownSlots<T>;
+    routes?: TRoutes;
+    protocolVersion?: V;
+  }
+): Plugin<T, TRoutes> & PluginProtocolVersion<V> {
   const { meta, schemas: schemasInput, routes } = options;
 
   if (
@@ -370,7 +386,7 @@ export function definePlugin<
       return buildClientForPlugin(plugin, config);
     },
   } as Plugin<T, TRoutes>;
-  return plugin;
+  return plugin as Plugin<T, TRoutes> & PluginProtocolVersion<V>;
 }
 
 // ############################################################################
