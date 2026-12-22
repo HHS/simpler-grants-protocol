@@ -94,12 +94,7 @@
     "packageUrl": "https://www.npmjs.com/package/@common-grants/cg-california",
     "repoUrl": "https://github.com/common-grants/ts-cg-california",
     "fields": {
-      "Opportunity": [
-        "agency",
-        "contactInfo",
-        "additionalInfo",
-        "costSharing"
-      ]
+      "Opportunity": ["agency", "contactInfo", "additionalInfo", "costSharing"]
     },
     "filters": {
       "opportunities": {
