@@ -1,5 +1,27 @@
 # common-grants-sdk
 
+## [0.10.0](https://github.com/HHS/simpler-grants-protocol/compare/common-grants-sdk@0.9.0...common-grants-sdk@0.10.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* **py-sdk:** make APIError.error optional on non-envelope and network failures ([#1537](https://github.com/HHS/simpler-grants-protocol/issues/1537))
+
+### Features
+
+* **py-sdk:** add experimental versioned opportunity schemas ([#1485](https://github.com/HHS/simpler-grants-protocol/issues/1485)) ([35bff0f](https://github.com/HHS/simpler-grants-protocol/commit/35bff0f8c3f735dfc4de657cf7942a9a5e306061))
+* **py-sdk:** add Pydantic models for version discovery ([#1480](https://github.com/HHS/simpler-grants-protocol/issues/1480)) ([c7e0af2](https://github.com/HHS/simpler-grants-protocol/commit/c7e0af23a969df610bc4829f70dd08c55367b823))
+* **py-sdk:** make APIError.error optional on non-envelope and network failures ([#1537](https://github.com/HHS/simpler-grants-protocol/issues/1537)) ([6ad4291](https://github.com/HHS/simpler-grants-protocol/commit/6ad42919ccf1d5413a5187f83ac17a396125a3b2))
+* **sdk:** add experimental VersionedClient, may change in any minor release ([#1491](https://github.com/HHS/simpler-grants-protocol/issues/1491)) ([c7de1e7](https://github.com/HHS/simpler-grants-protocol/commit/c7de1e77ebe0f27a525c54c59cb664ded6e3e34e))
+* **sdk:** add structured client errors ([#1532](https://github.com/HHS/simpler-grants-protocol/issues/1532)) ([3421317](https://github.com/HHS/simpler-grants-protocol/commit/3421317851be2eb4b159edefd4d090c90e819b6f))
+* **sdk:** add version negotiation to both SDK clients ([#1483](https://github.com/HHS/simpler-grants-protocol/issues/1483)) ([20ad700](https://github.com/HHS/simpler-grants-protocol/commit/20ad7009d189b4a72dd8913b7676fdda9035b123))
+
+
+### Bug Fixes
+
+* **py-sdk:** raise APIError for error bodies that aren't the error envelope ([#1482](https://github.com/HHS/simpler-grants-protocol/issues/1482)) ([69aecaf](https://github.com/HHS/simpler-grants-protocol/commit/69aecafb7d7b03dc9459f382a12a4c64d25304ad))
+* **sdk:** accept award `page` and `pageSize` values above the int32 range ([#1427](https://github.com/HHS/simpler-grants-protocol/issues/1427)) ([40834fe](https://github.com/HHS/simpler-grants-protocol/commit/40834fe18ff120eed2fd3a8462188c49569724bb))
+
 ## [0.9.0](https://github.com/HHS/simpler-grants-protocol/compare/common-grants-sdk@0.8.1...common-grants-sdk@0.9.0) (2026-10-23)
 
 
