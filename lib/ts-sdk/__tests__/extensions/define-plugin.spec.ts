@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, expectTypeOf } from "vitest";
 import { z } from "zod";
 import {
   buildTransforms,
@@ -11,6 +11,7 @@ import {
   TransformError,
   withCustomFields,
 } from "@/extensions";
+import type { ProtocolVersion } from "@/migrations/types";
 import { OpportunityBaseSchema } from "@/schemas/zod/models";
 import { AwdRecipientIndividualSchema } from "@/schemas/zod/awards";
 import { CustomFieldType } from "@/constants";
@@ -202,6 +203,83 @@ describe("definePlugin", () => {
       const plugin = definePlugin({});
 
       expect(plugin.meta).toBeUndefined();
+    });
+  });
+
+  // ############################################################################
+  // protocolVersion
+  // ############################################################################
+
+  describe("protocolVersion", () => {
+    it("sets protocolVersion on the plugin and on meta, preserving meta fields", () => {
+      const meta: PluginMeta = { name: "grants.gov", sourceSystem: "grants.gov" };
+
+      const plugin = definePlugin({ protocolVersion: "0.4.0", meta });
+
+      expect(plugin.protocolVersion).toBe("0.4.0");
+      expect(plugin.meta?.protocolVersion).toBe("0.4.0");
+      expect(plugin.meta?.name).toBe("grants.gov");
+      expect(plugin.meta?.sourceSystem).toBe("grants.gov");
+    });
+
+    it("sets only plugin.protocolVersion when meta is not provided", () => {
+      const plugin = definePlugin({ protocolVersion: "0.4.0" });
+
+      expect(plugin.protocolVersion).toBe("0.4.0");
+      expect(plugin.meta).toBeUndefined();
+    });
+
+    it("leaves protocolVersion undefined on the plugin and meta when omitted", () => {
+      const plugin = definePlugin({ meta: { name: "test", sourceSystem: "test" } });
+
+      expect(plugin.protocolVersion).toBeUndefined();
+      expect(plugin.meta?.protocolVersion).toBeUndefined();
+    });
+
+    it("does not mutate the caller's meta object", () => {
+      const meta: PluginMeta = { name: "test", sourceSystem: "test" };
+
+      definePlugin({ protocolVersion: "0.4.0", meta });
+
+      expect(meta.protocolVersion).toBeUndefined();
+      expect("protocolVersion" in meta).toBe(false);
+    });
+
+    it("rejects an unknown protocolVersion literal (compile-time)", () => {
+      // Compile-time only: the guarded block never executes.
+      if (false as boolean) {
+        // @ts-expect-error: "9.9.9" is not a ProtocolVersion
+        definePlugin({ protocolVersion: "9.9.9" });
+      }
+      const plugin = definePlugin({ protocolVersion: "0.5.0" });
+      expectTypeOf(plugin.protocolVersion).toEqualTypeOf<ProtocolVersion | undefined>();
+      expect(plugin.protocolVersion).toBe("0.5.0");
+    });
+
+    it("reads protocolVersion from meta when the option is omitted", () => {
+      const meta: PluginMeta = { name: "test", sourceSystem: "test", protocolVersion: "0.4.0" };
+
+      const plugin = definePlugin({ meta });
+
+      expect(plugin.protocolVersion).toBe("0.4.0");
+      expect(plugin.meta).toBe(meta);
+    });
+
+    it("accepts matching protocolVersion on the option and meta", () => {
+      const meta: PluginMeta = { name: "test", sourceSystem: "test", protocolVersion: "0.4.0" };
+
+      const plugin = definePlugin({ protocolVersion: "0.4.0", meta });
+
+      expect(plugin.protocolVersion).toBe("0.4.0");
+      expect(plugin.meta?.protocolVersion).toBe("0.4.0");
+    });
+
+    it("throws when the option and meta.protocolVersion conflict", () => {
+      const meta: PluginMeta = { name: "test", sourceSystem: "test", protocolVersion: "0.4.0" };
+
+      expect(() => definePlugin({ protocolVersion: "0.5.0", meta })).toThrow(
+        /protocolVersion "0.5.0" conflicts with meta.protocolVersion "0.4.0"/
+      );
     });
   });
 
