@@ -236,19 +236,22 @@ type PluginSource<P extends MigratablePlugin, K> = K extends keyof P["schemas"]
     : unknown
   : unknown;
 
+/** `true` when `A` and `B` are the same type, so a union on either side doesn't match a literal. */
+type SameVersion<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+
 /**
  * The target-version record type: the migration's `to` side for a plugin at
  * its `from`, the `from` side for a plugin at its `to`, or either when the
- * plugin's `protocolVersion` isn't a literal type. `definePlugin()` types it as
- * `ProtocolVersion | undefined`, so its plugins get the union.
+ * plugin's `protocolVersion` or the migration's ends aren't literal types.
+ * `definePlugin()` types `protocolVersion` as `ProtocolVersion | undefined`,
+ * so its plugins get the union.
  */
-type MigratedTarget<P extends MigratablePlugin, M extends AnyMigration, K> = [
-  P["protocolVersion"],
-] extends [M["from"]]
-  ? StepTarget<M, K>
-  : [P["protocolVersion"]] extends [M["to"]]
-    ? StepSource<M, K>
-    : StepSource<M, K> | StepTarget<M, K>;
+type MigratedTarget<P extends MigratablePlugin, M extends AnyMigration, K> =
+  SameVersion<P["protocolVersion"], M["from"]> extends true
+    ? StepTarget<M, K>
+    : SameVersion<P["protocolVersion"], M["to"]> extends true
+      ? StepSource<M, K>
+      : StepSource<M, K> | StepTarget<M, K>;
 
 /**
  * Translation functions `withMigration()` returns, per object the plugin

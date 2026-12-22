@@ -235,6 +235,31 @@ describe("chainMigrations", () => {
       expect(errors.map(e => e.path)).toEqual(["id", "n"]);
     });
 
+    it("falls back to the parsing transform for a step not built by defineMigration", () => {
+      const seen: unknown[] = [];
+      const handWritten = step("0.4.0", "0.5.0");
+      const schemas = handWritten.schemas as unknown as Record<string, { toCommon: unknown }>;
+      schemas.Organization = {
+        ...schemas.Organization,
+        toCommon: (record: unknown) => {
+          seen.push(record);
+          return { result: record, errors: [] };
+        },
+      };
+      const chain = chainMigrations(
+        step("0.3.0", "0.4.0", {
+          Organization: { upgrade: () => ({ result: { id: 1 }, errors: [] }) },
+        }),
+        handWritten
+      );
+
+      const { result, errors } = toCommonOf(chain)({ id: "o1" });
+
+      expect(seen).toEqual([{ id: 1 }]);
+      expect(result).toEqual({ id: 1 });
+      expect(errors.map(e => e.path)).toEqual(["id"]);
+    });
+
     it("still parses the input in the first declaring step and reports code-less errors", () => {
       const chain = chainMigrations(step("0.3.0", "0.4.0"), step("0.4.0", "0.5.0"));
 

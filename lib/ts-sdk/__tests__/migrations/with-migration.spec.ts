@@ -3,10 +3,13 @@ import { z } from "zod";
 import { definePlugin, TransformError } from "@/extensions";
 import type { Plugin, TransformResult } from "@/extensions";
 import {
+  chainMigrations,
   defineMigration,
   withMigration,
   MigrationChainError,
+  type Migration,
   type MigrationContext,
+  type ProtocolVersion,
 } from "@/migrations";
 
 // ############################################################################
@@ -152,6 +155,79 @@ describe("withMigration", () => {
     });
   });
 
+  describe("plugin at the end of a multi-step chain", () => {
+    const OrgV6 = z.object({
+      id: z.string(),
+      identifiers: OrgV5.shape.identifiers,
+      kind: z.string(),
+    });
+    type OrgV6Type = z.infer<typeof OrgV6>;
+    const v5ToV6 = (log: string[]) =>
+      defineMigration({
+        from: "0.5.0",
+        to: "0.6.0",
+        schemas: {
+          Organization: {
+            fromSchema: OrgV5,
+            toSchema: OrgV6,
+            upgrade: (org: OrgV5Type) => {
+              log.push("v5ToV6.upgrade");
+              return ok({ ...org, kind: "org" });
+            },
+            downgrade: ({ kind: _, ...org }: OrgV6Type) => {
+              log.push("v5ToV6.downgrade");
+              return ok(org);
+            },
+          },
+        },
+      });
+
+    it("runs every step up from the chain's from end", () => {
+      const log: string[] = [];
+      const chain = chainMigrations(orgStep(log), v5ToV6(log));
+      const wrapped = withMigration(orgPlugin("0.4.0", log), chain);
+
+      const { result, errors } = wrapped.Organization.toCommon({ sourceId: "o1", ein: "12-345" });
+
+      expect(log).toEqual(["plugin.toCommon", "step.upgrade", "v5ToV6.upgrade"]);
+      expect(result).toEqual({
+        id: "o1",
+        identifiers: { "org:us:ein": { id: "12-345" } },
+        kind: "org",
+      });
+      expect(errors).toEqual([]);
+    });
+
+    it("runs every step down from the chain's to end", () => {
+      const log: string[] = [];
+      const chain = chainMigrations(orgStep(log), v5ToV6(log));
+      const pluginV6 = definePlugin({
+        protocolVersion: "0.6.0",
+        schemas: {
+          Organization: {
+            sourceSchema: SourceOrg,
+            commonSchema: OrgV6,
+            toCommon: (src: SourceOrgType) => {
+              log.push("plugin.toCommon");
+              return ok({
+                id: src.sourceId,
+                kind: "org",
+                ...(src.ein ? { identifiers: { "org:us:ein": { id: src.ein } } } : {}),
+              });
+            },
+            fromCommon: (common: OrgV6Type) => ok({ sourceId: common.id }),
+          },
+        },
+      });
+      const wrapped = withMigration(pluginV6, chain);
+
+      const { result } = wrapped.Organization.toCommon({ sourceId: "o1", ein: "12-345" });
+
+      expect(log).toEqual(["plugin.toCommon", "v5ToV6.downgrade", "step.downgrade"]);
+      expect(result).toEqual({ id: "o1", ein: "12-345" });
+    });
+  });
+
   describe("context", () => {
     it("forwards the exact context to the chain's functions in both directions", () => {
       const upgrade = vi.fn((org: OrgV4Type) => ok({ id: org.id }));
@@ -285,6 +361,19 @@ describe("withMigration", () => {
         TransformResult<OrgV5Type>
       >();
       expectTypeOf(atTo.Organization.toCommon).returns.toEqualTypeOf<TransformResult<OrgV4Type>>();
+    });
+
+    it("falls back to either side when the migration's ends are not literal types", () => {
+      type OrgStep = ReturnType<typeof orgStep>;
+      const step: Migration<ProtocolVersion, ProtocolVersion, OrgStep["schemas"]> = orgStep([]);
+      const wrapped = withMigration(
+        { ...orgPlugin("0.4.0", []), protocolVersion: "0.4.0" as const },
+        step
+      );
+
+      expectTypeOf(wrapped.Organization.toCommon).returns.toEqualTypeOf<
+        TransformResult<OrgV4Type | OrgV5Type>
+      >();
     });
   });
 
