@@ -2,7 +2,7 @@
 
 Translate records between CommonGrants protocol versions ([ADR 0034](https://commongrants.org/governance/adr/0034-plugin-version-migrations/)). Import from `@common-grants/sdk/migrations`.
 
-A migration step covers one adjacent version pair and runs in both directions. It is a transforms-only [plugin](../extensions/README.md): per object, the source schema is the older version and the common schema is the newer one, so `toCommon` upgrades and `fromCommon` downgrades. First-party steps for the demonstration chain land with [#585](https://github.com/HHS/simpler-grants-protocol/issues/585).
+A migration step covers one adjacent version pair and runs in both directions. It is a transforms-only [plugin](../extensions/README.md): per object, the source schema is the older version and the common schema is the newer one, so `toCommon` upgrades and `fromCommon` downgrades. See [First-party steps](#first-party-steps) for the steps the SDK ships.
 
 ## Writing a step
 
@@ -73,7 +73,9 @@ Error paths use the ADR 0034 format: dot notation, with keys that aren't plain i
 
 ```typescript
 import { chainMigrations } from "@common-grants/sdk/migrations";
+import { v0_3ToV0_4 } from "@common-grants/sdk/migrations/v0.3-v0.4";
 
+// v0_4ToV0_5 is the next step in the demonstration chain and hasn't shipped yet.
 const toV0_5 = chainMigrations(v0_3ToV0_4, v0_4ToV0_5);
 toV0_5.schemas.Organization.toCommon(orgV0_3); // 0.3.0 to 0.5.0
 toV0_5.schemas.Organization.fromCommon(orgV0_5); // 0.5.0 to 0.3.0
@@ -100,6 +102,28 @@ const { result, errors } = orgs.Organization.toCommon(sourceRecord, context);
 | migration `to`   | plugin `toCommon`, then migration `fromCommon` | migration `toCommon`, then plugin `fromCommon`   |
 
 Both forward the optional context to the migration and concatenate errors. Only objects the plugin declares transforms for and the migration declares a step for are exposed. A plugin whose `protocolVersion` is missing or is neither end throws `MigrationChainError` (`version-mismatch`).
+
+## First-party steps
+
+Each step has its own subpath, so you load only the pairs you use.
+
+| Subpath                                   | Export       | Objects        |
+| ----------------------------------------- | ------------ | -------------- |
+| `@common-grants/sdk/migrations/v0.3-v0.4` | `v0_3ToV0_4` | `Organization` |
+
+### `v0_3ToV0_4`
+
+Upgrade moves `ein`, `uei`, and `duns` into `identifiers` keyed `org:us:ein`, `org:us:uei`, and `org:xi:duns`, setting only each identifier's `id`. The EIN loses its dash (`12-3456789` in `0.3.0`, `123456789` in `0.4.0`). Downgrade reverses it and reports what `0.3.0` can't hold:
+
+| Input at `identifiers["org:us:ein"]` | `ein`                    | Error                           |
+| ------------------------------------ | ------------------------ | ------------------------------- |
+| `id` only                            | from `id`                | none                            |
+| `id` and other `allIds` entries      | from `id`                | `migration.dropped` `.allIds`   |
+| `allIds` only, with an active entry  | first active `allIds` id | `migration.narrowed` `.allIds`  |
+| `allIds` only, all archived          | unset                    | `migration.dropped` `.allIds`   |
+| `registry` set                       | unaffected               | `migration.dropped` `.registry` |
+
+UEI and DUNS behave the same. `identifiers.systemId` and `identifiers.otherIds` are reported as `migration.dropped`. Other properties, including `customFields`, pass through in both directions.
 
 ## Errors
 
