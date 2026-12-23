@@ -14,8 +14,9 @@ import sys
 import typing
 import warnings
 from collections import deque
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 from decimal import Decimal
 from typing import (
     Annotated,
@@ -34,6 +35,7 @@ from pydantic import (
     AfterValidator,
     AliasChoices,
     AliasPath,
+    AwareDatetime,
     BaseModel,
     ConfigDict,
     Discriminator,
@@ -42,6 +44,7 @@ from pydantic import (
     Tag,
     ValidationError,
     computed_field,
+    create_model,
     field_serializer,
     field_validator,
     model_validator,
@@ -3517,3 +3520,67 @@ def test_error_path_that_is_not_a_string_is_reported(path: Any, result: Any) -> 
         "format_path builds one"
     )
     assert out.result == {"name": "A"}
+
+
+class _RaisingZone(tzinfo):
+    def utcoffset(self, dt: Any) -> Any:
+        raise ValueError("ssn 123-45-6789")
+
+
+class _RaisingIterable:
+    def __iter__(self) -> Any:
+        yield 1
+        raise ValueError("ssn 123-45-6789")
+
+
+class _RaisingMapping(Mapping[str, Any]):
+    def __getitem__(self, key: str) -> Any:
+        raise ValueError("ssn 123-45-6789")
+
+    def __iter__(self) -> Any:
+        raise ValueError("ssn 123-45-6789")
+
+    def __len__(self) -> int:
+        return 1
+
+
+class _RaisingAttribute:
+    @property
+    def name(self) -> str:
+        raise ValueError("ssn 123-45-6789")
+
+
+@pytest.mark.parametrize(
+    ("tp", "value", "error_type"),
+    [
+        (
+            AwareDatetime,
+            datetime(2025, 1, 1, tzinfo=_RaisingZone()),
+            "datetime_object_invalid",
+        ),
+        (list[int], _RaisingIterable(), "iteration_error"),
+        (dict[str, int], _RaisingMapping(), "mapping_type"),
+        (
+            create_model(
+                "Named", __config__=ConfigDict(from_attributes=True), name=(str, ...)
+            ),
+            _RaisingAttribute(),
+            "get_attribute_error",
+        ),
+    ],
+)
+def test_message_leaves_out_an_exception_pydantic_quotes(
+    tp: Any, value: Any, error_type: str
+) -> None:
+    record_model = create_model(
+        "Record", __config__=ConfigDict(from_attributes=True), value=(tp, ...)
+    )
+    out = _object_step(
+        record_model,
+        OrgV4,
+        lambda record, context=None: TransformResult({"name": "A"}, []),
+    ).to_common({"value": value})
+    [error] = out.errors
+    assert "123" not in str(error)
+    assert error_type in str(error)
+    assert "123-45-6789" in str(error.cause)

@@ -24,6 +24,14 @@ _UNRESOLVED = "migration.unresolved"
 # These name a field in the source version, not the target.
 _SOURCE_CODES = ("migration.dropped", "migration.narrowed")
 
+# Pydantic's messages for these quote an exception the input raised.
+_QUOTES_EXCEPTION = (
+    "datetime_object_invalid",
+    "get_attribute_error",
+    "iteration_error",
+    "mapping_type",
+)
+
 _SEQUENCES = (list, tuple, deque)
 _ARRAYS = (*_SEQUENCES, set, frozenset)
 
@@ -238,9 +246,9 @@ def _parse_errors(exc: ValidationError, model: type[Any]) -> list[TransformError
         cause: Exception | None = raised if isinstance(raised, Exception) else None
         if cause is not None:
             message = raised_message("validator", cause)
-        elif "url" not in e:
-            # Only Pydantic's own errors have one. A PydanticCustomError's text is
-            # the validator author's, and can quote the input.
+        elif "url" not in e or e["type"] in _QUOTES_EXCEPTION:
+            # Only Pydantic's own errors have a url. A PydanticCustomError's text
+            # is the validator author's, and can quote the input.
             message = f"validator reported {e['type']}"
             cause = exc
         elif e["type"] == "union_tag_invalid":
