@@ -15,7 +15,7 @@ schema, where award custom fields live.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from typing import TYPE_CHECKING, Any, Generic, Optional, Protocol, cast
 
 import typing_extensions as te
@@ -24,12 +24,22 @@ from ..schemas.pydantic.models import AwardBase, AwdRecipientIndividual, Opportu
 from ..schemas.pydantic.models.award import RecipientT
 from .filters import validate_routes
 from .schema import (
+    EXTENSIBLE_SCHEMA_MAP,
     PluginDefinitionError,
     SchemaOnly,
     SchemaWithTransforms,
+    TransformOnlySchema,
+    _ensure_validated,
+    _transform_only_errors,
     schema,
 )
-from .types import AwardFiltersT, FiltersT, PluginMeta, PluginRoutes
+from .types import (
+    TRANSFORM_SLOT_NAMES,
+    AwardFiltersT,
+    FiltersT,
+    PluginMeta,
+    PluginRoutes,
+)
 
 if TYPE_CHECKING:
     from ..client.auth import Auth
@@ -88,10 +98,23 @@ DefaultAwdRecipientIndividual = SchemaOnly[AwdRecipientIndividual]
 _TOpportunity = te.TypeVar("_TOpportunity", default=DefaultOpportunity)
 # Appended after _TOpportunity, with a default, so PluginSchemas[O] keeps its meaning.
 _TRecipient = te.TypeVar("_TRecipient", default=DefaultAwdRecipientIndividual)
+# Transform-only slots, appended after the extensible ones so PluginSchemas[O] and
+# PluginSchemas[O, R] keep their meaning. They have no base schema to fall back to,
+# so an omitted slot is None. They are unbounded: a bound becomes pyright's expected
+# type for an inline transform_schema(...) and erases its inferred models to Any.
+# define_plugin rejects any other entry kind at runtime.
+_TOrganization = te.TypeVar("_TOrganization", default=None)
+_TCompetition = te.TypeVar("_TCompetition", default=None)
+
+# Every slot name define_plugin accepts: the extensible schemas plus the
+# transform-only slots.
+KNOWN_SCHEMA_SLOTS: frozenset[str] = frozenset(EXTENSIBLE_SCHEMA_MAP) | frozenset(
+    TRANSFORM_SLOT_NAMES
+)
 
 
 @dataclass
-class PluginSchemas(Generic[_TOpportunity, _TRecipient]):
+class PluginSchemas(Generic[_TOpportunity, _TRecipient, _TOrganization, _TCompetition]):
     """Maps your extensions to the extensible schemas. Construct it directly.
 
     Pass one extension per schema you extend, keyed by the registered schema name.
@@ -105,6 +128,10 @@ class PluginSchemas(Generic[_TOpportunity, _TRecipient]):
     There is one field per registered extensible schema. Award custom fields live
     on the award's individual recipient, so awards are extended through
     ``AwdRecipientIndividual``.
+
+    ``Organization`` and ``Competition`` are transform-only slots: each takes a
+    ``TransformOnlySchema`` built by ``transform_schema(...)``, has no custom fields,
+    and is ``None`` when omitted. ``get_client()`` does not read them.
     """
 
     Opportunity: _TOpportunity = field(
@@ -116,6 +143,12 @@ class PluginSchemas(Generic[_TOpportunity, _TRecipient]):
         default_factory=lambda: cast(
             _TRecipient, schema(common_schema=AwdRecipientIndividual)
         )
+    )
+    Organization: _TOrganization = field(
+        default_factory=lambda: cast(_TOrganization, None)
+    )
+    Competition: _TCompetition = field(
+        default_factory=lambda: cast(_TCompetition, None)
     )
 
 
@@ -173,14 +206,18 @@ def define_plugin(
 
     Each schema attribute name must equal the entry's ``schema_name``, so
     ``schemas.Opportunity`` really holds the Opportunity extensible schema.
+    Transform-only slots (``Organization``, ``Competition``) hold a
+    ``TransformOnlySchema`` or ``None``; any other slot name is rejected.
 
     ``routes`` is the typed custom-filter registration (``PluginRoutes``), threaded
     onto the returned plugin so ``plugin.get_client()`` can classify and type custom
     filters. Omitted, it defaults to a carrier with no registered filters.
 
     Raises:
-        PluginDefinitionError: If any slot does not hold a schema extension, or holds
-            one whose ``schema_name`` does not match its attribute name.
+        PluginDefinitionError: If a slot name is not a known schema slot, an
+            extensible slot does not hold a schema extension or holds one whose
+            ``schema_name`` does not match its attribute name, or a transform-only
+            slot holds anything but a well-formed ``TransformOnlySchema``.
         FilterError: If ``routes`` registers a filter whose value type is not a known
             filter value model (validated here so the author catches it at definition,
             not the consumer at ``get_client``).
@@ -188,7 +225,14 @@ def define_plugin(
     errors: list[str] = []
     for fld in fields(cast(Any, schemas)):
         entry = getattr(schemas, fld.name)
-        if not isinstance(entry, (SchemaWithTransforms, SchemaOnly)):
+        if fld.name not in KNOWN_SCHEMA_SLOTS:
+            errors.append(
+                f"schemas.{fld.name}: unknown schema slot "
+                f"(expected one of {sorted(KNOWN_SCHEMA_SLOTS)})"
+            )
+        elif fld.name in TRANSFORM_SLOT_NAMES:
+            errors.extend(_transform_slot_errors(fld.name, entry))
+        elif not isinstance(entry, (SchemaWithTransforms, SchemaOnly)):
             errors.append(f"schemas.{fld.name}: not a schema extension")
         elif entry.schema_name != fld.name:
             errors.append(
@@ -197,6 +241,18 @@ def define_plugin(
             )
     if errors:
         raise PluginDefinitionError("plugin", errors)
+    # A hand-built TransformOnlySchema may carry unwrapped transforms; wrap them so
+    # every transform-only slot validates its output, as transform_schema(...) does.
+    # The caller's PluginSchemas and entries are copied, never mutated.
+    updates: dict[str, Any] = {}
+    for name in TRANSFORM_SLOT_NAMES:
+        entry = getattr(schemas, name, None)
+        if entry is not None:
+            validated = _ensure_validated(entry)
+            if validated is not entry:
+                updates[name] = validated
+    if updates:
+        schemas = cast(SchemasT, replace(cast(Any, schemas), **updates))
     resolved_routes: PluginRoutes[Any, Any] = (
         routes if routes is not None else PluginRoutes()
     )
@@ -206,3 +262,25 @@ def define_plugin(
     # when it binds them, which covers clients built without define_plugin.
     validate_routes(resolved_routes)
     return Plugin(schemas=schemas, routes=resolved_routes, meta=meta)
+
+
+def _transform_slot_errors(name: str, entry: Any) -> list[str]:
+    """Check one transform-only slot: ``None`` (omitted) or a well-formed
+    ``TransformOnlySchema``."""
+    if entry is None:
+        return []
+    if not isinstance(entry, TransformOnlySchema):
+        return [
+            f"schemas.{name}: is a transform-only slot; it takes a "
+            f"TransformOnlySchema built by transform_schema(...), not "
+            f"{type(entry).__name__}"
+        ]
+    return [
+        f"schemas.{name}: {e}"
+        for e in _transform_only_errors(
+            entry.source_schema,
+            entry.common_schema,
+            entry.to_common,
+            entry.from_common,
+        )
+    ]

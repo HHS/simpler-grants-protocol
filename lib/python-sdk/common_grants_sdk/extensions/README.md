@@ -24,6 +24,7 @@ There is no build step. Plugins are plain Python: you declare custom fields as a
   - [Assembling a plugin](#assembling-a-plugin)
   - [Consuming a plugin](#consuming-a-plugin)
   - [Award recipient custom fields](#award-recipient-custom-fields)
+  - [Transform-only slots: `Organization` and `Competition`](#transform-only-slots-organization-and-competition)
   - [Publishing a plugin](#publishing-a-plugin)
 - [Bidirectional transforms](#bidirectional-transforms)
   - [Defining bidirectional transforms](#defining-bidirectional-transforms)
@@ -52,7 +53,7 @@ There is no build step. Plugins are plain Python: you declare custom fields as a
 | **`OpportunityBase[CF]`** | The common Opportunity model, a Pydantic generic over its custom-fields container `CF`. `OpportunityBase[OpportunityFields]` is a fully concrete type; `OpportunityBase` is the unextended form. |
 | **`AwdRecipientIndividual[CF]`** | The individual who received an award, generic over its custom-fields container. Award custom fields live on this recipient, not on the award: `AwardBase[AwdRecipientIndividual[RecipientFields]]` is the typed award. |
 | **`schema(...)`** | The factory that builds a schema extension. Overloads enforce, statically: mappings XOR hand-written functions XOR schema-only, and a `source_schema` whenever transforms are present. Returns a `SchemaWithTransforms` or a `SchemaOnly`. |
-| **`PluginSchemas`** | Maps your extensions to the registered extensible schemas, keyed by name (`PluginSchemas(Opportunity=..., AwdRecipientIndividual=...)`). Schemas you omit fall back to the base schema, never `None`. |
+| **`PluginSchemas`** | Maps your extensions to the registered extensible schemas, keyed by name (`PluginSchemas(Opportunity=..., AwdRecipientIndividual=...)`). Schemas you omit fall back to the base schema, never `None`. It also has two transform-only slots, `Organization` and `Competition`, which are `None` when omitted. |
 | **`define_plugin(...)`** | Assembles a `Plugin` from a `PluginSchemas` and a `PluginMeta`. |
 | **`Plugin`** | The value consumers import. `plugin.schemas.Opportunity` is fully typed dot access. |
 | **`build_transforms()`** | Compiles a pair of mapping dicts into `(to_common, from_common)` callables. Used by `schema(..., mappings=...)` under the hood; also callable directly when you need custom handlers. |
@@ -301,6 +302,57 @@ if recipient is not None and recipient.custom_fields is not None:
 ```
 
 The recipient, its `custom_fields` and each declared field are optional in the protocol, so narrow them before reading a value. Undeclared entries stay available under their exact wire keys in `recipient.custom_fields.model_extra`. A plugin that leaves the slot out gets the base recipient, whose `custom_fields` is the protocol's untyped `dict[str, CustomField]`. See [Using plugins with the API client](#using-plugins-with-the-api-client) for the default and override rules, and [`examples/awards_client.py`](../../examples/awards_client.py) for a runnable version.
+
+### Transform-only slots: `Organization` and `Competition`
+
+`PluginSchemas` has four slots: the extensible `Opportunity` and `AwdRecipientIndividual`, and the transform-only `Organization` and `Competition` (`TRANSFORM_SLOT_NAMES`). A transform-only slot carries transforms and nothing else:
+
+- **No custom fields.** The SDK has no registered extensible schema for these models, so `schema(...)` and `with_custom_fields()` do not accept them. The author supplies both models.
+- **No client route wiring.** `plugin.get_client()` does not read these slots; the client has no organization or competition routes.
+- **No `Form` slot.** `Form` travels nested inside `Competition`, so a competition's transforms translate its forms. `PluginSchemas(Form=...)` is a type error, and `define_plugin` rejects any unknown slot name at runtime.
+
+Build the entry with `transform_schema(...)`. All four of `source_schema`, `common_schema`, `to_common` and `from_common` are required:
+
+```python
+from pydantic import BaseModel
+
+from common_grants_sdk.extensions import (
+    PluginMeta, PluginSchemas, TransformResult, define_plugin, transform_schema,
+)
+
+
+class LegacyOrganization(BaseModel):  # your system's organization record
+    org_name: str
+
+
+class Organization(BaseModel):  # the common organization shape you map to
+    name: str
+
+
+def to_common(org: LegacyOrganization) -> TransformResult[Organization]:
+    return TransformResult(result=Organization(name=org.org_name), errors=[])
+
+
+def from_common(org: Organization) -> TransformResult[LegacyOrganization]:
+    return TransformResult(result=LegacyOrganization(org_name=org.name), errors=[])
+
+
+plugin = define_plugin(
+    PluginSchemas(
+        Organization=transform_schema(
+            source_schema=LegacyOrganization,
+            common_schema=Organization,
+            to_common=to_common,
+            from_common=from_common,
+        )
+    ),
+    meta=PluginMeta(name="orgs", source_system="legacy-orgs"),
+)
+
+result = plugin.schemas.Organization.to_common(source_org)  # TransformResult[Organization]
+```
+
+`to_common` output is validated against `common_schema` and `from_common` output against `source_schema`. On success `result` is the validated model; on a validation failure `result` keeps the transform's unvalidated output and `errors` lists one `TransformError` per failure with a dot-joined `path`, as [`validate_into`](#wiring-transforms-into-a-plugin) does. An exception raised inside the transform still propagates (as with hand-written `schema(...)` functions), so return a plain dict in `result` if you want bad data to land in `errors` rather than raising a `ValidationError` while constructing the model. If the transform itself returns errors, they are returned unchanged and its output is not validated, matching the TypeScript SDK. A slot you omit is `None`. `define_plugin` rejects a `schema(...)` extension or any other value in a transform-only slot.
 
 ### Publishing a plugin
 

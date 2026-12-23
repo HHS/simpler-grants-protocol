@@ -98,7 +98,7 @@ def _check_served_version(response: httpx.Response, requested: str) -> None:
 
 
 def _resolve_opportunity_schema(
-    schemas: Optional[PluginSchemas[Any, Any]],
+    schemas: Optional[PluginSchemas[Any, Any, Any, Any]],
 ) -> type[OpportunityBase]:
     """The Opportunity model a client parses into by default.
 
@@ -112,7 +112,7 @@ def _resolve_opportunity_schema(
 
 
 def _resolve_award_schema(
-    schemas: Optional[PluginSchemas[Any, Any]],
+    schemas: Optional[PluginSchemas[Any, Any, Any, Any]],
 ) -> type[AwardBase[Any]]:
     """The award model a client parses into by default.
 
@@ -365,7 +365,7 @@ class Client(BaseClient, Generic[FiltersT, ItemT, AwardFiltersT, AwardT]):
         """
         super().__init__(config=config, auth=auth)
         self._routes: PluginRoutes[Any, Any] = PluginRoutes()
-        self._schemas: Optional[PluginSchemas[Any, Any]] = None
+        self._schemas: Optional[PluginSchemas[Any, Any, Any, Any]] = None
         self._opportunity_schema: type[OpportunityBase] = _resolve_opportunity_schema(
             None
         )
@@ -388,7 +388,9 @@ class Client(BaseClient, Generic[FiltersT, ItemT, AwardFiltersT, AwardT]):
         validate_routes(routes)
         self._routes = routes
 
-    def _bind_schemas(self, schemas: Optional[PluginSchemas[Any, Any]]) -> None:
+    def _bind_schemas(
+        self, schemas: Optional[PluginSchemas[Any, Any, Any, Any]]
+    ) -> None:
         """Bind a plugin's schema extensions as the default parse schemas.
 
         Internal hook called by ``plugin.get_client``: the Opportunity common
