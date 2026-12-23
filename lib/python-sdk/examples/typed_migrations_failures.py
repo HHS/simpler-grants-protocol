@@ -119,8 +119,13 @@ MigrationChainError("x", reason="gap")  # EXPECT-ERROR
 # 4. code on TransformError is keyword-only.
 TransformError("lost", "migration.dropped")  # EXPECT-ERROR
 
+
 # 5. A resolver takes a UUID.
-Resolvers(opportunity=lambda opp_id, extra: None)  # EXPECT-ERROR
+def takes_str(opp_id: str) -> None:
+    return None
+
+
+Resolvers(opportunity=takes_str)  # EXPECT-ERROR
 
 # 6. define_plugin's protocol_version is a string.
 define_plugin(

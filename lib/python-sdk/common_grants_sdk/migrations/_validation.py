@@ -143,11 +143,13 @@ def _attach_resolver_failures(
             _set_cause(errors, error, same.exc)
     for failure in leftover:
         path = _RESOLVER_PATHS.get(failure.name)
+        suffixes = tuple(f".{p}" for p in (path, failure.name) if p)
         match = next(
             (
                 e
                 for e in unpaired
-                if f".{e.path}".endswith((f".{path}", f".{failure.name}"))
+                if e.path is not None
+                and f".{e.path}".endswith(suffixes)
                 and not _is_uuid(e.source_value)
             ),
             None,
@@ -276,7 +278,7 @@ def _validate(record: Any, model: type[Any]) -> Any:
 def _holds_model(value: Any, besides: tuple[type[BaseModel], ...] = ()) -> bool:
     """Whether ``value`` is or holds a model of a class not in ``besides``."""
     if isinstance(value, BaseModel):
-        if not isinstance(value, besides):
+        if type(value) not in besides:
             return True
         value = {**value.__dict__, **(value.model_extra or {})}
     if isinstance(value, dict):
@@ -297,7 +299,7 @@ def _without_models(
 
     An ``own`` model becomes its field values and any other its wire form. With
     ``own`` ``None``, all become their field values. ``keep`` leaves an instance of
-    exactly an ``own`` class in place, unless it holds a model that isn't ``own``.
+    exactly an ``own`` class in place, unless it holds a model of any other class.
 
     Field values are keyed by wire name, or with ``for_reading`` by the alias the
     model reads, which can differ. Unlike ``model_dump``, they keep excluded fields,
@@ -493,6 +495,9 @@ def run_stage(
         if not isinstance(out, TransformResult):
             raise TypeError(f"returned {type(out).__name__}, not a TransformResult")
         step_errors = list(out.errors)
+        for item in step_errors:
+            if not isinstance(item, TransformError):
+                raise TypeError(f"reported {type(item).__name__}, not a TransformError")
     except Exception as exc:
         # The step may have raised because a lookup failed, so report that too.
         _attach_resolver_failures(failures, errors)

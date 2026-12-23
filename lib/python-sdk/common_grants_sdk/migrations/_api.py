@@ -393,7 +393,7 @@ class MigratedTransforms:
 
     def __reduce__(self) -> tuple[Any, ...]:
         # Rebuild through __init__: the read-only __setattr__ would reject the
-        # default slot-state restore that copy and pickle use.
+        # default slot-state restore that copy uses.
         return (
             _rebuild_migrated,
             (self._entries, self.from_version, self.to_version),
@@ -429,8 +429,9 @@ def _call_plugin(
     """
     try:
         out = fn(record)
-        if out.errors and out.result == {}:
-            return _PluginCrash(result={}, errors=list(out.errors))
+        errors = list(out.errors)
+        if errors and out.result == {}:
+            return _PluginCrash(result={}, errors=errors)
         return out
     except Exception as exc:
         return _PluginCrash(

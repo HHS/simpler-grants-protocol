@@ -2806,3 +2806,81 @@ def test_older_model_in_a_returned_models_field_is_converted() -> None:
     assert out.errors == []
     assert type(out.result.sub) is _NewSub
     assert out.result.sub.val == "hello"
+
+
+def test_step_errors_of_the_wrong_type_are_reported() -> None:
+    wrong: Any = [ValueError("secret")]
+    out = _object_step(
+        OrgV3, OrgV4, lambda record, context=None: TransformResult({"name": "A"}, wrong)
+    ).to_common({"name": "A"})
+    [error] = out.errors
+    assert isinstance(error.cause, TypeError)
+    assert "secret" not in str(error)
+
+
+def test_plugin_transform_without_an_error_list_is_reported() -> None:
+    missing: Any = None
+    plugin: Any = Plugin(
+        schemas=StubSchemas(
+            _SourceEntry(
+                lambda record: TransformResult({"name": "A"}, missing), _src_from_v3
+            )
+        ),
+        routes=PluginRoutes(),
+        meta=PluginMeta(name="acme", source_system="acme"),
+        protocol_version="0.3.0",
+    )
+    out = with_migration(plugin, make_v3_v4()).Organization.to_common({})
+    assert out.result == {}
+    [error] = out.errors
+    assert isinstance(error.cause, TypeError)
+
+
+def test_subclass_inside_a_model_is_read_as_its_contract_model() -> None:
+    class Inner(BaseModel):
+        id: str
+
+    class InnerPlus(Inner):
+        crm: str
+
+    class Outer(BaseModel):
+        inner: Inner
+        items: list[Inner]
+
+    seen: list[Any] = []
+
+    def step(record: Any, context: MigrationContext | None = None) -> Any:
+        seen.append(record)
+        return TransformResult(outer, errors=[])
+
+    plus = InnerPlus(id="1", crm="q")
+    outer = Outer(inner=plus, items=[plus])
+    out = _object_step(Outer, Outer, step).to_common(outer)
+    assert out.errors == []
+    for record in (seen[0], out.result):
+        assert [type(m) for m in (record.inner, *record.items)] == [Inner, Inner]
+
+
+def test_added_resolver_does_not_take_an_error_without_a_path() -> None:
+    @dataclass(frozen=True)
+    class MoreResolvers(Resolvers):
+        organization: Any = None
+
+    boom = LookupError("index offline")
+
+    def raising(key: str) -> Any:
+        raise boom
+
+    unrelated = TransformError("other", code="migration.unresolved")
+
+    def step(record: Any, context: Any = None) -> Any:
+        context.resolvers.organization("org-1")
+        return TransformResult({"name": "A"}, errors=[unrelated])
+
+    out = _org_step(step).schemas.Organization.to_common(
+        {"name": "A"}, MigrationContext(resolvers=MoreResolvers(organization=raising))
+    )
+    assert [(e.source_value, e.cause) for e in out.errors] == [
+        (None, None),
+        ("org-1", boom),
+    ]
