@@ -96,9 +96,11 @@ class TransformError(Exception):
     ``MigrationCode`` such as ``"migration.dropped"`` when they report a loss;
     ADR 0022 transforms leave it ``None``.
 
-    Note: source_value and cause may contain PII when transforming applicant data.
-    Adopters are responsible for redacting them before logging or re-raising.
-    The SDK does not redact by default.
+    Note: source_value, cause, and path may contain PII when transforming
+    applicant data. Map keys from the record (such as otherDates or
+    customFields keys) can appear in path. Adopters are responsible for
+    redacting them before logging or re-raising. The SDK does not redact by
+    default.
     """
 
     def __init__(

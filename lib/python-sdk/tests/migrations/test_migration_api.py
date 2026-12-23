@@ -1395,6 +1395,55 @@ class TestWithMigration:
             with_migration(make_source_plugin(None), chain)
         assert info2.value.reason == "version-mismatch"
 
+    def test_build_transforms_plugin_reads_wire_names(self) -> None:
+        class AliasedV3(_Wire):
+            legal_name: str = Field(alias="legalName")
+
+        class AliasedV4(_Wire):
+            legal_name: str = Field(alias="legalName")
+
+        to_fn, from_fn = build_transforms(
+            to_common_mapping={"legalName": {"field": "org_name"}},
+            from_common_mapping={"org_name": {"field": "legalName"}},
+            common_schema=AliasedV3,
+        )
+        plugin = Plugin(
+            schemas=StubSchemas(
+                Organization=_SourceEntry(to_common=to_fn, from_common=from_fn)
+            ),
+            routes=PluginRoutes(),
+            meta=PluginMeta(name="acme", source_system="acme"),
+            protocol_version="0.3.0",
+        )
+        step = define_migration(
+            from_version="0.3.0",
+            to_version="0.4.0",
+            schemas={
+                "Organization": MigrationObjectInput(
+                    from_schema=AliasedV3,
+                    to_schema=AliasedV4,
+                    upgrade=identity,
+                    downgrade=identity,
+                )
+            },
+        )
+        out = with_migration(plugin, step)
+
+        up = out.Organization.to_common({"org_name": "Acme"})
+        assert up.errors == []
+        assert isinstance(up.result, AliasedV4)
+        assert up.result.legal_name == "Acme"
+
+        down = out.Organization.from_common({"legalName": "Acme"})
+        assert down.errors == []
+        assert down.result == {"org_name": "Acme"}
+
+        down_model = out.Organization.from_common(
+            AliasedV4.model_validate({"legalName": "Acme"})
+        )
+        assert down_model.errors == []
+        assert down_model.result == {"org_name": "Acme"}
+
 
 # ---------------------------------------------------------------------------
 # resolvers

@@ -210,7 +210,7 @@ plugin = define_plugin(
 )
 ```
 
-Pass `protocol_version="0.5.0"` to `define_plugin` to declare the protocol version the plugin is built for. It's optional, but `with_migration` in `common_grants_sdk.migrations` needs it to attach the plugin to a migration, and raises `MigrationChainError` without it.
+Pass `protocol_version="0.5.0"` to `define_plugin` to declare the protocol version the plugin is built for. It's optional, but `with_migration` in [`common_grants_sdk.migrations`](../migrations/README.md) needs it to attach the plugin to a migration, and raises `MigrationChainError` without it.
 
 ### Consuming a plugin
 
@@ -569,9 +569,9 @@ For a complete runnable round-trip covering both options and custom handlers, se
 result = to_common(source_data)
 if result.errors:
     for err in result.errors:
-        # Build a redacted projection — source_value carries input data by design.
-        # See the PII warning below before logging the full error.
-        safe = {"message": str(err), "path": err.path, "handler": err.handler}
+        # Build a redacted projection — source_value, cause, and record-keyed
+        # paths can carry input data. See the PII warning below before logging.
+        safe = {"message": str(err), "code": err.code, "handler": err.handler}
         print(safe)
 ```
 
@@ -581,12 +581,12 @@ if result.errors:
 | -------------- | ------------------- | ---------------------------------------------------------------- |
 | `message`      | `str`               | Human-readable description of the failure.                       |
 | `code`         | `str \| None`       | Loss code set by migration steps, e.g. `migration.dropped`.      |
-| `path`         | `str \| None`       | Dot-notation path to the failing field, when known.              |
+| `path`         | `str \| None`       | Dot-notation path to the failing field, when known (see PII warning). |
 | `handler`      | `str \| None`       | Handler name that threw, when applicable.                        |
 | `source_value` | `Any`               | The full input record passed to the transform (see PII warning). |
 | `cause`        | `Exception \| None` | The original exception.                                          |
 
-> **PII warning:** The SDK does **not** redact by default. `TransformError.source_value` and `cause` are plain attributes and will appear in any logger that prints the error object. `source_value` is populated with the entire input record passed to `to_common` / `from_common` — not just the value at the failing field. Log a redacted projection instead — e.g. `{"message": str(err), "path": err.path, "handler": err.handler}`.
+> **PII warning:** The SDK does **not** redact by default. `TransformError.source_value` and `cause` are plain attributes and will appear in any logger that prints the error object. `source_value` is populated with the entire input record passed to `to_common` / `from_common` — not just the value at the failing field. `path` can also include map keys from the record (for example `keyDates.otherDates["Jane Doe DOB"].date` or custom-field keys), so redact or omit `path` too if those keys can carry PII. Log a redacted projection instead — e.g. `{"message": str(err), "code": err.code, "handler": err.handler}`.
 
 ## Plugin custom filters
 
