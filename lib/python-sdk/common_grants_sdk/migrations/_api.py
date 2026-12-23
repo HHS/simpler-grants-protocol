@@ -275,11 +275,7 @@ def chain_migrations(*steps: Migration[Any]) -> Migration[MigrationSchemas]:
             )
 
     declared_by_step = [(step, _declared(step)) for step in steps]
-    names: list[str] = []
-    for _step, declared_names in declared_by_step:
-        for name in declared_names:
-            if name not in names:
-                names.append(name)
+    names = dict.fromkeys(name for _step, names in declared_by_step for name in names)
     entries: dict[str, MigrationSchemaEntry[Any, Any]] = {}
     for name in names:
         declared: list[tuple[Migration[Any], MigrationSchemaEntry[Any, Any]]] = [

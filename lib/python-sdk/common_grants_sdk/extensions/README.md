@@ -210,6 +210,8 @@ plugin = define_plugin(
 )
 ```
 
+Pass `protocol_version="0.5.0"` to `define_plugin` to declare the protocol version the plugin is built for. It's optional, but `with_migration` in `common_grants_sdk.migrations` needs it to attach the plugin to a migration, and raises `MigrationChainError` without it.
+
 ### Consuming a plugin
 
 Every registered schema is always present and fully typed:

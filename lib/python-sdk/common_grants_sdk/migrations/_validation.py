@@ -102,8 +102,8 @@ def _attach_resolver_failures(
     failure, raising or ``None``-returning, pairs with one unpaired
     ``migration.unresolved`` error the step reported: first one whose
     ``source_value`` is the lookup key, then one at the path the resolver fills,
-    whatever its ``source_value`` (a step may report the raw ID it parsed the key
-    from), then, in order, the next one with no ``source_value``. Any other error
+    nested or not, whatever its ``source_value`` (a step may report the raw ID it
+    parsed the key from), then, in order, the next one with no ``source_value``. Any other error
     is about something else and is never paired. A paired error is replaced in
     ``errors`` by a copy with the raised exception, if any, as ``cause``, and so is
     every further error reported for the same key. A failure left without a step
@@ -144,9 +144,9 @@ def _attach_resolver_failures(
             _set_cause(errors, error, same.exc)
     for failure in leftover:
         path = _RESOLVER_PATHS.get(failure.name)
-        match = next((e for e in unpaired if path and e.path == path), None) or next(
-            (e for e in unpaired if e.source_value is None), None
-        )
+        match = next(
+            (e for e in unpaired if path and f".{e.path}".endswith(f".{path}")), None
+        ) or next((e for e in unpaired if e.source_value is None), None)
         if match is not None:
             unpaired.remove(match)
             _set_cause(errors, match, failure.exc)
@@ -232,18 +232,15 @@ def _parse_errors(exc: ValidationError, model: type[Any]) -> list[TransformError
     return errors
 
 
-def _as_input(record: Any, model: type[Any], *, for_reading: bool = True) -> Any:
+def _as_input(record: Any, model: type[Any]) -> Any:
     """``record`` in the form to validate against ``model``.
 
-    A model becomes its wire form, and so does any model nested in a ``dict`` or
-    list. A nested model of a class that ``model`` uses becomes its field values
-    instead, so its contents are validated too: Pydantic accepts an instance as is,
-    even one that ``model_copy(update=...)`` made invalid. ``for_reading`` is as in
-    ``_field_values``.
+    A model, on its own or nested in a ``dict`` or list, becomes its wire form. One
+    of a class that ``model`` uses becomes its field values instead, so its contents
+    are validated too: Pydantic accepts an instance as is, even one that
+    ``model_copy(update=...)`` made invalid.
     """
-    if isinstance(record, BaseModel):
-        return _wire_form(record)
-    return _without_models(record, models_in(model), for_reading=for_reading)
+    return _without_models(record, models_in(model), for_reading=True)
 
 
 def _without_models(
@@ -271,11 +268,12 @@ def _wire_form(record: BaseModel) -> Any:
     """A model's wire form.
 
     Unset fields keep their default, except ``None``: an explicit null could fail
-    where another model lets the field be absent but not null.
+    where another model lets the field be absent but not null. Serializer warnings
+    are off because they quote field values.
     """
     return _drop_unset_nones(
-        record.model_dump(by_alias=True),
-        record.model_dump(by_alias=True, exclude_unset=True),
+        record.model_dump(by_alias=True, warnings=False),
+        record.model_dump(by_alias=True, exclude_unset=True, warnings=False),
     )
 
 
@@ -364,31 +362,28 @@ def _validate_output(
     ``dict`` with no fields stripped (a model's fields go by wire name, extras
     included), and the failures not at or below a ``reported`` path.
     """
-    data = raw
     try:
-        if isinstance(raw, model):
-            candidate = _field_values(raw, for_reading=True)
-        else:
-            data = _as_input(raw, model, for_reading=False)
-            candidate = _as_input(raw, model)
-        return model.model_validate(candidate), []
+        return model.model_validate(_as_input(raw, model)), []
     except ValidationError as exc:
         errors = _parse_errors(exc, model)
         kept = [
             e for e in errors if e.path is None or not is_covered_by(e.path, reported)
         ]
-        return _field_values(data), kept
+        return _partial(raw, models_in(model)), kept
     except Exception as exc:  # a serializer, or a validator raising something else
-        data = _field_values(data)
+        data = _partial(raw, models_in(model))
         return data, [
             MigrationValidationError.crashed("output validation", exc, data, model)
         ]
 
 
-def _partial(record: Any) -> Any:
-    """The record a failed step was given, without models. Never raises."""
+def _partial(record: Any, own: tuple[type[BaseModel], ...] = ()) -> Any:
+    """``record`` without models, for when it can't be validated. Never raises.
+
+    ``own`` is as in ``_without_models``.
+    """
     try:
-        return _without_models(record, ())
+        return _without_models(record, own)
     except Exception:  # a custom serializer
         return _field_values(record)
 
@@ -439,22 +434,21 @@ def run_stage(
     stage's output validation doesn't report them again.
     """
     errors: list[TransformError] = []
-    if parse_input and not isinstance(record, stage.in_schema):
-        # A model of another class (such as a source plugin's output) is read by
-        # its wire form, as a dict would be.
+    if parse_input:
         try:
-            candidate = _as_input(record, stage.in_schema)
-            record = _as_input(record, stage.in_schema, for_reading=False)
-            record = stage.in_schema.model_validate(candidate)
-        except ValidationError as exc:
-            # Continue on the unparsed input; the failures carry no code.
-            errors.extend(_parse_errors(exc, stage.in_schema))
+            record = stage.in_schema.model_validate(_as_input(record, stage.in_schema))
         except Exception as exc:
-            errors.append(
-                MigrationValidationError.crashed(
-                    "input validation", exc, record, stage.in_schema
+            # Continue on the unparsed input; the failures carry no code.
+            if not isinstance(record, stage.in_schema):
+                record = _partial(record, models_in(stage.in_schema))
+            if isinstance(exc, ValidationError):
+                errors.extend(_parse_errors(exc, stage.in_schema))
+            else:
+                errors.append(
+                    MigrationValidationError.crashed(
+                        "input validation", exc, record, stage.in_schema
+                    )
                 )
-            )
 
     guarded, failures = _guard(context)
     try:

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import pickle
+import warnings
 from dataclasses import dataclass, replace
 from typing import Annotated, Any, Literal, Optional, Union
 from uuid import UUID, uuid4
@@ -2285,3 +2286,102 @@ def test_other_error_codes_suppress_the_failure_at_their_path() -> None:
         lambda record, context=None: TransformResult({}, errors=[reported])
     ).schemas.Organization.to_common({"name": "A"})
     assert out.errors == [reported]
+
+
+def test_model_input_is_parsed_like_a_dict() -> None:
+    class Narrow(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        name: str
+        ein: Optional[str] = None
+
+    class Wide(Narrow):
+        crm: str
+
+    class Target(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        name: str
+
+    def drops_ein(record: Any, context: MigrationContext | None = None) -> Any:
+        return TransformResult({"name": record.name}, errors=[])
+
+    entry = _object_step(Narrow, Target, drops_ein)
+    invalid = Narrow(name="A").model_copy(update={"ein": 5})
+    for record in (invalid, {"name": "A", "ein": 5}):
+        bad = _object_step(
+            Narrow,
+            Target,
+            lambda record, context=None: TransformResult({"name": "A"}, errors=[]),
+        ).to_common(record)
+        assert [(e.code, e.path) for e in bad.errors] == [(None, "ein")]
+    assert entry.to_common(Narrow(name="A")).errors == []
+    # A subclass's extra field is outside the source version, as in a dict.
+    [error] = entry.to_common(Wide(name="A", crm="q")).errors
+    assert error.path == "crm"
+
+
+def test_model_input_drops_fields_the_source_version_ignores() -> None:
+    class Plus(Person):
+        crm: str
+
+    seen: list[Any] = []
+
+    def step(record: Any, context: MigrationContext | None = None) -> Any:
+        seen.append(record)
+        return TransformResult(record, errors=[])
+
+    out = _object_step(Person, Person, step).to_common(Plus(full_name="N", crm="q"))
+    assert out.errors == []
+    assert type(seen[0]) is Person
+
+
+def test_nested_lookup_error_carrying_the_record_is_reported_once() -> None:
+    boom = LookupError("index offline")
+    path = "competitions[0].opportunity.title"
+    out = TestResolvers()._report({"name": "A"}, [path], boom)
+    assert [(e.path, e.cause) for e in out.errors] == [(path, boom)]
+
+
+def test_no_warning_quotes_a_record_value() -> None:
+    old = _OldIdent(id="1").model_copy(update={"id": 123456789})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        for returned in (old, {"ident": old}):
+            out = _object_step(
+                OrgV3,
+                _StrictHolder,
+                lambda record, context=None, returned=returned: TransformResult(
+                    returned, errors=[]
+                ),
+            ).to_common({"name": "A"})
+            assert out.errors
+            assert not any(isinstance(e.cause, UserWarning) for e in out.errors)
+
+
+def test_invalid_model_input_reaches_the_step_unchanged() -> None:
+    seen: list[Any] = []
+
+    def step(record: Any, context: MigrationContext | None = None) -> Any:
+        seen.append(record)
+        return TransformResult({"full_name": "N"}, errors=[])
+
+    invalid = Person(full_name="N").model_copy(update={"nickname": 5})
+    out = _object_step(Person, Person, step).to_common(invalid)
+    assert "nickname" in [e.path for e in out.errors]
+    assert seen == [invalid]
+
+
+def test_member_model_returned_for_a_root_model_is_checked() -> None:
+    class Item(BaseModel):
+        title: str
+
+    class Boxed(RootModel[Item]):
+        pass
+
+    for title, paths in (("ok", []), (5, ["title"])):
+        item = Item(title="ok").model_copy(update={"title": title})
+        out = _object_step(
+            OrgV3,
+            Boxed,
+            lambda record, context=None, item=item: TransformResult(item, errors=[]),
+        ).to_common({"name": "A"})
+        assert [e.path for e in out.errors] == paths
