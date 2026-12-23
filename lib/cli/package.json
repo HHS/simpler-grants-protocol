@@ -45,6 +45,7 @@
     "start": "node dist/index.js",
     "dev": "ts-node src/index.ts",
     "prepare": "pnpm run build",
+    "pretest": "pnpm run build",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",

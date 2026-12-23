@@ -45,7 +45,7 @@ The `cg init` command was removed in v0.7.0. To start a new CommonGrants API, us
 - [cg-api-template-hono](https://github.com/common-grants/cg-api-template-hono) (Hono / TypeScript)
 - [cg-api-template-fastapi](https://github.com/common-grants/cg-api-template-fastapi) (FastAPI / Python)
 
-See the [Getting Started quickstart](https://commongrants.org/getting-started/) for a walkthrough.
+See the [Getting Started quickstart](https://commongrants.org/getting-started/) for a TypeSpec walkthrough.
 
 ### Compile TypeSpec to OpenAPI
 

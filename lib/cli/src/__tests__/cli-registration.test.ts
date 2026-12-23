@@ -2,7 +2,7 @@ import { spawnSync } from "child_process";
 import * as path from "path";
 import { describe, it, expect } from "vitest";
 
-// Runs the built CLI, so `pnpm run build` must run first (as it does in `ci` and in CI).
+// Runs the built CLI; `pretest` builds `dist/` before `pnpm run test` (CI builds before `test:coverage`).
 const CLI = path.resolve(__dirname, "../../dist/index.js");
 
 function runCli(...args: string[]) {
