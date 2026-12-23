@@ -14,7 +14,6 @@ from typing import Any
 from uuid import UUID
 
 from pydantic import AliasChoices, AliasPath, BaseModel, RootModel, ValidationError
-from pydantic.fields import FieldInfo
 
 from ..extensions.types import TransformError, TransformResult
 from ._paths import format_validation_path, is_covered_by, models_in
@@ -237,8 +236,17 @@ def _parse_errors(exc: ValidationError, model: type[Any]) -> list[TransformError
         # Set when a custom validator raised ValueError or AssertionError.
         cause = e.get("ctx", {}).get("error")
         raised = isinstance(cause, Exception)
+        if raised:
+            message = raised_message("validator", cause)
+        elif e["type"] == "union_tag_invalid":
+            # Pydantic's own message quotes the input.
+            message = (
+                f"Input tag is not one of: {e.get('ctx', {}).get('expected_tags')}"
+            )
+        else:
+            message = e["msg"]
         error = MigrationValidationError(
-            raised_message("validator", cause) if raised else e["msg"],
+            message,
             path=format_validation_path(e["loc"], model),
             cause=cause if raised else None,
         )
@@ -258,7 +266,8 @@ def _keep_unset(parsed: Any, original: Any) -> None:
     """Mark fields unset in ``parsed`` that were unset in the ``original`` models.
 
     Reading a model back sets its defaults explicitly. Left that way, a step that
-    looks at ``model_fields_set`` would report losing fields nobody set.
+    looks at ``model_fields_set`` would report losing fields nobody set. A value that
+    isn't ``parsed``'s own default stays set, or ``exclude_unset`` would lose it.
     """
     if parsed is original:
         return
@@ -267,15 +276,17 @@ def _keep_unset(parsed: Any, original: Any) -> None:
     if isinstance(original, RootModel):
         original = original.root
     if isinstance(parsed, BaseModel):
-        for name, field in type(parsed).model_fields.items():
+        for name in type(parsed).model_fields:
             if isinstance(original, BaseModel):
                 if name not in type(original).model_fields:
                     continue
-                if name not in original.model_fields_set:
+                if name not in original.model_fields_set and _is_default(parsed, name):
                     parsed.model_fields_set.discard(name)
                 item = original.__dict__.get(name)
             elif isinstance(original, dict):
-                item = original.get(_read_path(field, name)[0], original.get(name))
+                item = original.get(
+                    _read_path(type(parsed), name)[0], original.get(name)
+                )
             else:
                 return
             _keep_unset(parsed.__dict__.get(name), item)
@@ -285,6 +296,17 @@ def _keep_unset(parsed: Any, original: Any) -> None:
     elif isinstance(parsed, (list, tuple)) and isinstance(original, (list, tuple)):
         for item, source in zip(parsed, original, strict=False):
             _keep_unset(item, source)
+
+
+def _is_default(record: BaseModel, name: str) -> bool:
+    """Whether reading ``record`` without field ``name`` would give the same value."""
+    field = type(record).model_fields[name]
+    if field.is_required():
+        return False
+    default = field.get_default(
+        call_default_factory=True, validated_data=dict(record.__dict__)
+    )
+    return bool(record.__dict__.get(name) == default)
 
 
 def _as_input(record: Any, model: type[Any]) -> Any:
@@ -370,7 +392,7 @@ def _field_values(value: Any, *, for_reading: bool = False) -> Any:
             if item is None and name not in value.model_fields_set:
                 continue
             *parents, key = (
-                _read_path(field, name)
+                _read_path(type(value), name)
                 if for_reading
                 else [field.serialization_alias or name]
             )
@@ -392,9 +414,11 @@ def _field_values(value: Any, *, for_reading: bool = False) -> Any:
     return value
 
 
-def _read_path(field: FieldInfo, name: str) -> list[str | int]:
-    """The keys Pydantic follows to read ``field`` from its input."""
-    alias = field.validation_alias
+def _read_path(model: type[BaseModel], name: str) -> list[str | int]:
+    """The keys Pydantic follows to read ``model``'s field ``name`` from its input."""
+    if model.model_config.get("validate_by_alias") is False:
+        return [name]
+    alias = model.model_fields[name].validation_alias
     if isinstance(alias, AliasChoices):
         alias = alias.choices[0]
     if isinstance(alias, AliasPath):
@@ -434,7 +458,7 @@ def _validate_output(
         ]
 
 
-def _partial(record: Any, own: tuple[type[BaseModel], ...] = ()) -> Any:
+def _partial(record: Any, own: tuple[type[BaseModel], ...]) -> Any:
     """``record`` without models, for when it can't be validated. Never raises.
 
     ``own`` is as in ``_without_models``.
@@ -524,7 +548,9 @@ def run_stage(
                 cause=exc,
             )
         )
-        return TransformResult(result=_partial(record), errors=errors)
+        return TransformResult(
+            result=_partial(record, models_in(stage.in_schema)), errors=errors
+        )
 
     schemas = (stage.in_schema, stage.out_schema)
     reported = [

@@ -493,11 +493,13 @@ def with_migration(
         )
     at_from = version == migration.from_version
     entries: dict[str, MigratedEntry] = {}
-    for name in _declared(migration):
+    # A chain of one validates and guards directly constructed entries too.
+    schemas = chain_migrations(migration).schemas
+    for name in schemas.keys():
         source = getattr(plugin.schemas, name, None)
         if not _has_transforms(source):
             continue
-        step = getattr(migration.schemas, name)
+        step = getattr(schemas, name)
         label = f"{plugin.meta.name}.{name}"
 
         def plugin_to(

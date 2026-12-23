@@ -2473,3 +2473,152 @@ def test_unset_none_is_left_out_of_models_in_a_tuple() -> None:
     ).to_common(OldBox(items=(OldItem(name="A"),)))
     assert out.errors == []
     assert out.result == NewBox(items=(NewItem(name="A"),))
+
+
+def test_values_the_target_does_not_default_to_survive_a_dump() -> None:
+    class Source(_Wire):
+        kind: str = "standard"
+        currency: str = "USD"
+        same: str = "x"
+        a: int = 1
+        b: Optional[int] = None
+
+    class Target(_Wire):
+        kind: str
+        currency: str = "EUR"
+        same: str = "x"
+        a: int = 1
+        b: Optional[int] = None
+
+        @model_validator(mode="after")
+        def fill(self) -> Any:
+            self.b = self.a + 1
+            return self
+
+    class Holder(BaseModel):
+        item: Target
+
+    def returned(value: Any) -> Any:
+        return lambda record, context=None: TransformResult(value, errors=[])
+
+    expected = {"kind": "standard", "currency": "USD", "b": 2}
+    out = _object_step(OrgV3, Target, returned(Source())).to_common({"name": "A"})
+    assert out.errors == []
+    assert out.result.model_dump(by_alias=True, exclude_unset=True) == expected
+    nested = _object_step(OrgV3, Holder, returned({"item": Source()}))
+    out = nested.to_common({"name": "A"})
+    assert out.errors == []
+    dumped = out.result.model_dump(by_alias=True, exclude_unset=True)
+    assert dumped == {"item": expected}
+
+
+def test_hand_built_migration_never_raises_with_a_source_plugin() -> None:
+    def crash(record: Any, context: MigrationContext | None = None) -> Any:
+        raise RuntimeError("secret")
+
+    hand_built = Migration(
+        schemas=MigrationSchemas(
+            {
+                "Organization": MigrationSchemaEntry(
+                    source_schema=OrgV3,
+                    common_schema=OrgV4,
+                    to_common=crash,
+                    from_common=crash,
+                )
+            }
+        ),
+        meta=MigrationMeta(
+            name="hand-built", source_system="acme", migrates_from="0.3.0"
+        ),
+        from_version="0.3.0",
+        to_version="0.4.0",
+    )
+    plugin: Any = Plugin(
+        schemas=StubSchemas(_SourceEntry(_src_to_v3, _src_to_v3)),  # type: ignore[arg-type]
+        routes=PluginRoutes(),
+        meta=PluginMeta(name="acme", source_system="acme"),
+        protocol_version="0.3.0",
+    )
+    out = with_migration(plugin, hand_built).Organization.to_common({"legal_name": "A"})
+    assert isinstance(out.errors[-1].cause, RuntimeError)
+    assert "secret" not in str(out.errors[-1])
+
+
+def test_excluded_fields_are_kept_when_the_step_raises() -> None:
+    class Hidden(BaseModel):
+        name: str
+        secret: str = Field(exclude=True)
+
+    def crash(record: Any, context: MigrationContext | None = None) -> Any:
+        raise RuntimeError("no")
+
+    out = _object_step(Hidden, OrgV4, crash).to_common({"name": "A", "secret": "s"})
+    assert out.result == {"name": "A", "secret": "s"}
+
+
+def test_unknown_union_tag_is_not_quoted_in_the_message() -> None:
+    class A(BaseModel):
+        kind: Literal["a"]
+
+    class B(BaseModel):
+        kind: Literal["b"]
+
+    class Tagged(BaseModel):
+        item: Union[A, B] = Field(discriminator="kind")
+
+    out = _object_step(
+        Tagged, OrgV4, lambda record, context=None: TransformResult({"name": "A"}, [])
+    ).to_common({"item": {"kind": "SSN 123"}})
+    [error] = out.errors
+    assert error.path == "item"
+    assert "SSN" not in str(error)
+    assert "'a', 'b'" in str(error)
+
+
+def test_model_that_reads_by_field_name_only_stays_valid() -> None:
+    class ByName(BaseModel):
+        model_config = ConfigDict(validate_by_name=True, validate_by_alias=False)
+        a_b: int = Field(alias="aB")
+
+    out = _object_step(
+        OrgV3, ByName, lambda record, context=None: TransformResult(ByName(a_b=1), [])
+    ).to_common({"name": "A"})
+    assert out.errors == []
+    assert out.result == ByName(a_b=1)
+
+
+def test_chain_keeps_a_value_only_the_first_version_defaults() -> None:
+    class First(BaseModel):
+        status: str = "active"
+
+    class Second(BaseModel):
+        status: str
+
+    def step(source: Any, target: Any, versions: tuple[Any, Any]) -> Migration[Any]:
+        def dump(record: Any, context: MigrationContext | None = None) -> Any:
+            return TransformResult(record.model_dump(exclude_unset=True), errors=[])
+
+        def same(record: Any, context: MigrationContext | None = None) -> Any:
+            return TransformResult(record, errors=[])
+
+        up = same if source is First else dump
+        return define_migration(
+            from_version=versions[0],
+            to_version=versions[1],
+            schemas={
+                "Thing": MigrationObjectInput(
+                    from_schema=source,
+                    to_schema=target,
+                    upgrade=up,
+                    downgrade=same,
+                )
+            },
+        )
+
+    chain = chain_migrations(
+        step(First, Second, ("0.3.0", "0.4.0")),
+        step(Second, Second, ("0.4.0", "0.5.0")),
+    )
+    out = chain.schemas.Thing.to_common({})
+    assert out.errors == []
+    assert out.result == Second(status="active")
