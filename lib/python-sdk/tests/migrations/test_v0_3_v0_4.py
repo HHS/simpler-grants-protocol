@@ -195,6 +195,45 @@ class TestDowngrade:
         assert codes_and_paths(out.errors) == [("migration.dropped", ALL_IDS_PATH)]
         assert out.errors[0].source_value == all_ids
 
+    def test_ein_with_all_ids_repeating_only_primary_reports_nothing(self) -> None:
+        all_ids = [{"id": "123456789", "status": "active"}]
+        out = from_common(
+            org04(**{"org:us:ein": {"id": "123456789", "allIds": all_ids}})
+        )
+        assert out.result.ein == "12-3456789"
+        assert out.errors == []
+
+    def test_reports_an_overwritten_out_of_contract_legacy_field(self) -> None:
+        out = from_common(
+            {
+                **org04(**{"org:us:ein": {"id": "123456789"}}),
+                "ein": "99-9999999",
+            }
+        )
+        assert out.result.ein == "12-3456789"
+        assert codes_and_paths(out.errors) == [("migration.dropped", "ein")]
+        assert out.errors[0].source_value == "99-9999999"
+
+        narrowed = from_common(
+            {
+                **org04(
+                    **{
+                        "org:us:ein": {
+                            "allIds": [{"id": "123456789", "status": "active"}]
+                        }
+                    }
+                ),
+                "ein": "99-9999999",
+            }
+        )
+        assert narrowed.result.ein == "12-3456789"
+        assert sorted(codes_and_paths(narrowed.errors)) == sorted(
+            [
+                ("migration.dropped", "ein"),
+                ("migration.narrowed", ALL_IDS_PATH),
+            ]
+        )
+
     @pytest.mark.parametrize(
         "all_ids",
         [

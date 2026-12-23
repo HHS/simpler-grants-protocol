@@ -15,6 +15,7 @@ from pydantic import BaseModel
 
 from ...extensions.types import TransformError, TransformResult
 from .._api import define_migration
+from .._paths import format_path
 from .._types import MigrationContext, MigrationObjectInput
 from .schemas import OrganizationV03, OrganizationV04
 
@@ -141,23 +142,39 @@ def downgrade(
             errors.append(
                 _dropped(
                     f"0.3.0 organizations have no identifiers.{wire}",
-                    f"identifiers.{wire}",
+                    format_path(("identifiers", wire)),
                     value,
                 )
             )
+
+    def _set_legacy(field: str, value: Any) -> None:
+        existing = data.get(field)
+        if existing is not None:
+            # 0.4.0 declares no top-level ``ein``/``uei``/``duns``; an
+            # out-of-contract one is replaced.
+            errors.append(
+                _dropped(
+                    f"overwrote out-of-contract 0.4.0 {field} field",
+                    field,
+                    existing,
+                )
+            )
+        data[field] = value
 
     for key, field, _to_v04, to_v03 in _IDENTIFIERS:
         # Wire key first, then the Python name a partial (unparsed) dict may use.
         entry = _first_present(identifiers, key, key.replace(":", "_"))
         if not isinstance(entry, Mapping):
             continue
-        all_ids_path = f'identifiers["{key}"].allIds'
+        all_ids_path = format_path(("identifiers", key, "allIds"))
         primary = entry.get("id")
         all_ids = _first_present(entry, "allIds", "all_ids")
         has_all_ids = isinstance(all_ids, (list, tuple)) and len(all_ids) > 0
         if primary is not None:
-            data[field] = to_v03(primary)
-            if has_all_ids:
+            _set_legacy(field, to_v03(primary))
+            if has_all_ids and any(
+                not isinstance(v, Mapping) or v.get("id") != primary for v in all_ids
+            ):
                 errors.append(
                     _dropped(
                         f"0.3.0 keeps only one {field}; the other {key} values "
@@ -169,7 +186,7 @@ def downgrade(
         elif has_all_ids:
             active = next((v for v in all_ids if _is_active(v)), None)
             if active is not None and active.get("id") is not None:
-                data[field] = to_v03(active["id"])
+                _set_legacy(field, to_v03(active["id"]))
                 errors.append(
                     TransformError(
                         f"{key} has no primary id; 0.3.0 {field} takes the first "
@@ -193,7 +210,7 @@ def downgrade(
             errors.append(
                 _dropped(
                     f"0.3.0 organizations have no {key} registry",
-                    f'identifiers["{key}"].registry',
+                    format_path(("identifiers", key, "registry")),
                     registry,
                 )
             )
