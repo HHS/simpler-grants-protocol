@@ -26,6 +26,7 @@ from ._types import (
     MigrationSchemas,
     MigrationTransform,
     ProtocolVersion,
+    _ReadOnlyEntries,
     _Stage,
 )
 from ._validation import raised_message, run_stages
@@ -351,7 +352,7 @@ class MigratedEntry:
     from_common: MigrationTransform[Any, Any]
 
 
-class MigratedTransforms:
+class MigratedTransforms(_ReadOnlyEntries[MigratedEntry]):
     """Per-object transforms ``with_migration`` returns. Not a ``Plugin``.
 
     Read by attribute (``out.Organization.to_common(record)``). Only objects for
@@ -359,7 +360,8 @@ class MigratedTransforms:
     present; any other name raises ``AttributeError``.
     """
 
-    __slots__ = ("_entries", "from_version", "to_version")
+    __slots__ = ("from_version", "to_version")
+    _unknown_name = "no migrated transforms for"
 
     from_version: str
     to_version: str
@@ -371,25 +373,9 @@ class MigratedTransforms:
         from_version: str,
         to_version: str,
     ) -> None:
-        object.__setattr__(self, "_entries", dict(entries))
+        super().__init__(entries)
         object.__setattr__(self, "from_version", from_version)
         object.__setattr__(self, "to_version", to_version)
-
-    def __getattr__(self, name: str) -> MigratedEntry:
-        # Private and dunder lookups (copy, pickle, a missing ``_entries``) are
-        # never object names; answering them from ``_entries`` would recurse.
-        if name.startswith("_"):
-            raise AttributeError(name)
-        try:
-            return self._entries[name]
-        except KeyError:
-            raise AttributeError(
-                f"no migrated transforms for {name!r} "
-                f"(available: {sorted(self._entries)})"
-            ) from None
-
-    def __setattr__(self, name: str, value: Any) -> None:
-        raise AttributeError("MigratedTransforms is read-only")
 
     def __reduce__(self) -> tuple[Any, ...]:
         # Rebuild through __init__: the read-only __setattr__ would reject the
@@ -398,13 +384,6 @@ class MigratedTransforms:
             _rebuild_migrated,
             (self._entries, self.from_version, self.to_version),
         )
-
-    def __contains__(self, name: object) -> bool:
-        return name in self._entries
-
-    def keys(self) -> list[str]:
-        """The object names available."""
-        return list(self._entries)
 
 
 class _PluginCrash(TransformResult[Any]):

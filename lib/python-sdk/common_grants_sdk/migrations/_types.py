@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Generic, Literal, Protocol, TypeVar
+from typing import Any, ClassVar, Generic, Literal, Protocol, TypeVar
 from uuid import UUID
 
 from pydantic import Field
@@ -19,6 +19,7 @@ InT = TypeVar("InT", contravariant=True)
 OutT = TypeVar("OutT")
 FromT = TypeVar("FromT")
 ToT = TypeVar("ToT")
+EntryT = TypeVar("EntryT")
 
 
 @dataclass(frozen=True)
@@ -138,20 +139,18 @@ class MigrationSchemaEntry(Generic[FromT, ToT]):
     from_common: MigrationTransform[ToT, FromT]
 
 
-class MigrationSchemas:
-    """The objects a step or chain declares, by attribute: ``schemas.Organization``.
-
-    Holds only declared objects. Reading any other name raises ``AttributeError``,
-    so a step never exposes the default ``Opportunity`` or
-    ``AwdRecipientIndividual`` slots a plugin would.
-    """
+class _ReadOnlyEntries(Generic[EntryT]):
+    """Named entries read by attribute; any other name raises ``AttributeError``."""
 
     __slots__ = ("_entries",)
 
-    def __init__(self, entries: dict[str, MigrationSchemaEntry[Any, Any]]) -> None:
+    _entries: dict[str, EntryT]
+    _unknown_name: ClassVar[str]
+
+    def __init__(self, entries: dict[str, EntryT]) -> None:
         object.__setattr__(self, "_entries", dict(entries))
 
-    def __getattr__(self, name: str) -> MigrationSchemaEntry[Any, Any]:
+    def __getattr__(self, name: str) -> EntryT:
         # Private and dunder lookups (copy, pickle, a missing ``_entries``) are
         # never object names; answering them from ``_entries`` would recurse.
         if name.startswith("_"):
@@ -160,19 +159,30 @@ class MigrationSchemas:
             return self._entries[name]
         except KeyError:
             raise AttributeError(
-                f"this migration declares no {name!r} object "
-                f"(declared: {sorted(self._entries)})"
+                f"{self._unknown_name} {name!r} (available: {sorted(self._entries)})"
             ) from None
 
     def __setattr__(self, name: str, value: Any) -> None:
-        raise AttributeError("MigrationSchemas is read-only")
+        raise AttributeError(f"{type(self).__name__} is read-only")
 
     def __contains__(self, name: object) -> bool:
         return name in self._entries
 
     def keys(self) -> list[str]:
-        """The declared object names."""
+        """The object names available."""
         return list(self._entries)
+
+
+class MigrationSchemas(_ReadOnlyEntries[MigrationSchemaEntry[Any, Any]]):
+    """The objects a step or chain declares, by attribute: ``schemas.Organization``.
+
+    Holds only declared objects. Reading any other name raises ``AttributeError``,
+    so a step never exposes the default ``Opportunity`` or
+    ``AwdRecipientIndividual`` slots a plugin would.
+    """
+
+    __slots__ = ()
+    _unknown_name = "this migration doesn't declare"
 
     def __reduce__(self) -> tuple[Any, ...]:
         # Rebuild through __init__: the read-only __setattr__ would reject the
