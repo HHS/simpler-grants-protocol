@@ -3501,3 +3501,19 @@ def test_each_nested_model_is_checked_a_fixed_number_of_times() -> None:
     counts = {name: checked.count(name) for name in checked}
     assert len(counts) == depth + 1
     assert max(counts.values()) <= 4
+
+
+@pytest.mark.parametrize("path", [["name"], ("name",), b"name", 0])
+@pytest.mark.parametrize("result", [{}, {"name": "A"}])
+def test_error_path_that_is_not_a_string_is_reported(path: Any, result: Any) -> None:
+    reported = TransformError("no name", code="migration.unresolved", path=path)
+    out = _org_step(
+        lambda record, context=None: TransformResult(result, [reported])
+    ).schemas.Organization.to_common({"name": "A"})
+    [error] = out.errors
+    assert isinstance(error.cause, TypeError)
+    assert str(error.cause) == (
+        f"reported an error whose path is {type(path).__name__}, not a string; "
+        "format_path builds one"
+    )
+    assert out.result == {"name": "A"}

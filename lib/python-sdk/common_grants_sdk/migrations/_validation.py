@@ -634,6 +634,11 @@ def run_stage(
         for item in step_errors:
             if not isinstance(item, TransformError):
                 raise TypeError(f"reported {type(item).__name__}, not a TransformError")
+            if not isinstance(item.path, str | None):
+                raise TypeError(
+                    f"reported an error whose path is {type(item.path).__name__}, "
+                    "not a string; format_path builds one"
+                )
     except Exception as exc:
         # The step may have raised because a lookup failed, so report that too.
         _attach_resolver_failures(failures, errors)
