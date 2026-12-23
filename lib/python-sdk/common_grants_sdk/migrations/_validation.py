@@ -9,7 +9,8 @@ result, and formats paths in the ADR 0034 format, so it has its own wrapper.
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Callable, Iterator, Sequence
+from collections import deque
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from typing import Any
 from uuid import UUID
 
@@ -23,7 +24,8 @@ _UNRESOLVED = "migration.unresolved"
 # These name a field in the source version, not the target.
 _SOURCE_CODES = ("migration.dropped", "migration.narrowed")
 
-_ARRAYS = (list, tuple, set, frozenset)
+_SEQUENCES = (list, tuple, deque)
+_ARRAYS = (*_SEQUENCES, set, frozenset)
 
 # Where an unresolved lookup lands when the step itself didn't report it: the
 # target-version field the resolver exists to fill.
@@ -292,10 +294,17 @@ def _listed(value: Any) -> Any:
     if isinstance(value, dict):
         new: Any = {key: _listed(item) for key, item in value.items()}
         return new if any(new[key] is not value[key] for key in new) else value
-    if type(value) in (list, tuple):
-        new = type(value)(_listed(item) for item in value)
+    if type(value) in _SEQUENCES:
+        new = _like(value, (_listed(item) for item in value))
         return new if any(a is not b for a, b in zip(new, value)) else value
     return value
+
+
+def _like(value: Any, items: Iterable[Any]) -> Any:
+    """``items`` in the same kind of sequence as ``value``."""
+    if isinstance(value, deque):
+        return deque(items, value.maxlen)
+    return type(value)(items)
 
 
 def _holds_model(value: Any) -> bool:
@@ -357,7 +366,7 @@ def _same(left: Any, right: Any, by: Callable[[Any], Any]) -> bool:
         return left.keys() == right.keys() and all(
             _same(item, right[key], by) for key, item in left.items()
         )
-    if type(left) in (list, tuple):
+    if type(left) in _SEQUENCES:
         return len(left) == len(right) and all(
             _same(a, b, by) for a, b in zip(left, right)
         )
@@ -393,8 +402,8 @@ def _without_models(
         return plain(_field_values(value, for_reading=for_reading))
     if isinstance(value, dict):
         return {key: plain(item) for key, item in value.items()}
-    if type(value) in (list, tuple):
-        return type(value)(plain(item) for item in value)
+    if type(value) in _SEQUENCES:
+        return _like(value, (plain(item) for item in value))
     if type(value) in _ARRAYS and _holds_model(value):
         return [plain(item) for item in value]
     return value
@@ -476,10 +485,10 @@ def _drop_unset_nones(full: Any, set_only: Any) -> Any:
             for key, value in full.items()
             if value is not None or key in given
         }
-    if type(full) in (list, tuple):
+    if type(full) in _SEQUENCES:
         given = set_only if type(set_only) is type(full) else [None] * len(full)
-        return type(full)(
-            _drop_unset_nones(v, g) for v, g in zip(full, given, strict=True)
+        return _like(
+            full, (_drop_unset_nones(v, g) for v, g in zip(full, given, strict=True))
         )
     return full
 

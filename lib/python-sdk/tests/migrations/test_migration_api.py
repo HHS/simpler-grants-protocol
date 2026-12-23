@@ -12,6 +12,7 @@ import copy
 import pickle
 import typing
 import warnings
+from collections import deque
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -3358,3 +3359,36 @@ def test_generic_field_without_parameters_is_walked(name: str) -> None:
     bad = _object_step(schema, schema, _same).to_common({name: {}})
     assert {e.path for e in bad.errors} <= {name, f"{name}.writeCode"}
     assert f"{name}.writeCode" in {e.path for e in bad.errors}
+
+
+def test_models_in_a_deque_are_checked_and_converted() -> None:
+    class Old(BaseModel):
+        title: str
+
+    class Queue(BaseModel):
+        parts: deque[_Part]
+
+    schema: Any = Queue
+    part = _Part(title="t")
+
+    def returning(*items: Any) -> TransformResult[Any]:
+        record = {"parts": deque(items, maxlen=3)}
+        return _object_step(
+            schema, schema, lambda given, context=None: TransformResult(record, [])
+        ).to_common(Queue(parts=deque()))
+
+    invalid = returning(part, part.model_copy(update={"title": 5}))
+    assert [e.path for e in invalid.errors] == ["parts[1].title"]
+
+    for kept in (returning(part), returning(Old(title="t"))):
+        assert kept.errors == []
+        assert kept.result == Queue(parts=deque([part]))
+        assert kept.result.parts.maxlen == 3
+    assert returning(part).result.parts[0] is part
+
+    items = returning((item for item in [1]), part)
+    assert [e.path for e in items.errors] == ["parts[0]"]
+    assert items.result == {"parts": deque([[1], {"title": "t"}])}
+
+    whole = Queue(parts=deque([part], maxlen=3))
+    assert _object_step(schema, schema, _same).to_common(whole).result is whole
