@@ -166,6 +166,35 @@ class Plugin(Generic[_SchemasT_co, FiltersT, AwardFiltersT]):
     schemas: _SchemasT_co
     routes: PluginRoutes[FiltersT, AwardFiltersT]
     meta: PluginMeta
+    # The protocol version the plugin binds (ADR 0033), mirrored on
+    # ``meta.protocol_version``. ``None`` when the plugin doesn't declare one.
+    protocol_version: str | None = None
+
+    def __post_init__(self) -> None:
+        """Keep ``protocol_version`` and ``meta.protocol_version`` in step.
+
+        Whichever is set is copied onto the other; both set and different is an
+        error, so a directly constructed plugin behaves like ``define_plugin``'s.
+        """
+        meta_version = self.meta.protocol_version
+        if self.protocol_version is None:
+            object.__setattr__(self, "protocol_version", meta_version)
+        elif meta_version is None:
+            object.__setattr__(
+                self,
+                "meta",
+                self.meta.model_copy(
+                    update={"protocol_version": self.protocol_version}
+                ),
+            )
+        elif meta_version != self.protocol_version:
+            raise PluginDefinitionError(
+                "plugin",
+                [
+                    f"protocol_version {self.protocol_version!r} conflicts with "
+                    f"meta.protocol_version {meta_version!r}"
+                ],
+            )
 
     # One signature for every entry-kind combination: the self-type reads each
     # slot's common model through _PluginSchemasView, whichever entry kind holds it.
@@ -200,6 +229,7 @@ def define_plugin(
     *,
     routes: PluginRoutes[FiltersT, AwardFiltersT] | None = None,
     meta: PluginMeta,
+    protocol_version: str | None = None,
 ) -> Plugin[SchemasT, FiltersT, AwardFiltersT]:
     """Assemble the plugin from schema extensions, optional route registrations,
     and metadata.
@@ -213,11 +243,16 @@ def define_plugin(
     onto the returned plugin so ``plugin.get_client()`` can classify and type custom
     filters. Omitted, it defaults to a carrier with no registered filters.
 
+    ``protocol_version`` is the protocol version the plugin binds (ADR 0033). It is
+    set on both ``plugin.protocol_version`` and ``plugin.meta.protocol_version``.
+    Omitted, both take ``meta.protocol_version`` (``None`` unless the meta sets it).
+
     Raises:
         PluginDefinitionError: If a slot name is not a known schema slot, an
             extensible slot does not hold a schema extension or holds one whose
-            ``schema_name`` does not match its attribute name, or a transform-only
-            slot holds anything but a well-formed ``TransformOnlySchema``.
+            ``schema_name`` does not match its attribute name, a transform-only
+            slot holds anything but a well-formed ``TransformOnlySchema``, or
+            ``protocol_version`` conflicts with ``meta.protocol_version``.
         FilterError: If ``routes`` registers a filter whose value type is not a known
             filter value model (validated here so the author catches it at definition,
             not the consumer at ``get_client``).
@@ -239,6 +274,15 @@ def define_plugin(
                 f"schemas.{fld.name}: holds the {entry.schema_name!r} extensible "
                 f"schema; the attribute name must match the schema name"
             )
+    # Checked here too so a conflict is listed with the slot errors above.
+    if protocol_version is not None and meta.protocol_version not in (
+        None,
+        protocol_version,
+    ):
+        errors.append(
+            f"protocol_version {protocol_version!r} conflicts with "
+            f"meta.protocol_version {meta.protocol_version!r}"
+        )
     if errors:
         raise PluginDefinitionError("plugin", errors)
     # A hand-built TransformOnlySchema may carry unwrapped transforms; wrap them so
@@ -261,7 +305,12 @@ def define_plugin(
     # into it later when they build a client. The client validates the routes again
     # when it binds them, which covers clients built without define_plugin.
     validate_routes(resolved_routes)
-    return Plugin(schemas=schemas, routes=resolved_routes, meta=meta)
+    return Plugin(
+        schemas=schemas,
+        routes=resolved_routes,
+        meta=meta,
+        protocol_version=protocol_version,
+    )
 
 
 def _transform_slot_errors(name: str, entry: Any) -> list[str]:
