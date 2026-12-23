@@ -327,7 +327,7 @@ const results = await client.opportunities.search({
 
 Every resource method throws an `ApiError` when the API answers with a non-2xx status. It carries the `status`, the response `headers`, and `error`, the parsed [error body](../schemas/README.md#generic-response-schemas) when the response matched `ErrorSchema`. When `error` is present, `err.error.status` is always the HTTP status of the response, even when the body's own `status` is missing or different. A body that isn't a JSON error envelope, such as a proxy's HTML page, leaves `error` undefined and puts the raw text, or the status text, in `message`.
 
-They also throw an `ApiError` when a 2xx response's body isn't valid JSON, such as a sign-in page or an empty body. Its `status` is the 2xx status, `error` is undefined, and `message` names the status and `Content-Type` but never includes the body. A 2xx JSON body that doesn't match the schema throws a `ZodError` instead.
+They also throw an `ApiError` when a 2xx response's body isn't valid JSON, such as a sign-in page or an empty body. Its `status` is the 2xx status, `error` is undefined, and `message` names the status and `Content-Type` but never includes the body. A 2xx JSON body that doesn't match the schema throws a `ZodError` from `get()` and from `list()`/`search()` with `page` set; in `list()` and `search()`, individual rows that don't parse go to `errors` by default.
 
 ```ts
 import { ApiError } from "@common-grants/sdk/client";
