@@ -421,8 +421,8 @@ type SlotSchemaType<T, K extends keyof T, P extends "sourceSchema" | "commonSche
  */
 type TransformSlotSchemas<T extends PluginSchemasInput> = {
   [K in keyof T as K extends TransformSlotName ? K : never]: {
-    commonSchema: z.ZodType<SlotSchemaType<T, K, "commonSchema">>;
-    sourceSchema: z.ZodType<SlotSchemaType<T, K, "sourceSchema">>;
+    commonSchema: NonNullable<T[K]> extends { commonSchema: infer S } ? S : never;
+    sourceSchema: NonNullable<T[K]> extends { sourceSchema: infer S } ? S : never;
     toCommon: (
       source: SlotSchemaType<T, K, "sourceSchema">
     ) => TransformResult<SlotSchemaType<T, K, "commonSchema">>;

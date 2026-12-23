@@ -1015,6 +1015,16 @@ describe("definePlugin: transform-only slots (Organization, Competition)", () =>
     }
   });
 
+  it("keeps the author's concrete schema types on the compiled slot", () => {
+    const plugin = definePlugin({ schemas: { Organization: orgSlot } });
+
+    // Compile-time: `.shape` only exists on the concrete ZodObject, not on `z.ZodType`.
+    expect(plugin.schemas.Organization.commonSchema.shape.name).toBe(OrgCommonSchema.shape.name);
+    expect(plugin.schemas.Organization.sourceSchema.shape.org_name).toBe(
+      OrgSourceSchema.shape.org_name
+    );
+  });
+
   it("reports a TransformError when toCommon output fails the commonSchema", () => {
     const plugin = definePlugin({
       schemas: {
