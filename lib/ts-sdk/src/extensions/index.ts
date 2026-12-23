@@ -29,7 +29,7 @@ export { classifyFilters, validateRoutes, F } from "./custom-filters.js";
 
 // Schema utilities — lower-level tools for working with custom fields
 export type { WithCustomFieldsResult } from "./with-custom-fields.js";
-export type { ExtensibleSchemaName } from "./types.js";
+export type { ExtensibleSchemaName, TransformSlotName, TransformOnlySchemaInput } from "./types.js";
 export { withCustomFields } from "./with-custom-fields.js";
 export { getCustomFieldValue } from "./get-custom-field-value.js";
 

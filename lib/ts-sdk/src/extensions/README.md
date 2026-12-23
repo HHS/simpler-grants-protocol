@@ -30,6 +30,7 @@ The `@common-grants/sdk/extensions` module provides TypeScript utilities for wor
   - [Custom handlers](#custom-handlers)
   - [Validating against the extended schema](#validating-against-the-extended-schema)
   - [Wiring transforms into a plugin](#wiring-transforms-into-a-plugin)
+  - [Transform-only slots](#transform-only-slots)
   - [Error handling](#error-handling)
 - [Plugin custom filters](#plugin-custom-filters)
   - [Routes vs. schemas — a critical distinction](#routes-vs-schemas--a-critical-distinction)
@@ -667,6 +668,27 @@ const { result, errors } = plugin.schemas.Opportunity.toCommon(sourceData);
 
 For a complete runnable round-trip covering both options, custom handlers, and `commonSchema` validation, see [`examples/transforms.ts`](../../examples/transforms.ts) (`pnpm example:transforms`).
 
+### Transform-only slots
+
+`Organization` and `Competition` are transform-only slots. The SDK has no base Zod schema or `customFields` extension point for them, so the author supplies the `commonSchema` alongside the `sourceSchema` and hand-written `toCommon` / `fromCommon`. All four are required; `customFields` and `mappings` are compile errors (and throw at runtime for plain-JS callers). `Form` has no slot because it travels nested inside `Competition`.
+
+```typescript
+const plugin = definePlugin({
+  schemas: {
+    Organization: {
+      sourceSchema: LegacyOrganization,
+      commonSchema: OrganizationV05,
+      toCommon: org => ({ result: { name: org.org_name }, errors: [] }),
+      fromCommon: org => ({ result: { org_name: org.name }, errors: [] }),
+    },
+  },
+});
+
+const { result, errors } = plugin.schemas.Organization.toCommon(sourceOrg);
+```
+
+As with the other slots, `toCommon` output is validated against `commonSchema` and `fromCommon` output against `sourceSchema`. Inline transform parameters are not inferred from the schemas (annotate them, as with the other slots' hand-written functions), but the compiled `plugin.schemas.Organization.toCommon` / `fromCommon` are fully typed from `sourceSchema` and `commonSchema`. Only declared transform-only slots appear on `plugin.schemas`, and `plugin.getClient()` does not bind them.
+
 ### Error handling
 
 `TransformError` carries structured context — `path`, `handler`, `sourceValue`, `cause` — so consumers can reason about failures programmatically without parsing error text:
@@ -962,7 +984,9 @@ The tables below list everything exported from `@common-grants/sdk/extensions`, 
 | [`Handler`](./types.ts)                                     | type      | Signature for mapping handler functions: `(data, arg) => unknown`.                                                                                                                                                                                               | [Custom handlers](#custom-handlers)                                     |
 | [`PluginMeta`](./types.ts)                                  | interface | Plugin identity: `name` (required), `sourceSystem` (required), optional `version` and `capabilities`.                                                                                                                                                            | [Wiring transforms into a plugin](#wiring-transforms-into-a-plugin)     |
 | [`PluginCapability`](./types.ts)                            | type      | Literal union of capability names: `"customFields" \| "customFilters" \| "transforms"`.                                                                                                                                                                          |                                                                         |
-| [`PluginSchemasInput`](./define-plugin.ts)                  | type      | Map from extensible model name to `SchemaInput`. The shape of `DefinePluginOptions.schemas`.                                                                                                                                                                     | [Wiring transforms into a plugin](#wiring-transforms-into-a-plugin)     |
+| [`PluginSchemasInput`](./define-plugin.ts)                  | type      | Map from model name to its input: `SchemaInput` for each `ExtensibleSchemaName`, `TransformOnlySchemaInput` for each `TransformSlotName`. The shape of `DefinePluginOptions.schemas`; unknown keys are compile errors.                                           | [Wiring transforms into a plugin](#wiring-transforms-into-a-plugin)     |
+| [`TransformSlotName`](./types.ts)                           | type      | Union of transform-only slot names: `"Organization" \| "Competition"`.                                                                                                                                                                                           | [Transform-only slots](#transform-only-slots)                           |
+| [`TransformOnlySchemaInput`](./types.ts)                    | interface | Author-provided input for a transform-only slot: `{ sourceSchema, commonSchema, toCommon, fromCommon }`, all required; no `customFields` or `mappings`.                                                                                                          | [Transform-only slots](#transform-only-slots)                           |
 | [`SchemaInput`](./types.ts)                                 | type      | Author-provided input per object: `{ sourceSchema?, customFields?, mappings? }` or `{ sourceSchema?, customFields?, toCommon?, fromCommon? }`. XOR: `mappings` and explicit callables cannot both be present.                                                    | [Wiring transforms into a plugin](#wiring-transforms-into-a-plugin)     |
 | [`SchemaOnly`](./types.ts)                                  | interface | Compiled output for schema-only entries: `{ commonSchema, sourceSchema? }`. Produced when no transforms are configured.                                                                                                                                          |                                                                         |
 | [`SchemaWithTransforms`](./types.ts)                        | interface | Compiled output for entries with transforms: `{ commonSchema, sourceSchema?, toCommon, fromCommon }`. Produced when `mappings` or explicit callables are provided.                                                                                               |                                                                         |
