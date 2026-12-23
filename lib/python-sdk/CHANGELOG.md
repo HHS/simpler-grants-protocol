@@ -1,5 +1,13 @@
 # common-grants-sdk
 
+## [0.11.0](https://github.com/HHS/simpler-grants-protocol/compare/common-grants-sdk@0.10.0...common-grants-sdk@0.11.0) (2026-12-23)
+
+
+### Features
+
+* **py-sdk:** add migration API for protocol version transitions ([#1542](https://github.com/HHS/simpler-grants-protocol/issues/1542)) ([557fce0](https://github.com/HHS/simpler-grants-protocol/commit/557fce0f83dcbc06df187ad2fc6f77562125462b)), refs [#1526](https://github.com/HHS/simpler-grants-protocol/issues/1526)
+* **py-sdk:** add transform-only Organization and Competition plugin slots ([#1540](https://github.com/HHS/simpler-grants-protocol/issues/1540)) ([c013e4d](https://github.com/HHS/simpler-grants-protocol/commit/c013e4d7e6868d4d311b191b670ffd44504d08c6))
+
 ## [0.10.0](https://github.com/HHS/simpler-grants-protocol/compare/common-grants-sdk@0.9.0...common-grants-sdk@0.10.0) (2026-12-22)
 
 
