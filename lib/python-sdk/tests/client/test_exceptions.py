@@ -18,6 +18,60 @@ def make_client(response: httpx.Response) -> Client:
     return client
 
 
+class TestSuccessWithoutJson:
+    """Tests for 2xx responses whose body isn't JSON."""
+
+    CALLS = [
+        lambda c: c.get_versions(),
+        lambda c: c.opportunities.get(OPP_ID),
+        lambda c: c.opportunities.list(page=1),
+        lambda c: c.opportunities.search(page=1),
+    ]
+
+    @pytest.mark.parametrize("call", CALLS, ids=["versions", "get", "list", "search"])
+    @pytest.mark.parametrize(
+        "body, content_type, message",
+        [
+            (
+                b"<html>Sign in as applicant@example.org</html>",
+                "text/html",
+                "Expected a JSON response body (Content-Type: text/html)",
+            ),
+            (
+                b"",
+                "application/json",
+                "Expected a JSON response body, got an empty body "
+                "(Content-Type: application/json)",
+            ),
+            (b" \n ", None, "Expected a JSON response body, got an empty body"),
+            (
+                b'{"name": "applicant \xff"}',
+                None,
+                "Expected a JSON response body (body is not valid JSON)",
+            ),
+        ],
+        ids=["html", "empty", "blank", "invalid-utf-8"],
+    )
+    def test_raises_api_error_without_the_body(self, call, body, content_type, message):
+        """APIError carries the 2xx status and headers, but no body text."""
+        headers = {"X-Request-Id": "req-1"}
+        if content_type is not None:
+            headers["Content-Type"] = content_type
+        client = make_client(httpx.Response(200, content=body, headers=headers))
+
+        with pytest.raises(APIError) as exc_info:
+            call(client)
+
+        err = exc_info.value
+        assert err.status == 200
+        assert err.error is None
+        assert err.headers is not None and err.headers["X-Request-Id"] == "req-1"
+        assert err.message == message
+        assert "applicant" not in str(err)
+        assert str(err) == f"200: {message}"
+        assert isinstance(err.__cause__, ValueError)
+
+
 class TestRaiseApiError:
     """Tests for HTTP error responses that aren't the standard error envelope."""
 

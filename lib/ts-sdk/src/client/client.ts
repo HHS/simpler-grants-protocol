@@ -17,6 +17,7 @@ import {
 import { parseBatch, type OnParseError, type ParseFailure } from "./results.js";
 import {
   ApiError,
+  parseJson,
   UnconfirmedVersionError,
   VersionMismatchError,
   createVersionError,
@@ -399,7 +400,8 @@ export class Client {
    * @param options - Request options
    * @returns The parsed discovery document, or `null` if the API doesn't publish
    *   one (a 404 means it serves a single version it doesn't advertise)
-   * @throws {ApiError} If the API answers with a status other than 2xx or 404
+   * @throws {ApiError} If the API answers with a status other than 2xx or 404, or
+   *   with a 2xx body that isn't JSON
    * @throws {ZodError} If the response doesn't match the schema
    *
    * @example
@@ -414,7 +416,8 @@ export class Client {
     if (!response.ok) {
       throw await ApiError.fromResponse(response, "Failed to get versions");
     }
-    return VersionDiscoveryResponseSchema.parse(await response.json()).data;
+    const json = await parseJson(response, "Failed to get versions");
+    return VersionDiscoveryResponseSchema.parse(json).data;
   }
 
   // =============================================================================
@@ -533,7 +536,7 @@ export class Client {
 
     // Parse/validate items if schema is provided; valid rows partition into
     // `items`, per-row failures into `errors` (or throw under "throw").
-    const json = (await response.json()) as Paginated<unknown>;
+    const json = (await parseJson(response, `Failed to fetch ${path}`)) as Paginated<unknown>;
     const { items: rawItems, paginationInfo } = json;
     const { items, errors } = options?.schema
       ? parseBatch(options.schema, rawItems, options?.onParseError ?? "collect")

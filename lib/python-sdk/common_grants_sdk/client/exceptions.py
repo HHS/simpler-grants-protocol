@@ -15,7 +15,7 @@
     VersionNegotiationError          client-side: negotiate() found no overlapping version
 """
 
-from typing import Optional, overload
+from typing import Any, Optional, overload
 
 import httpx
 from pydantic import ValidationError
@@ -31,13 +31,18 @@ from ..schemas.pydantic.responses.version_errors import (
 
 
 class APIError(Exception):
-    """Exception raised when an API request fails.
+    """Exception raised when an API request fails, or succeeds without a JSON body.
+
+    For a 2xx response whose body isn't valid JSON, ``status`` is that 2xx status,
+    ``error`` is None, and ``message`` names the ``Content-Type`` but never quotes
+    the body, which could hold grant or applicant data.
 
     Attributes:
         status: The HTTP status code, or 0 when no response was received
         message: A human-readable description: the error envelope's message, the
-            response body text or HTTP reason phrase when the body isn't an
-            envelope, or the transport error when no response was received
+            body text or HTTP reason phrase of a non-2xx response that isn't an
+            envelope, a note that a 2xx body isn't JSON, or the transport error
+            when no response was received
         headers: The response headers, or None when no response was received
         error: The parsed ``Error`` body when the response matched the CommonGrants
             error envelope, otherwise None (such as a proxy's HTML page, an empty
@@ -280,10 +285,10 @@ class UnconfirmedVersionError(Exception):
 
 
 class VersionNegotiationError(Exception):
-    """Raised by ``negotiate()`` when the API lists no version the SDK supports.
+    """Raised by ``negotiate()`` when the API lists no top-level version the SDK supports.
 
     Attributes:
-        server_versions: The versions the API lists
+        server_versions: The top-level versions the API lists
         supported_versions: The versions the SDK supports
     """
 
@@ -295,13 +300,13 @@ class VersionNegotiationError(Exception):
         """Initialize class instance.
 
         Args:
-            server_versions: The versions the API lists
+            server_versions: The top-level versions the API lists
             supported_versions: The versions the SDK supports
         """
         self.server_versions = server_versions
         self.supported_versions = supported_versions
         super().__init__(
-            "Cannot negotiate a protocol version: the API serves "
+            "Cannot negotiate a protocol version: the API lists "
             f"{', '.join(self.server_versions)} and the SDK supports "
             f"{', '.join(self.supported_versions)}."
         )
@@ -314,6 +319,30 @@ def _truncate(text: str) -> str:
     if len(text) <= _MAX_MESSAGE_LENGTH:
         return text
     return text[:_MAX_MESSAGE_LENGTH] + "..."
+
+
+def _decode_json(response: httpx.Response) -> Any:
+    """Decode a 2xx response body as JSON.
+
+    Raises:
+        APIError: If the body isn't valid JSON. The message never includes body
+            text, which could hold grant or applicant data.
+    """
+    try:
+        return response.json()
+    # JSONDecodeError and UnicodeDecodeError are both ValueErrors
+    except ValueError as exc:
+        content_type = (response.headers.get("content-type") or "").strip()
+        message = "Expected a JSON response body"
+        if not response.content.strip():
+            message += ", got an empty body"
+        elif not content_type:
+            message += " (body is not valid JSON)"
+        if content_type:
+            message += f" (Content-Type: {content_type})"
+        raise APIError(
+            None, response.headers, status=response.status_code, message=message
+        ) from exc
 
 
 def raise_api_error(httpx_error: httpx.HTTPError) -> None:

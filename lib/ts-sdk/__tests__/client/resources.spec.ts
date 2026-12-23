@@ -69,6 +69,25 @@ describe("Resource.mutate", () => {
     await expect(widgets.replace("w-1", { name: "New Widget" })).rejects.toThrow(z.ZodError);
   });
 
+  it("throws ApiError on a 2xx response that isn't JSON", async () => {
+    server.use(
+      http.put(
+        "/widgets/w-1",
+        () => new Response("<html>Sign in</html>", { headers: { "Content-Type": "text/html" } })
+      )
+    );
+
+    const widgets = new Widgets(client, WidgetItemSchema);
+    const error = await widgets.replace("w-1", { name: "New Widget" }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(200);
+    expect((error as ApiError).error).toBeUndefined();
+    expect((error as ApiError).message).toBe(
+      "Failed to PUT /widgets/w-1: expected JSON response (HTTP 200, Content-Type: text/html)"
+    );
+  });
+
   it("throws ApiError with the parsed body on a non-2xx response", async () => {
     const notFound = { status: 404, message: "Widget not found", errors: [] };
     server.use(http.put("/widgets/w-1", () => HttpResponse.json(notFound, { status: 404 })));

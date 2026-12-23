@@ -25,14 +25,20 @@ import {
  * Options for `VersionedClient`: the base client config, with `protocolVersion`
  * in place of `version`.
  *
+ * `unconfirmedVersion` has no effect while the client is unpinned. It applies to
+ * pinned clients, including those from `forVersion()` and `negotiate()`.
+ *
  * @experimental May change in any minor release.
  */
-export interface VersionedClientConfig<
-  V extends ProtocolVersionInput = typeof LATEST_VERSION,
-> extends Omit<ClientConfig, "version"> {
+export interface VersionedClientConfig<V extends ProtocolVersionInput | null = null> extends Omit<
+  ClientConfig,
+  "version"
+> {
   /**
    * Protocol version to request and parse with, as `"0.5"` or `"0.5.0"`.
-   * Defaults to the latest supported version. `CG_API_VERSION` is not read.
+   * Without one the client is unpinned: it sends no `CG-Version`, its
+   * `protocolVersion` is `null`, and it parses responses with the latest
+   * supported schemas. `CG_API_VERSION` is not read either way.
    */
   protocolVersion?: V;
   /** Authentication method (default: none) */
@@ -59,9 +65,10 @@ export type AnyVersionedClient = {
 }[SupportedVersion];
 
 /**
- * A view with no pinned version, as `negotiate()` returns it when the API has no
- * discovery document. It sends no `CG-Version` and reads responses with the
- * latest supported version's schemas.
+ * A client with no pinned version: what `new VersionedClient()` creates without a
+ * `protocolVersion`, and what `negotiate()` returns when the API has no discovery
+ * document. It sends no `CG-Version` and reads responses with the latest
+ * supported version's schemas.
  *
  * A response without `CG-Version-Served` is read silently, whatever
  * `unconfirmedVersion` says. One served at another major or minor version is
@@ -77,23 +84,23 @@ export type AnyVersionedClient = {
  * }
  * ```
  */
-export interface UnpinnedClient extends Omit<VersionedClient, "protocolVersion"> {
-  readonly protocolVersion: null;
-}
+export type UnpinnedClient = VersionedClient<null>;
 
 /**
- * A client pinned to one protocol version. It sends that version as
- * `CG-Version` and parses opportunities with that version's schemas, so
- * results are typed per version.
+ * A client that reads opportunities at one protocol version. Pinned with
+ * `protocolVersion`, it sends that version as `CG-Version` and parses
+ * opportunities with that version's schemas, so results are typed per version.
+ * Without `protocolVersion` it is unpinned (see `UnpinnedClient`), which is also
+ * what the bare type `VersionedClient` means.
  *
- * Version errors from the API surface as `VersionError` and
+ * On a pinned client, version errors from the API surface as `VersionError` and
  * `VersionMismatchError` from `@common-grants/sdk/client`. A response that
  * doesn't confirm its version follows `unconfirmedVersion`, which by default
  * throws `UnconfirmedVersionError` from 0.6.0.
  *
  * `negotiate()` reads the API's discovery document and returns a client for
- * the newest version both sides support, or an `UnpinnedClient` when the API has
- * no discovery document.
+ * the newest top-level version both sides support, or an `UnpinnedClient` when
+ * the API has no discovery document.
  *
  * @experimental May change in any minor release.
  *
@@ -111,8 +118,8 @@ export interface UnpinnedClient extends Omit<VersionedClient, "protocolVersion">
  * const latest = await client.forVersion("0.6.0").opportunities.list();
  * ```
  */
-export class VersionedClient<V extends ProtocolVersionInput = typeof LATEST_VERSION> {
-  /** The protocol version sent as `CG-Version`, as `MAJOR.MINOR.0`. */
+export class VersionedClient<V extends ProtocolVersionInput | null = null> {
+  /** The protocol version sent as `CG-Version`, as `MAJOR.MINOR.0`, or `null` when unpinned. */
   public readonly protocolVersion: ResolvedVersion<V>;
 
   private readonly baseConfig: Omit<VersionedClientConfig, "protocolVersion">;
@@ -129,29 +136,29 @@ export class VersionedClient<V extends ProtocolVersionInput = typeof LATEST_VERS
    * @throws {Error} If the base client config is invalid
    */
   constructor(
-    ...args: [V] extends [typeof LATEST_VERSION]
-      ? [config?: VersionedClientConfig<typeof LATEST_VERSION>]
-      : [config: never]
+    ...args: [V] extends [null] ? [config?: VersionedClientConfig<null>] : [config: never]
   );
   constructor(config: VersionedClientConfig<V> & { protocolVersion: V });
-  constructor(config: VersionedClientConfig<ProtocolVersionInput> = {}) {
+  constructor(config: VersionedClientConfig<ProtocolVersionInput | null> = {}) {
     const { protocolVersion, ...baseConfig } = config;
-    const resolved = resolveVersion(protocolVersion ?? LATEST_VERSION);
+    const resolved = protocolVersion == null ? null : resolveVersion(protocolVersion);
     this.protocolVersion = resolved as ResolvedVersion<V>;
     this.baseConfig = baseConfig;
+    this.client =
+      resolved === null
+        ? new UnpinnedTransport(baseConfig)
+        : new Client({ ...baseConfig, version: resolved });
 
-    const client = new Client({ ...baseConfig, version: resolved });
-    this.client = client;
-    const schemas = VERSION_SCHEMAS[resolved];
+    const schemas = VERSION_SCHEMAS[resolved ?? LATEST_VERSION];
     this.opportunities = new VersionedOpportunities(
-      client,
+      this.client,
       schemas.OpportunityBaseSchema,
       schemas.OpportunityDetailsSchema
     ) as VersionedOpportunities<OpportunityBaseFor<V>, OpportunityDetailsFor<V>>;
   }
 
   /**
-   * Returns a client for another protocol version with the same config and
+   * Returns a client pinned to another protocol version with the same config and
    * auth. This client is left unchanged.
    *
    * @throws {Error} If `version` is not a supported version
@@ -166,7 +173,8 @@ export class VersionedClient<V extends ProtocolVersionInput = typeof LATEST_VERS
    * No `CG-Version` is sent.
    *
    * @returns The discovery document, or `null` if the API doesn't publish one
-   * @throws {ApiError} If the API answers with a status other than 2xx or 404
+   * @throws {ApiError} If the API answers with a status other than 2xx or 404, or
+   *   with a 2xx body that isn't JSON
    * @throws {ZodError} If the response doesn't match the schema
    */
   async getVersions(options?: { signal?: AbortSignal }): Promise<VersionDiscovery | null> {
@@ -178,17 +186,24 @@ export class VersionedClient<V extends ProtocolVersionInput = typeof LATEST_VERS
    * version that both the SDK supports and the API lists, matched on major and
    * minor. Uses the same config and auth; this client is left unchanged.
    *
+   * Only the top-level `versions` list is checked. A route with its own entry
+   * under `operations` may not serve the negotiated version, in which case
+   * calling it throws `VersionUnsupportedError` with the versions that route
+   * supports. For a client targeting that route, pin a literal version with
+   * `forVersion("0.4.0")`.
+   *
    * If the API has no discovery document (404), returns an `UnpinnedClient`,
    * whose `protocolVersion` is `null`, even when this client is pinned.
    *
-   * @throws {VersionNegotiationError} If the API lists no version the SDK supports
-   * @throws {ApiError} If the discovery request fails with a status other than 404
+   * @throws {VersionNegotiationError} If the API lists no top-level version the SDK supports
+   * @throws {ApiError} If the discovery request fails with a status other than 404,
+   *   or answers with a 2xx body that isn't JSON
    */
   async negotiate(options?: {
     signal?: AbortSignal;
   }): Promise<AnyVersionedClient | UnpinnedClient> {
     const discovery = await this.getVersions(options);
-    if (discovery === null) return this.unpinned();
+    if (discovery === null) return new VersionedClient<null>(this.baseConfig);
     const served = new Set(discovery.versions.map(majorMinor));
     // SUPPORTED_VERSIONS is oldest first, so the last match is the newest
     const newest = [...SUPPORTED_VERSIONS].reverse().find(v => served.has(majorMinor(v)));
@@ -196,20 +211,5 @@ export class VersionedClient<V extends ProtocolVersionInput = typeof LATEST_VERS
       throw new VersionNegotiationError(discovery.versions, SUPPORTED_VERSIONS);
     }
     return this.forVersion(newest) as AnyVersionedClient;
-  }
-
-  private unpinned(): UnpinnedClient {
-    const schemas = VERSION_SCHEMAS[LATEST_VERSION];
-    return {
-      protocolVersion: null,
-      opportunities: new VersionedOpportunities(
-        new UnpinnedTransport(this.baseConfig),
-        schemas.OpportunityBaseSchema,
-        schemas.OpportunityDetailsSchema
-      ),
-      forVersion: version => this.forVersion(version),
-      getVersions: options => this.getVersions(options),
-      negotiate: options => this.negotiate(options),
-    };
   }
 }

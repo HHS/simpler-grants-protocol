@@ -1,7 +1,9 @@
 """Experimental versioned client.
 
 ``VersionedClient`` reads opportunities with the models of one protocol version
-(``experimental.schemas.v0_4``, ``v0_5`` or ``v0_6``), defaulting to the latest::
+(``experimental.schemas.v0_4``, ``v0_5`` or ``v0_6``). Without a
+``protocol_version`` it is unpinned: it sends no ``CG-Version`` and reads
+responses with the latest models::
 
     from common_grants_sdk.experimental.client import VersionedClient
 

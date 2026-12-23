@@ -1,6 +1,6 @@
 /**
- * Tests for the experimental `VersionedClient`, which pins a protocol version
- * and parses opportunity responses with that version's schemas.
+ * Tests for the experimental `VersionedClient`, which reads opportunities with
+ * one protocol version's schemas, or unpinned with the latest.
  */
 
 import { describe, it, expect, expectTypeOf, beforeAll, afterAll, afterEach, vi } from "vitest";
@@ -91,7 +91,7 @@ describe("VersionedClient", () => {
   afterAll(() => server.close());
 
   describe("version selection", () => {
-    it("defaults to the latest version and sends it as CG-Version", async () => {
+    it("sends the latest version as CG-Version when pinned to it", async () => {
       let received: string | null = null;
       server.use(
         http.get(getUrl, ({ request }) => {
@@ -100,7 +100,7 @@ describe("VersionedClient", () => {
         })
       );
 
-      const client = new VersionedClient({ baseUrl: BASE_URL });
+      const client = new VersionedClient({ baseUrl: BASE_URL, protocolVersion: "0.6.0" });
       await client.opportunities.get(OPP_ID);
 
       expect(client.protocolVersion).toBe("0.6.0");
@@ -296,11 +296,11 @@ describe("VersionedClient", () => {
       const latest = await client.opportunities.get(OPP_ID);
       const old = await client.forVersion("0.4").opportunities.get(OPP_ID);
 
-      expect(sent).toEqual(["0.6.0", "0.4.0"]);
+      expect(sent).toEqual([null, "0.4.0"]);
       expect(latest.awards?.[0].title).toBe("Example Award");
       expect("awards" in old).toBe(false);
       expect("funders" in old).toBe(false);
-      expect(client.protocolVersion).toBe("0.6.0");
+      expect(client.protocolVersion).toBeNull();
     });
 
     it("keeps the config and auth of the original client", async () => {
@@ -329,7 +329,8 @@ describe("VersionedClient", () => {
   describe("types", () => {
     it("infers version-specific result types", () => {
       const v04 = new VersionedClient({ baseUrl: BASE_URL, protocolVersion: "0.4.0" });
-      const latest = new VersionedClient({ baseUrl: BASE_URL });
+      const latest = new VersionedClient({ baseUrl: BASE_URL, protocolVersion: "0.6.0" });
+      const unpinned = new VersionedClient({ baseUrl: BASE_URL });
 
       expectTypeOf(v04.opportunities.get).returns.resolves.toEqualTypeOf<V04.OpportunityDetails>();
       expectTypeOf(
@@ -345,14 +346,24 @@ describe("VersionedClient", () => {
         latest.forVersion("0.4").opportunities.get
       ).returns.resolves.toEqualTypeOf<V04.OpportunityDetails>();
 
-      // @ts-expect-error A non-default version type needs a matching protocolVersion
+      expectTypeOf(unpinned).toEqualTypeOf<UnpinnedClient>();
+      expectTypeOf(unpinned).toEqualTypeOf<VersionedClient>();
+      expectTypeOf(unpinned.protocolVersion).toEqualTypeOf<null>();
+      expectTypeOf(
+        unpinned.opportunities.get
+      ).returns.resolves.toEqualTypeOf<V06.OpportunityDetails>();
+      expectTypeOf(
+        unpinned.forVersion("0.4").opportunities.get
+      ).returns.resolves.toEqualTypeOf<V04.OpportunityDetails>();
+
+      // @ts-expect-error A pinned version type needs a matching protocolVersion
       void new VersionedClient<"0.4">({ baseUrl: BASE_URL });
 
       const config: VersionedClientConfig = { baseUrl: BASE_URL };
-      expectTypeOf(new VersionedClient(config).protocolVersion).toEqualTypeOf<"0.6.0">();
+      expectTypeOf(new VersionedClient(config).protocolVersion).toEqualTypeOf<null>();
       expectTypeOf(
         new VersionedClient({ baseUrl: BASE_URL, protocolVersion: undefined }).protocolVersion
-      ).toEqualTypeOf<"0.6.0">();
+      ).toEqualTypeOf<null>();
     });
   });
 
@@ -364,7 +375,7 @@ describe("VersionedClient", () => {
         )
       );
 
-      const client = new VersionedClient({ baseUrl: BASE_URL });
+      const client = new VersionedClient({ baseUrl: BASE_URL, protocolVersion: "0.6.0" });
 
       await expect(client.opportunities.get(OPP_ID)).rejects.toThrow(VersionMismatchError);
     });
@@ -372,7 +383,7 @@ describe("VersionedClient", () => {
     it("rejects with VersionError on a 406 version error body", async () => {
       server.use(http.get(getUrl, () => HttpResponse.json(versionErrorBody, { status: 406 })));
 
-      const client = new VersionedClient({ baseUrl: BASE_URL });
+      const client = new VersionedClient({ baseUrl: BASE_URL, protocolVersion: "0.6.0" });
 
       await expect(client.opportunities.get(OPP_ID)).rejects.toThrow(VersionError);
       await expect(client.opportunities.get(OPP_ID)).rejects.toThrow(VersionUnsupportedError);
@@ -391,7 +402,11 @@ describe("VersionedClient", () => {
       );
 
       const strict = new VersionedClient({ baseUrl: BASE_URL, unconfirmedVersion: "error" });
-      const relaxed = new VersionedClient({ baseUrl: BASE_URL, unconfirmedVersion: "allow" });
+      const relaxed = new VersionedClient({
+        baseUrl: BASE_URL,
+        protocolVersion: "0.6.0",
+        unconfirmedVersion: "allow",
+      });
 
       await expect(strict.forVersion("0.5").opportunities.get(OPP_ID)).rejects.toThrow(
         UnconfirmedVersionError
@@ -408,6 +423,7 @@ describe("VersionedClient", () => {
       const events: string[] = [];
       const client = new VersionedClient({
         baseUrl: BASE_URL,
+        protocolVersion: "0.6.0",
         onVersionLifecycle: e => events.push(e.requestedVersion ?? ""),
       });
 
@@ -460,7 +476,75 @@ describe("VersionedClient", () => {
       const scoped = await client.negotiate();
 
       expect(scoped.protocolVersion).toBe("0.5.0");
-      expect(client.protocolVersion).toBe("0.6.0");
+      expect(client.protocolVersion).toBeNull();
+    });
+
+    it("checks only the top-level versions, not a route's operations entry", async () => {
+      const searchUrl = "/common-grants/opportunities/search";
+      const sent: (string | null)[] = [];
+      server.use(
+        http.get("/common-grants/versions", () =>
+          HttpResponse.json({
+            status: 200,
+            message: "Success",
+            data: {
+              versions: ["0.4.0", "0.6.0"],
+              defaultVersion: "0.6.0",
+              operations: {
+                [`POST ${searchUrl}`]: { versions: ["0.4.0"], defaultVersion: "0.4.0" },
+              },
+            },
+          })
+        ),
+        http.post(searchUrl, ({ request }) => {
+          const version = request.headers.get("CG-Version");
+          sent.push(version);
+          if (version !== "0.4.0") {
+            const detail = {
+              ...versionErrorBody.errors[0],
+              supported: ["0.4.0"],
+              defaultVersion: "0.4.0",
+            };
+            return HttpResponse.json({ ...versionErrorBody, errors: [detail] }, { status: 406 });
+          }
+          return HttpResponse.json({
+            status: 200,
+            message: "Success",
+            items: [baseOpportunity],
+            paginationInfo: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
+            filterInfo: { filters: {} },
+          });
+        })
+      );
+
+      const scoped = await new VersionedClient({ baseUrl: BASE_URL }).negotiate();
+      expect(scoped.protocolVersion).toBe("0.6.0");
+
+      const error = await scoped.opportunities.search().catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(VersionUnsupportedError);
+      expect((error as VersionUnsupportedError).scope).toBe("operation");
+      expect((error as VersionUnsupportedError).supported).toEqual(["0.4.0"]);
+
+      const found = await scoped.forVersion("0.4.0").opportunities.search();
+      expect(found.items).toHaveLength(1);
+      expect(sent).toEqual(["0.6.0", "0.4.0"]);
+    });
+
+    it("throws ApiError without the body when discovery answers 200 with HTML", async () => {
+      server.use(
+        http.get(
+          "/common-grants/versions",
+          () => new Response("<html>Sign in</html>", { headers: { "Content-Type": "text/html" } })
+        )
+      );
+
+      const error = await new VersionedClient({ baseUrl: BASE_URL }).negotiate().catch(e => e);
+
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error.status).toBe(200);
+      expect(error.error).toBeUndefined();
+      expect(error.message).toContain("Content-Type: text/html");
+      expect(error.message).not.toContain("Sign in");
     });
 
     it("matches on major and minor only", async () => {
@@ -508,7 +592,7 @@ describe("VersionedClient", () => {
       expect("reason" in error).toBe(false);
       expect(error.serverVersions).toEqual(["0.2.0", "1.0.0"]);
       expect(error.supportedVersions).toEqual(SUPPORTED_VERSIONS);
-      expect(error.message).toContain("0.2.0, 1.0.0");
+      expect(error.message).toContain("the API lists 0.2.0, 1.0.0");
     });
 
     it("narrows the negotiated client on protocolVersion", async () => {
@@ -533,7 +617,8 @@ describe("VersionedClient", () => {
     });
   });
 
-  describe("negotiate without a discovery document", () => {
+  // Unpinned from the constructor and from negotiate() alike
+  describe("unpinned", () => {
     // A distinct base URL per test keeps the process-wide warning dedupe apart
     let n = 0;
     const freshUrl = () => `https://unpinned-${++n}.example.org`;
@@ -591,6 +676,47 @@ describe("VersionedClient", () => {
     afterEach(() => {
       vi.restoreAllMocks();
       vi.unstubAllEnvs();
+    });
+
+    it.each([undefined, "0.5.0", "not-a-version"])(
+      "is the default without protocolVersion when CG_API_VERSION is %s",
+      async env => {
+        if (env !== undefined) vi.stubEnv("CG_API_VERSION", env);
+        const requests = legacyServer();
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+        // "error" would throw UnconfirmedVersionError if it applied while unpinned
+        const client = new VersionedClient({ baseUrl: freshUrl(), unconfirmedVersion: "error" });
+        const opp = await client.opportunities.get(OPP_ID);
+
+        expect(client.protocolVersion).toBeNull();
+        expect(opp.awards).toHaveLength(1);
+        expect(requests[0].headers.has("CG-Version")).toBe(false);
+        expect(warn).not.toHaveBeenCalled();
+      }
+    );
+
+    it("warns once by default when the served version isn't the latest", async () => {
+      legacyServer("0.5.0");
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const client = new VersionedClient({ baseUrl: freshUrl() });
+
+      await client.opportunities.get(OPP_ID);
+      await client.opportunities.get(OPP_ID);
+
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toContain("0.5.0");
+    });
+
+    it("forVersion on an unpinned client pins without the unpinned warning", async () => {
+      const requests = legacyServer("0.4.0");
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      const pinned = new VersionedClient({ baseUrl: freshUrl() }).forVersion("0.4");
+      await pinned.opportunities.get(OPP_ID);
+
+      expect(requests[0].headers.get("CG-Version")).toBe("0.4.0");
+      expect(warn).not.toHaveBeenCalled();
     });
 
     it.each([undefined, "0.5.0", "not-a-version"])(

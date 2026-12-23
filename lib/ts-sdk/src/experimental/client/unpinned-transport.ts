@@ -1,5 +1,5 @@
 /**
- * Base client behind the unpinned view that `VersionedClient.negotiate()` returns.
+ * Base client behind an unpinned `VersionedClient`.
  */
 
 import type { AuthMethod } from "../../client/auth.js";

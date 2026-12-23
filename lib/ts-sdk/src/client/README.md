@@ -327,6 +327,8 @@ const results = await client.opportunities.search({
 
 Every resource method throws an `ApiError` when the API answers with a non-2xx status. It carries the `status`, the response `headers`, and `error`, the parsed [error body](../schemas/README.md#generic-response-schemas) when the response matched `ErrorSchema`. When `error` is present, `err.error.status` is always the HTTP status of the response, even when the body's own `status` is missing or different. A body that isn't a JSON error envelope, such as a proxy's HTML page, leaves `error` undefined and puts the raw text, or the status text, in `message`.
 
+They also throw an `ApiError` when a 2xx response's body isn't valid JSON, such as a sign-in page or an empty body. Its `status` is the 2xx status, `error` is undefined, and `message` names the status and `Content-Type` but never includes the body. A 2xx JSON body that doesn't match the schema throws a `ZodError` instead.
+
 ```ts
 import { ApiError } from "@common-grants/sdk/client";
 
@@ -411,7 +413,7 @@ const client = new Client({
 });
 ```
 
-To see which versions the API serves before pinning one, call `getVersions()`. It reads `GET /common-grants/versions` and returns the parsed [discovery document](../schemas/README.md#version-discovery), or `null` when the API doesn't publish one (a 404 means it serves a single version it doesn't advertise).
+To see which versions the API serves before pinning one, call `getVersions()`. It reads `GET /common-grants/versions` and returns the parsed [discovery document](../schemas/README.md#version-discovery), or `null` when the API doesn't publish one (a 404 means it serves a single version it doesn't advertise). Any other error status, or a 2xx body that isn't JSON, throws an `ApiError`.
 
 ```ts
 const discovery = await client.getVersions();
@@ -440,11 +442,13 @@ const found = await client.opportunities.search({ query: "education" });
 const latest = await client.forVersion("0.6.0").opportunities.get(opp.id); // typed as v0.6 OpportunityDetails
 ```
 
-- `protocolVersion` accepts `"0.4"`, `"0.5"`, or `"0.6"`, with or without a patch (`"0.5"` and `"0.5.0"` match the same version). It defaults to the latest supported version, `0.6.0`, and does not read `CG_API_VERSION`.
-- The client sends the version as `CG-Version` (normalized to `MAJOR.MINOR.0`, also exposed as `client.protocolVersion`) and parses with the matching [experimental schemas](../schemas/README.md#experimental-versioned-opportunity-schemas). Return types follow the version you pass.
-- `client.forVersion(version)` returns a client for another version with the same config and auth, and leaves the original unchanged.
+- `protocolVersion` accepts `"0.4"`, `"0.5"`, or `"0.6"`, with or without a patch (`"0.5"` and `"0.5.0"` match the same version). `CG_API_VERSION` is not read.
+- With a `protocolVersion`, the client sends it as `CG-Version` (normalized to `MAJOR.MINOR.0`, also exposed as `client.protocolVersion`) and parses with the matching [experimental schemas](../schemas/README.md#experimental-versioned-opportunity-schemas). Return types follow the version you pass.
+- Without a `protocolVersion`, the client is unpinned: it sends no `CG-Version`, `client.protocolVersion` is `null`, and it parses with the latest supported schemas, `0.6.0`. A response without `CG-Version-Served` is read silently. One served at another major or minor version is still parsed, with one warning per base URL and served version.
+- As a type, `VersionedClient` with no type argument means an unpinned client, the same as `UnpinnedClient`. Write `VersionedClient<"0.6.0">` for a pinned one.
+- `client.forVersion(version)` returns a client pinned to another version with the same config and auth, and leaves the original unchanged.
 - `client.getVersions()` reads the discovery document, as on `Client`.
-- `await client.negotiate()` reads the discovery document and returns a client for the newest version that both the SDK supports and the API lists, matched on major and minor. It throws `VersionNegotiationError` when nothing overlaps; `serverVersions` and `supportedVersions` say why. When the API has no discovery document (404), it returns an `UnpinnedClient` instead. Check `protocolVersion` on the result to narrow its types:
+- `await client.negotiate()` reads the discovery document and returns a client for the newest version that both the SDK supports and the API lists, matched on major and minor. It throws `VersionNegotiationError` when nothing overlaps; `serverVersions` and `supportedVersions` say why. When the API has no discovery document (404), it returns an `UnpinnedClient` instead, even from a pinned client. Check `protocolVersion` on the result to narrow its types:
 
   ```ts
   const scoped = await client.negotiate();
@@ -455,9 +459,17 @@ const latest = await client.forVersion("0.6.0").opportunities.get(opp.id); // ty
   }
   ```
 
-- An `UnpinnedClient` has the same config, auth, and methods, but sends no `CG-Version` (`CG_API_VERSION` is not read either) and parses with the latest supported schemas. A response without `CG-Version-Served` is read silently, whatever `unconfirmedVersion` says. One served at another major or minor version is still parsed, with one warning per base URL and served version.
+  `negotiate()` checks only the top-level `versions` list. A route with its own entry under `operations` may not serve the negotiated version; calling it then throws `VersionUnsupportedError`, whose `supported` lists the versions that route does serve. To target such a route, read its entry from `getVersions()` and pin a literal version:
 
-- An unsupported version throws at construction or from `forVersion`, listing the supported ones. Version errors, `UnconfirmedVersionError`, and `unconfirmedVersion` and `onVersionLifecycle` behave as described above.
+  ```ts
+  const discovery = await client.getVersions();
+  const search = discovery?.operations?.["POST /common-grants/opportunities/search"];
+  if (search?.versions.includes("0.4.0")) {
+    const found = await client.forVersion("0.4.0").opportunities.search({ query: "education" });
+  }
+  ```
+
+- An unsupported version throws at construction or from `forVersion`, listing the supported ones. On a pinned client, version errors, `UnconfirmedVersionError`, and `unconfirmedVersion` behave as described above. `unconfirmedVersion` has no effect while the client is unpinned, but still applies to the clients `forVersion()` and `negotiate()` pin from it. `onVersionLifecycle` applies to both.
 - `get`, `list`, and `search` follow the stable resource: `get` throws on a response that doesn't parse, while `list` and `search` auto-paginate unless `page` is set and put rows that don't parse in `errors` (unless `onParseError: "throw"` is set). `search` takes the same flat `filters` bag and throws `FilterError` on an invalid value before sending the request.
 
 ### Low-level HTTP methods

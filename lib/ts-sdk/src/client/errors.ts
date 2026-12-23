@@ -42,12 +42,17 @@ export function withHttpStatus(body: unknown, status: number): unknown {
 // =============================================================================
 
 /**
- * Thrown when the API answers with a non-2xx status.
+ * Thrown when the API answers with a non-2xx status, or with a 2xx status and a
+ * body that isn't valid JSON.
  *
  * Branch on `status`; read `error` for the parsed `ErrorSchema` body when the
  * response carried one. A body that isn't a JSON error envelope, such as a
  * proxy's HTML page, leaves `error` undefined and puts the raw text (or the
  * status text) in `message`.
+ *
+ * For a 2xx response whose body isn't valid JSON, `status` is that 2xx status,
+ * `error` is undefined, and `message` names the status and `Content-Type` but
+ * never quotes the body, which could hold grant or applicant data.
  *
  * @example
  * ```ts
@@ -99,6 +104,29 @@ export class ApiError extends Error {
     const statusLine = detail ? `${response.status} ${detail}` : `${response.status}`;
     const message = context ? `${context}: ${statusLine}` : statusLine;
     return new ApiError(response.status, response.headers, error, message);
+  }
+}
+
+/**
+ * Parses a 2xx response body as JSON, throwing an `ApiError` when it isn't. The
+ * message never includes body text, which could hold grant or applicant data.
+ *
+ * @param response - The successful response; its body is consumed
+ * @param context - Message prefix, e.g. `"Failed to get opportunity 123"`
+ *
+ * @internal
+ */
+export async function parseJson(response: Response, context: string): Promise<unknown> {
+  // Read outside the try, so a failed read isn't reported as invalid JSON
+  const text = await response.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    const contentType = response.headers.get("content-type")?.trim();
+    const received = `HTTP ${response.status}${contentType ? `, Content-Type: ${contentType}` : ""}`;
+    const suffix = text.trim() ? "" : ", got empty body";
+    const message = `${context}: expected JSON response (${received})${suffix}`;
+    throw new ApiError(response.status, response.headers, undefined, message);
   }
 }
 
@@ -279,18 +307,18 @@ export class UnconfirmedVersionError extends Error {
 }
 
 /**
- * Thrown by `negotiate()` when the API's discovery document lists no version the
- * SDK supports.
+ * Thrown by `negotiate()` when the API's discovery document lists no top-level
+ * version the SDK supports.
  */
 export class VersionNegotiationError extends Error {
   constructor(
-    /** The versions the API lists */
+    /** The top-level versions the API lists */
     public readonly serverVersions: readonly string[],
     /** The versions the SDK supports */
     public readonly supportedVersions: readonly string[]
   ) {
     super(
-      `Cannot negotiate a protocol version: the API serves ${serverVersions.join(", ")} ` +
+      `Cannot negotiate a protocol version: the API lists ${serverVersions.join(", ")} ` +
         `and the SDK supports ${supportedVersions.join(", ")}.`
     );
     this.name = "VersionNegotiationError";
