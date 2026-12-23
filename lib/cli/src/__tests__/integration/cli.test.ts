@@ -16,16 +16,6 @@ describe("CLI Integration Tests", () => {
     });
   });
 
-  describe("init command", () => {
-    it("should list templates", async () => {
-      const { stdout } = await execAsync(`${CLI_PATH} init --list`);
-      expect(stdout).toContain("Available templates:");
-      expect(stdout).toContain("grants-api");
-      expect(stdout).toContain("custom-fields");
-      expect(stdout).toContain("minimal-api");
-    });
-  });
-
   describe("preview command", () => {
     it("should validate preview UI option", async () => {
       await expect(execAsync(`${CLI_PATH} preview spec.tsp --ui invalid`)).rejects.toThrow(

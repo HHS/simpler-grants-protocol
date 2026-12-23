@@ -7,7 +7,7 @@ import * as fs from "fs";
  * Reads the `bin` field of `@typespec/compiler/package.json` instead of resolving
  * `.bin/tsp`, because pnpm writes `.bin/tsp` as a shell shim that `node` can't run.
  * This allows us to provide a thin wrapper around `tsp` commands
- * like `tsp init` and `tsp compile` that we want to call from the CLI.
+ * like `tsp compile` that we want to call from the CLI.
  *
  * The compiler is resolved from the CLI's own install on purpose: its `tsp` runner
  * hands off to the project's local compiler when one exists, so anchoring the lookup
