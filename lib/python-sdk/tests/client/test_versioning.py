@@ -19,6 +19,7 @@ from common_grants_sdk.client import (
 )
 
 from common_grants_sdk.schemas import VersionDiscovery
+from common_grants_sdk.schemas.pydantic.responses import Error
 
 from tests.schemas.discovery_fixtures import FULL_EXAMPLE, OPERATIONS_EXAMPLE
 
@@ -444,6 +445,9 @@ class TestGetVersions:
         client, _ = make_client(lambda r: httpx.Response(500, json=body))
         with pytest.raises(APIError) as exc_info:
             client.get_versions()
+        assert exc_info.value.status == 500
+        assert exc_info.value.message == "Boom"
+        assert exc_info.value.error is not None
         assert exc_info.value.error.status == 500
 
     def test_invalid_payload_raises_validation_error(self, make_client):
@@ -498,6 +502,10 @@ class TestVersionErrorSubclasses:
         assert err.status == status
         assert err.headers is not None
         assert err.headers["X-Request-Id"] == "req-9"
+        assert isinstance(err.error, Error)
+        assert err.error.status == status
+        assert err.message == "Version 0.4.0 is not supported"
+        assert err.error.message == "Version error"
 
     def test_retired_is_unsupported(self, make_client):
         """VersionRetiredError is caught by ``except VersionUnsupportedError``."""

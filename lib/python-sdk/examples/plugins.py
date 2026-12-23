@@ -26,6 +26,7 @@ from common_grants_sdk.extensions import (
     build_transforms,
     define_plugin,
     schema,
+    transform_schema,
     validate_into,
 )
 from common_grants_sdk.schemas.pydantic.models import OpportunityBase
@@ -386,6 +387,73 @@ grants_gov = define_plugin(
 )
 
 
+# --- Scenario 6: transform-only slots (Organization, Competition) -------------
+#
+# Organization and Competition have no registered extensible schema and no custom
+# fields, so the author supplies both models. ``transform_schema`` validates
+# to_common output into the common model and from_common output into the source,
+# so the transforms return a plain ``TransformResult`` without ``validate_into``.
+
+
+class LegacyOrganization(BaseModel):
+    """A source system's organization record."""
+
+    org_name: str
+
+
+class CommonOrganization(BaseModel):
+    """The common organization shape this plugin maps to."""
+
+    name: str
+
+
+class LegacyCompetition(BaseModel):
+    """A source system's competition record."""
+
+    comp_title: str
+
+
+class CommonCompetition(BaseModel):
+    """The common competition shape this plugin maps to."""
+
+    title: str
+
+
+def org_to_common(org: LegacyOrganization) -> TransformResult[CommonOrganization]:
+    return TransformResult(result=CommonOrganization(name=org.org_name), errors=[])
+
+
+def org_from_common(org: CommonOrganization) -> TransformResult[LegacyOrganization]:
+    return TransformResult(result=LegacyOrganization(org_name=org.name), errors=[])
+
+
+def comp_to_common(comp: LegacyCompetition) -> TransformResult[CommonCompetition]:
+    return TransformResult(result=CommonCompetition(title=comp.comp_title), errors=[])
+
+
+def comp_from_common(comp: CommonCompetition) -> TransformResult[LegacyCompetition]:
+    return TransformResult(result=LegacyCompetition(comp_title=comp.title), errors=[])
+
+
+transform_slots = define_plugin(
+    PluginSchemas(
+        Organization=transform_schema(
+            source_schema=LegacyOrganization,
+            common_schema=CommonOrganization,
+            to_common=org_to_common,
+            from_common=org_from_common,
+        ),
+        Competition=transform_schema(
+            source_schema=LegacyCompetition,
+            common_schema=CommonCompetition,
+            to_common=comp_to_common,
+            from_common=comp_from_common,
+        ),
+    ),
+    meta=PluginMeta(name="transform-slots", source_system="legacy-system"),
+)
+
+
 # --- Consumer side: validate each plugin in this same file --------------------
 #
 # Consumers use non-optional dot access on ``plugin.schemas.Opportunity``. The
@@ -533,6 +601,45 @@ def main() -> None:
         "from_common -> validated source instance",
         native["data"]["opportunity_title"] == "Research into conservation techniques",
     )
+
+    # Scenario 6 -- transform-only Organization and Competition slots
+    print("Scenario 6 -- transform-only Organization and Competition slots")
+    org_slot = transform_slots.schemas.Organization
+    assert_type(org_slot.source_schema, type[LegacyOrganization])
+    assert_type(org_slot.common_schema, type[CommonOrganization])
+    assert_type(
+        org_slot.to_common,
+        Callable[[LegacyOrganization], TransformResult[CommonOrganization]],
+    )
+    assert_type(
+        org_slot.from_common,
+        Callable[[CommonOrganization], TransformResult[LegacyOrganization]],
+    )
+    res6 = org_slot.to_common(LegacyOrganization(org_name="Acme Foundation"))
+    _check("organization: no transform errors", not res6.errors)
+    _check("organization: name mapped", res6.result.name == "Acme Foundation")
+    back6 = org_slot.from_common(res6.result)
+    _check(
+        "organization: from_common round-trips",
+        back6.result.org_name == "Acme Foundation",
+    )
+
+    comp_slot = transform_slots.schemas.Competition
+    assert_type(comp_slot.source_schema, type[LegacyCompetition])
+    assert_type(comp_slot.common_schema, type[CommonCompetition])
+    assert_type(
+        comp_slot.to_common,
+        Callable[[LegacyCompetition], TransformResult[CommonCompetition]],
+    )
+    assert_type(
+        comp_slot.from_common,
+        Callable[[CommonCompetition], TransformResult[LegacyCompetition]],
+    )
+    res7 = comp_slot.to_common(LegacyCompetition(comp_title="Round 1"))
+    _check("competition: no transform errors", not res7.errors)
+    _check("competition: title mapped", res7.result.title == "Round 1")
+    back7 = comp_slot.from_common(res7.result)
+    _check("competition: from_common round-trips", back7.result.comp_title == "Round 1")
 
 
 if __name__ == "__main__":

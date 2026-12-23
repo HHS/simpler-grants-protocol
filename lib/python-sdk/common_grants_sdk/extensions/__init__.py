@@ -14,8 +14,10 @@ from .schema import (
     PluginDefinitionError,
     SchemaOnly,
     SchemaWithTransforms,
+    TransformOnlySchema,
     resolve_custom_field_specs,
     schema,
+    transform_schema,
     validate_into,
 )
 from .specs import (
@@ -26,6 +28,7 @@ from .specs import (
 )
 from .transforms import build_transforms
 from .types import (
+    TRANSFORM_SLOT_NAMES,
     FilterError,
     Handler,
     MigrationCode,
@@ -35,10 +38,12 @@ from .types import (
     ResourceRoutes,
     TransformError,
     TransformResult,
+    TransformSlotName,
 )
 
 __all__ = [
     "EXTENSIBLE_SCHEMA_MAP",
+    "TRANSFORM_SLOT_NAMES",
     "ConflictStrategy",
     "CustomField",
     "CustomFieldSet",
@@ -56,11 +61,14 @@ __all__ = [
     "SchemaOnly",
     "SchemaWithTransforms",
     "TransformError",
+    "TransformOnlySchema",
     "TransformResult",
+    "TransformSlotName",
     "build_transforms",
     "define_plugin",
     "resolve_custom_field_specs",
     "schema",
+    "transform_schema",
     "validate_into",
     # Custom filters
     "FilterError",

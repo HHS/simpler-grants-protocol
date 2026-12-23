@@ -31,6 +31,13 @@ MigrationCode = Literal[
 # Type aliases
 Handler = Callable[[Any, Any], Any]
 
+# Plugin schema slots that carry transforms only. These models have no registered
+# extensible schema and no custom-field extension point, so the author supplies the
+# common schema alongside the source schema and both transform directions. They let
+# migration steps (ADR 0034) declare objects outside ``EXTENSIBLE_SCHEMA_MAP``.
+TransformSlotName = Literal["Organization", "Competition"]
+TRANSFORM_SLOT_NAMES: tuple[TransformSlotName, ...] = ("Organization", "Competition")
+
 # Custom-filter registration is a typed carrier: an author writes
 # ``PluginRoutes(opportunities=ResourceRoutes(search=OppSearchFilters))`` where the
 # ``search`` slot holds the filter TypedDict class directly. A misspelled

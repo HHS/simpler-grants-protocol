@@ -226,7 +226,8 @@ class TestOpportunityGet:
 
         with pytest.raises(APIError) as exc_info:
             client.opportunities.get(opp_id)
-        assert exc_info.value.error.status == 404
+        assert exc_info.value.status == 404
+        assert exc_info.value.error is not None
 
     def test_get_opportunity_401(self, client, mock_httpx_client):
         """Test getting an opportunity with authentication error."""
@@ -245,7 +246,8 @@ class TestOpportunityGet:
 
         with pytest.raises(APIError) as exc_info:
             client.opportunities.get(opp_id)
-        assert exc_info.value.error.status == 401
+        assert exc_info.value.status == 401
+        assert exc_info.value.error is not None
 
     def test_get_opportunity_500(self, client, mock_httpx_client):
         """Test getting an opportunity with server error."""
@@ -264,7 +266,8 @@ class TestOpportunityGet:
 
         with pytest.raises(APIError) as exc_info:
             client.opportunities.get(opp_id)
-        assert exc_info.value.error.status == 500
+        assert exc_info.value.status == 500
+        assert exc_info.value.error is not None
 
     def test_get_opportunity_invalid_response(self, client, mock_httpx_client):
         """Test getting an opportunity with invalid response format."""
@@ -288,8 +291,10 @@ class TestOpportunityGet:
 
         with pytest.raises(APIError) as exc_info:
             client.opportunities.get(opp_id)
-        assert exc_info.value.error.status == 0
-        assert "Connection error" in exc_info.value.error.message
+        assert exc_info.value.status == 0
+        assert exc_info.value.headers is None
+        assert exc_info.value.error is None
+        assert "Connection error" in exc_info.value.message
 
 
 class TestOpportunityList:
@@ -468,7 +473,8 @@ class TestOpportunityList:
 
         with pytest.raises(APIError) as exc_info:
             client.opportunities.list(page=1)
-        assert exc_info.value.error.status == 404
+        assert exc_info.value.status == 404
+        assert exc_info.value.error is not None
 
     def test_list_opportunities_401(self, client, mock_httpx_client):
         """Test listing opportunities with authentication error."""
@@ -486,7 +492,8 @@ class TestOpportunityList:
 
         with pytest.raises(APIError) as exc_info:
             client.opportunities.list(page=1)
-        assert exc_info.value.error.status == 401
+        assert exc_info.value.status == 401
+        assert exc_info.value.error is not None
 
     def test_list_opportunities_validation_error(self, client, mock_httpx_client):
         """Test listing opportunities with validation error."""
@@ -508,8 +515,10 @@ class TestOpportunityList:
 
         with pytest.raises(APIError) as exc_info:
             client.opportunities.list(page=1)
-        assert exc_info.value.error.status == 0
-        assert "Connection error" in exc_info.value.error.message
+        assert exc_info.value.status == 0
+        assert exc_info.value.headers is None
+        assert exc_info.value.error is None
+        assert "Connection error" in exc_info.value.message
 
     def test_list_all_opportunities_single_page(
         self, client, mock_httpx_client, sample_list_response
@@ -716,7 +725,8 @@ class TestOpportunityList:
 
         with pytest.raises(APIError) as exc_info:
             client.opportunities.list(page=None)
-        assert exc_info.value.error.status == 500
+        assert exc_info.value.status == 500
+        assert exc_info.value.error is not None
 
     def test_list_all_opportunities_error_on_subsequent_page(
         self, client, mock_httpx_client, sample_opportunity_data
@@ -760,7 +770,8 @@ class TestOpportunityList:
 
         with pytest.raises(APIError) as exc_info:
             client.opportunities.list(page=None)
-        assert exc_info.value.error.status == 500
+        assert exc_info.value.status == 500
+        assert exc_info.value.error is not None
 
 
 class TestOpportunitySearch:
@@ -1167,7 +1178,8 @@ class TestOpportunitySearch:
             client.opportunities.search(
                 search="local", status=[OppStatusOptions.OPEN], page=1
             )
-        assert exc_info.value.error.status == 404
+        assert exc_info.value.status == 404
+        assert exc_info.value.error is not None
 
     def test_search_opportunities_401(self, client, mock_httpx_client):
         """Test searching opportunities with authentication error."""
@@ -1187,7 +1199,8 @@ class TestOpportunitySearch:
             client.opportunities.search(
                 search="local", status=[OppStatusOptions.OPEN], page=1
             )
-        assert exc_info.value.error.status == 401
+        assert exc_info.value.status == 401
+        assert exc_info.value.error is not None
 
     def test_search_opportunities_validation_error(self, client, mock_httpx_client):
         """Test searching opportunities with validation error."""
@@ -1215,8 +1228,10 @@ class TestOpportunitySearch:
             client.opportunities.search(
                 search="local", status=[OppStatusOptions.OPEN], page=1
             )
-        assert exc_info.value.error.status == 0
-        assert "Connection error" in exc_info.value.error.message
+        assert exc_info.value.status == 0
+        assert exc_info.value.headers is None
+        assert exc_info.value.error is None
+        assert "Connection error" in exc_info.value.message
 
     def test_search_all_opportunities_single_page(
         self, client, mock_httpx_client, sample_search_response
@@ -1436,7 +1451,8 @@ class TestOpportunitySearch:
             client.opportunities.search(
                 search="local", status=[OppStatusOptions.OPEN], page=None
             )
-        assert exc_info.value.error.status == 500
+        assert exc_info.value.status == 500
+        assert exc_info.value.error is not None
 
     def test_search_date_filter_body_is_json_serializable(
         self, client, mock_httpx_client, sample_search_response

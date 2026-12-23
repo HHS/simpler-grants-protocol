@@ -1,5 +1,5 @@
 RUNTIME_PREFIX := poetry run
-.PHONY: install format lint test build check-format check-lint check-types check-fixtures check-award-fixtures check-migration-fixtures check-award-schema check-opportunity-schema check-discovery-schema check-versioned-opportunity-schema checks
+.PHONY: install format lint test build check-format check-lint check-types check-fixtures check-award-fixtures check-slot-fixtures check-migration-fixtures check-award-schema check-opportunity-schema check-discovery-schema check-versioned-opportunity-schema checks
 
 install:
 	poetry install
@@ -45,6 +45,16 @@ check-award-fixtures:
 		echo "award negative fixtures OK: $$actual/$$expected expected pyright errors"; \
 	else \
 		echo "award negative fixtures MISMATCH: expected $$expected pyright errors, got $$actual"; \
+		exit 1; \
+	fi
+
+check-slot-fixtures:
+	@expected=$$(grep -c 'EXPECT-ERROR' examples/typed_plugin_slots_failures.py); \
+	actual=$$($(RUNTIME_PREFIX) pyright -p pyrightconfig.slots-fixtures.json --outputjson | $(RUNTIME_PREFIX) python -c 'import json,sys; print(json.load(sys.stdin)["summary"]["errorCount"])'); \
+	if [ "$$actual" -eq "$$expected" ]; then \
+		echo "slot negative fixtures OK: $$actual/$$expected expected pyright errors"; \
+	else \
+		echo "slot negative fixtures MISMATCH: expected $$expected pyright errors, got $$actual"; \
 		exit 1; \
 	fi
 
@@ -94,4 +104,4 @@ check-versioned-opportunity-schema:
 	$(RUNTIME_PREFIX) python -m tests.schemas.versioned_opportunity_fixtures "$$cases" && \
 	node scripts/check-versioned-opportunity-fixtures.mjs --openapi-dir $(OPENAPI_DIR) --fixtures "$$cases"
 
-checks: check-format check-lint check-types check-fixtures check-award-fixtures check-migration-fixtures
+checks: check-format check-lint check-types check-fixtures check-award-fixtures check-slot-fixtures check-migration-fixtures
