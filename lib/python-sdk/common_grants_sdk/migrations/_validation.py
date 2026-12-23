@@ -358,7 +358,7 @@ def _same(left: Any, right: Any, by: Callable[[Any], Any]) -> bool:
     """Whether two values match when everything in them is compared ``by``.
 
     ``repr`` tells apart values that are equal but written differently, such as one
-    time in two time zones. Models match if they have the same class.
+    time in two time zones.
     """
     if type(left) is not type(right):
         return False
@@ -372,7 +372,7 @@ def _same(left: Any, right: Any, by: Callable[[Any], Any]) -> bool:
         )
     if type(left) in (set, frozenset):
         return set(map(by, left)) == set(map(by, right))
-    return isinstance(left, BaseModel) or by(left) == by(right)
+    return left is right or by(left) == by(right)
 
 
 def _without_models(

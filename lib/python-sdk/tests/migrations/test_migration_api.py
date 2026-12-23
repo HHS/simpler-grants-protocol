@@ -80,6 +80,7 @@ from common_grants_sdk.migrations import (
     Resolvers,
     chain_migrations,
     define_migration,
+    format_path,
     with_migration,
 )
 from common_grants_sdk.migrations._paths import (
@@ -3392,3 +3393,59 @@ def test_models_in_a_deque_are_checked_and_converted() -> None:
 
     whole = Queue(parts=deque([part], maxlen=3))
     assert _object_step(schema, schema, _same).to_common(whole).result is whole
+
+
+@pytest.mark.parametrize(
+    ("segments", "path"),
+    [
+        (("identifiers", "org:us:ein", "allIds"), 'identifiers["org:us:ein"].allIds'),
+        (("forms", 0, "title"), "forms[0].title"),
+        (("a:b", "c"), '["a:b"].c'),
+        (("$schema",), "$schema"),
+        ((), ""),
+    ],
+)
+def test_format_path(segments: tuple[str | int, ...], path: str) -> None:
+    assert format_path(segments) == path
+
+
+@pytest.mark.parametrize("key", ["formA", "SF-424"])
+def test_loss_reported_with_format_path_is_listed_once(key: str) -> None:
+    class Forms(BaseModel):
+        forms: dict[str, _Part]
+
+    reported = TransformError(
+        "no title",
+        code="migration.unresolved",
+        path=format_path(["forms", key, "title"]),
+    )
+    out = _object_step(
+        OrgV3,
+        Forms,
+        lambda record, context=None: TransformResult({"forms": {key: {}}}, [reported]),
+    ).to_common({"name": "A"})
+    assert out.errors == [reported]
+
+
+def test_model_set_on_a_model_is_normalized_by_its_field() -> None:
+    class Holder(BaseModel):
+        part: _Part
+        parts: list[_Part] = []
+
+        @field_validator("part")
+        @classmethod
+        def _upper(cls, value: _Part) -> _Part:
+            return _Part(title=value.title.upper())
+
+        @field_validator("parts")
+        @classmethod
+        def _all_upper(cls, value: list[_Part]) -> list[_Part]:
+            return [_Part(title=part.title.upper()) for part in value]
+
+    step = _object_step(Holder, Holder, _same)
+    built = Holder(part=_Part(title="a"), parts=[_Part(title="b")])
+    assert step.to_common(built).result is built
+    for update in ({"part": _Part(title="a")}, {"parts": [_Part(title="b")]}):
+        out = step.to_common(built.model_copy(update=update))
+        assert out.errors == []
+        assert out.result == built

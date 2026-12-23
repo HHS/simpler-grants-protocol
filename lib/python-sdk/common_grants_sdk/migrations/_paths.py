@@ -287,6 +287,17 @@ def format_validation_path(loc: Sequence[str | int], model: Any) -> str:
             current = _model_extra_type(tp)
         else:
             current = _element_type(tp, raw)
+    return format_path(segments)
+
+
+def format_path(segments: Iterable[str | int]) -> str:
+    """Join wire-name segments in the ADR 0034 format.
+
+    ``("forms", "forms", "main", "title")`` gives ``forms.forms.main.title``;
+    a key that isn't identifier-safe is bracketed, so ``"a:b"`` in its place gives
+    ``forms.forms["a:b"].title``. Steps use it for the paths of the losses they
+    report, so that a reported loss suppresses the matching validation failure.
+    """
     path = ""
     for seg in segments:
         path += _segment(seg, not path)

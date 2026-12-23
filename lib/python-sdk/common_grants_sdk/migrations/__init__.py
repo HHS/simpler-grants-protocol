@@ -16,8 +16,8 @@ one version to either end of a chain::
     out = step.schemas.Competition.to_common(record, MigrationContext(...))
 
 Steps report lost data as ``TransformError`` entries with a ``MigrationCode`` and
-an ADR 0034 path such as ``identifiers["org:us:ein"].allIds``; they never raise
-for data problems.
+an ADR 0034 path such as ``identifiers["org:us:ein"].allIds``, which ``format_path``
+builds; they never raise for data problems.
 """
 
 from ..extensions.types import MigrationCode
@@ -29,6 +29,7 @@ from ._api import (
     define_migration,
     with_migration,
 )
+from ._paths import format_path
 from ._types import (
     MigrationChainError,
     MigrationContext,
@@ -57,5 +58,6 @@ __all__ = [
     "Resolvers",
     "chain_migrations",
     "define_migration",
+    "format_path",
     "with_migration",
 ]
