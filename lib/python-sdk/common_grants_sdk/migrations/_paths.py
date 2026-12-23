@@ -118,7 +118,7 @@ def _element_type(tp: Any) -> Any:
     if isinstance(origin, type):
         if issubclass(origin, Mapping) and len(args) == 2:
             return args[1]
-        if issubclass(origin, (Sequence, Iterable)) and args:
+        if issubclass(origin, Iterable) and args:
             return args[0]
     return None
 

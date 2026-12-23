@@ -2884,3 +2884,34 @@ def test_added_resolver_does_not_take_an_error_without_a_path() -> None:
         (None, None),
         ("org-1", boom),
     ]
+
+
+def test_empty_plugin_result_with_a_warning_still_migrates() -> None:
+    warning = TransformError("no usable name", path="legal_name")
+    plugin: Any = Plugin(
+        schemas=StubSchemas(
+            _SourceEntry(lambda record: TransformResult({}, [warning]), _src_from_v3)
+        ),
+        routes=PluginRoutes(),
+        meta=PluginMeta(name="acme", source_system="acme"),
+        protocol_version="0.3.0",
+    )
+
+    class AllOptional(BaseModel):
+        name: Optional[str] = None
+
+    step = define_migration(
+        from_version="0.3.0",
+        to_version="0.4.0",
+        schemas={
+            "Organization": MigrationObjectInput(
+                from_schema=AllOptional,
+                to_schema=AllOptional,
+                upgrade=identity,
+                downgrade=identity,
+            )
+        },
+    )
+    out = with_migration(plugin, step).Organization.to_common({})
+    assert out.result == AllOptional()
+    assert out.errors == [warning]

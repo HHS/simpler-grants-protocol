@@ -64,7 +64,13 @@ class MigrationTransform(Protocol[InT, OutT]):
 
 @dataclass(frozen=True)
 class MigrationObjectInput(Generic[FromT, ToT]):
-    """One object a step declares: the schema on each side and both directions."""
+    """One object a step declares: the schema on each side and both directions.
+
+    A model given to or returned by a step has its contents validated again, since it
+    may have been changed after it was built. So a schema's validators must accept
+    their own output. If one can't (it decodes a string, say), pass and return a
+    ``dict`` instead.
+    """
 
     from_schema: type[FromT]
     to_schema: type[ToT]

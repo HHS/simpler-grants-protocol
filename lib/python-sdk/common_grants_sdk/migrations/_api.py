@@ -424,13 +424,13 @@ def _call_plugin(
 
     A crash returns an empty result (as ``extensions/transforms.py`` does), marked
     so ``_then`` stops instead of handing a foreign record to a migration step.
-    ``build_transforms`` catches its own crashes, so errors with an empty result
-    count as one too.
+    ``build_transforms`` catches its own crashes, so an empty result with an error
+    that has a ``cause`` counts as one too.
     """
     try:
         out = fn(record)
         errors = list(out.errors)
-        if errors and out.result == {}:
+        if out.result == {} and any(e.cause is not None for e in errors):
             return _PluginCrash(result={}, errors=errors)
         return out
     except Exception as exc:
