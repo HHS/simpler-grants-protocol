@@ -102,9 +102,9 @@ def _attach_resolver_failures(
     failure, raising or ``None``-returning, pairs with one unpaired
     ``migration.unresolved`` error the step reported: first one whose
     ``source_value`` is the lookup key, then one at the path the resolver fills,
-    nested or not, whatever its ``source_value`` (a step may report the raw ID it
-    parsed the key from), then, in order, the next one with no ``source_value``. Any other error
-    is about something else and is never paired. A paired error is replaced in
+    nested or not, unless its ``source_value`` is another ID, then, in order, the
+    next one with no ``source_value``. Any other error is about something else and
+    is never paired. A paired error is replaced in
     ``errors`` by a copy with the raised exception, if any, as ``cause``, and so is
     every further error reported for the same key. A failure left without a step
     error gets a synthesized one, so a failed lookup is never silent.
@@ -145,7 +145,14 @@ def _attach_resolver_failures(
     for failure in leftover:
         path = _RESOLVER_PATHS.get(failure.name)
         match = next(
-            (e for e in unpaired if path and f".{e.path}".endswith(f".{path}")), None
+            (
+                e
+                for e in unpaired
+                if path
+                and f".{e.path}".endswith(f".{path}")
+                and not _is_uuid(e.source_value)
+            ),
+            None,
         ) or next((e for e in unpaired if e.source_value is None), None)
         if match is not None:
             unpaired.remove(match)
@@ -183,6 +190,14 @@ def _set_cause(
     copied.cause = exc
     index = next(i for i, e in enumerate(errors) if e is error)
     errors[index] = copied
+
+
+def _is_uuid(value: Any) -> bool:
+    try:
+        UUID(str(value))
+    except Exception:
+        return False
+    return True
 
 
 def _same_key(value: Any, key: Any) -> bool:
@@ -230,6 +245,46 @@ def _parse_errors(exc: ValidationError, model: type[Any]) -> list[TransformError
         error.schema = model
         errors.append(error)
     return errors
+
+
+def _revalidate(record: Any, model: type[Any]) -> Any:
+    """``record`` validated into ``model``, including any models it holds."""
+    parsed = model.model_validate(_as_input(record, model))
+    _keep_unset(parsed, record)
+    return parsed
+
+
+def _keep_unset(parsed: Any, original: Any) -> None:
+    """Mark fields unset in ``parsed`` that were unset in the ``original`` models.
+
+    Reading a model back sets its defaults explicitly. Left that way, a step that
+    looks at ``model_fields_set`` would report losing fields nobody set.
+    """
+    if parsed is original:
+        return
+    if isinstance(parsed, RootModel):
+        parsed = parsed.root
+    if isinstance(original, RootModel):
+        original = original.root
+    if isinstance(parsed, BaseModel):
+        for name, field in type(parsed).model_fields.items():
+            if isinstance(original, BaseModel):
+                if name not in type(original).model_fields:
+                    continue
+                if name not in original.model_fields_set:
+                    parsed.model_fields_set.discard(name)
+                item = original.__dict__.get(name)
+            elif isinstance(original, dict):
+                item = original.get(_read_path(field, name)[0], original.get(name))
+            else:
+                return
+            _keep_unset(parsed.__dict__.get(name), item)
+    elif isinstance(parsed, dict) and isinstance(original, dict):
+        for key, item in parsed.items():
+            _keep_unset(item, original.get(key))
+    elif isinstance(parsed, (list, tuple)) and isinstance(original, (list, tuple)):
+        for item, source in zip(parsed, original, strict=False):
+            _keep_unset(item, source)
 
 
 def _as_input(record: Any, model: type[Any]) -> Any:
@@ -286,9 +341,11 @@ def _drop_unset_nones(full: Any, set_only: Any) -> Any:
             for key, value in full.items()
             if value is not None or key in given
         }
-    if isinstance(full, list):
-        given = set_only if isinstance(set_only, list) else [None] * len(full)
-        return [_drop_unset_nones(v, g) for v, g in zip(full, given, strict=True)]
+    if type(full) in (list, tuple):
+        given = set_only if type(set_only) is type(full) else [None] * len(full)
+        return type(full)(
+            _drop_unset_nones(v, g) for v, g in zip(full, given, strict=True)
+        )
     return full
 
 
@@ -363,7 +420,7 @@ def _validate_output(
     included), and the failures not at or below a ``reported`` path.
     """
     try:
-        return model.model_validate(_as_input(raw, model)), []
+        return _revalidate(raw, model), []
     except ValidationError as exc:
         errors = _parse_errors(exc, model)
         kept = [
@@ -436,7 +493,7 @@ def run_stage(
     errors: list[TransformError] = []
     if parse_input:
         try:
-            record = stage.in_schema.model_validate(_as_input(record, stage.in_schema))
+            record = _revalidate(record, stage.in_schema)
         except Exception as exc:
             # Continue on the unparsed input; the failures carry no code.
             if not isinstance(record, stage.in_schema):

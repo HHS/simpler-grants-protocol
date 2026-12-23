@@ -28,6 +28,9 @@ class Resolvers:
     Resolvers are synchronous, so fetch what you need first and look it up during
     the migration. A resolver that raises, or returns ``None``, makes the step
     report ``migration.unresolved`` with the exception, if any, as ``cause``.
+
+    A step that reports the error itself should set ``source_value`` to the ID it
+    looked up. With several records, that is how the exception reaches the right one.
     """
 
     opportunity: Callable[[UUID], OppRef | None] | None = None

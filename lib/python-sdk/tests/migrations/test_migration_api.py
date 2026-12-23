@@ -2385,3 +2385,91 @@ def test_member_model_returned_for_a_root_model_is_checked() -> None:
             lambda record, context=None, item=item: TransformResult(item, errors=[]),
         ).to_common({"name": "A"})
         assert [e.path for e in out.errors] == paths
+
+
+class _Defaults(_Wire):
+    name: str
+    kind: Literal["d"] = "d"
+    status: str = Field("active", alias="statusCode")
+    tags: list[str] = Field(default_factory=list)
+
+
+class _DefaultsHolder(BaseModel):
+    one: _Defaults
+    many: list[_Defaults]
+    keyed: dict[str, _Defaults]
+
+
+class _OtherDefaults(_Wire):
+    name: str
+    status: str = Field("active", alias="statusCode")
+
+
+def _set_fields(holder: Any) -> list[set[str]]:
+    return [
+        m.model_fields_set for m in (holder.one, *holder.many, *holder.keyed.values())
+    ]
+
+
+def test_unset_defaults_stay_unset_when_a_model_is_validated_again() -> None:
+    seen: list[Any] = []
+
+    def step(record: Any, context: MigrationContext | None = None) -> Any:
+        seen.append(record)
+        return TransformResult(record, errors=[])
+
+    plain = _Defaults(name="A")
+    given = _Defaults.model_validate({"name": "A", "statusCode": "active"})
+    holder = _DefaultsHolder(one=plain, many=[given, plain], keyed={"k": plain})
+    out = _object_step(_DefaultsHolder, _DefaultsHolder, step).to_common(holder)
+    assert out.errors == []
+    expected = [{"name"}, {"name", "status"}, {"name"}, {"name"}]
+    assert _set_fields(seen[0]) == expected
+    assert _set_fields(out.result) == expected
+    assert _set_fields(holder) == expected
+
+
+def test_unset_defaults_stay_unset_for_models_nested_in_a_returned_dict() -> None:
+    # One target model, and one of another class that the target reads by wire name.
+    for returned in (_Defaults(name="A"), _OtherDefaults(name="A")):
+        out = _object_step(
+            OrgV3,
+            _DefaultsHolder,
+            lambda record, context=None, m=returned: TransformResult(
+                {"one": m, "many": [m], "keyed": {"k": m}}, errors=[]
+            ),
+        ).to_common({"name": "A"})
+        assert out.errors == []
+        assert _set_fields(out.result) == [{"name"}] * 3
+
+
+def test_failed_lookup_is_not_paired_with_an_error_for_another_key() -> None:
+    boom = LookupError("index offline")
+    other = UUID("00000000-0000-4000-8000-000000000009")
+    out = TestResolvers()._report(other, ["competitions[0].opportunity.title"], boom)
+    assert [(e.path, e.source_value, e.cause) for e in out.errors] == [
+        ("competitions[0].opportunity.title", other, None),
+        ("opportunity.title", OPP_ID, boom),
+    ]
+
+
+def test_unset_none_is_left_out_of_models_in_a_tuple() -> None:
+    class OldItem(BaseModel):
+        name: str
+        note: Optional[str] = None
+
+    class NewItem(BaseModel):
+        name: str
+        note: str = "default"
+
+    class OldBox(BaseModel):
+        items: tuple[OldItem, ...]
+
+    class NewBox(BaseModel):
+        items: tuple[NewItem, ...]
+
+    out = _object_step(
+        OldBox, NewBox, lambda record, context=None: TransformResult(record, errors=[])
+    ).to_common(OldBox(items=(OldItem(name="A"),)))
+    assert out.errors == []
+    assert out.result == NewBox(items=(NewItem(name="A"),))
