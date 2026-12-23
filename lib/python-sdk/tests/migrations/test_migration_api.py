@@ -13,6 +13,7 @@ import pickle
 import typing
 import warnings
 from dataclasses import dataclass, replace
+from decimal import Decimal
 from typing import Annotated, Any, Literal, Optional, Union
 from uuid import UUID, uuid4
 
@@ -2915,3 +2916,108 @@ def test_empty_plugin_result_with_a_warning_still_migrates() -> None:
     out = with_migration(plugin, step).Organization.to_common({})
     assert out.result == AllOptional()
     assert out.errors == [warning]
+
+
+class _Part(BaseModel):
+    title: str
+
+
+class _Whole(BaseModel):
+    count: int = 0
+    part: _Part
+    parts: list[_Part] = Field(default_factory=list)
+    rate: Decimal = 1  # type: ignore[assignment]
+
+
+def _same(record: Any, context: Optional[MigrationContext] = None) -> Any:
+    return TransformResult(record, errors=[])
+
+
+def _changed_whole(how: str) -> _Whole:
+    if how == "copy":
+        return _Whole(part=_Part(title="t")).model_copy(
+            update={"part": {"title": "t"}, "count": "5"}
+        )
+    if how == "construct":
+        raw: Any = {"title": "t"}
+        return _Whole.model_construct(part=raw, count="5")  # type: ignore[arg-type]
+    whole = _Whole(part=_Part(title="t"), count=5)
+    if how == "assign":
+        whole.part = {"title": "t"}  # type: ignore[assignment]
+    else:
+        whole.parts.append({"title": "t"})  # type: ignore[arg-type]
+    return whole
+
+
+@pytest.mark.parametrize("how", ["copy", "construct", "assign", "append"])
+@pytest.mark.parametrize("nested", [False, True])
+def test_changed_model_is_converted_on_both_sides(how: str, nested: bool) -> None:
+    class Box(BaseModel):
+        whole: _Whole
+
+    schema: Any = Box if nested else _Whole
+    changed: Any = _changed_whole(how)
+    if nested:
+        changed = Box.model_construct(whole=changed)
+    seen: list[Any] = []
+
+    def step(record: Any, context: MigrationContext | None = None) -> Any:
+        seen.append(record)
+        return TransformResult(changed, errors=[])
+
+    out = _object_step(schema, schema, step).to_common(changed)
+    assert out.errors == []
+    for record in (seen[0], out.result):
+        whole = record.whole if nested else record
+        assert whole.part == _Part(title="t")
+        assert whole.count == 5
+        assert all(isinstance(part, _Part) for part in whole.parts)
+
+
+def test_unconverted_default_does_not_stop_a_model_being_kept() -> None:
+    whole = _Whole(part=_Part(title="t"))
+    out = _object_step(_Whole, _Whole, _same).to_common(whole)
+    assert out.errors == []
+    assert out.result is not None
+    assert out.result.model_fields_set == {"part"}
+
+
+def test_kept_model_is_not_reread_as_another_union_member() -> None:
+    class First(BaseModel):
+        title: str
+
+    class Second(BaseModel):
+        title: str
+
+    class Holder(BaseModel):
+        item: Union[First, Second]
+        anything: Any = None
+
+    held = Holder(item=Second(title="t"), anything=Second(title="u"))
+    out = _object_step(Holder, Holder, _same).to_common(held)
+    assert out.errors == []
+    assert isinstance(out.result.item, Second)
+    assert isinstance(out.result.anything, Second)
+
+
+def test_models_in_a_set_are_checked_and_converted() -> None:
+    class Tag(BaseModel, frozen=True):
+        size: int
+
+    class OldTag(BaseModel, frozen=True):
+        size: int
+
+    class Tagged(BaseModel):
+        tags: set[Tag]
+
+    def result(*tags: Any) -> Any:
+        return _object_step(
+            Tagged,
+            Tagged,
+            lambda record, context=None: TransformResult({"tags": set(tags)}, []),
+        ).to_common({"tags": []})
+
+    assert result(OldTag(size=1)).result == Tagged(tags={Tag(size=1)})
+    bad = Tag(size=1).model_copy(update={"size": "many"})
+    [error] = result(bad).errors
+    assert error.path is not None and error.path.endswith("size")

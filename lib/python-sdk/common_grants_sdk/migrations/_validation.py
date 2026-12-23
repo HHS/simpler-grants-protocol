@@ -23,6 +23,8 @@ _UNRESOLVED = "migration.unresolved"
 # These name a field in the source version, not the target.
 _SOURCE_CODES = ("migration.dropped", "migration.narrowed")
 
+_ARRAYS = (list, tuple, set, frozenset)
+
 # Where an unresolved lookup lands when the step itself didn't report it: the
 # target-version field the resolver exists to fill.
 _RESOLVER_PATHS: dict[str, str] = {"opportunity": "opportunity.title"}
@@ -263,8 +265,9 @@ def _validate(record: Any, model: type[Any]) -> Any:
 
     Pydantic accepts an instance as is, even one that ``model_copy(update=...)``
     made invalid. So the first pass checks the contents of ``model``'s own models,
-    and the second keeps those instances: rebuilding them would run their validators
-    twice, could pick another union member, and would mark unset fields as set.
+    and the second keeps the instances that need no conversion: rebuilding them would
+    run their validators twice, could pick another union member, and would mark unset
+    fields as set.
     """
     own = models_in(model)
     parsed = model.model_validate(_without_models(record, own, for_reading=True))
@@ -275,17 +278,51 @@ def _validate(record: Any, model: type[Any]) -> Any:
     )
 
 
-def _holds_model(value: Any, besides: tuple[type[BaseModel], ...] = ()) -> bool:
-    """Whether ``value`` is or holds a model of a class not in ``besides``."""
+def _holds_model(value: Any) -> bool:
     if isinstance(value, BaseModel):
-        if type(value) not in besides:
-            return True
-        value = {**value.__dict__, **(value.model_extra or {})}
+        return True
     if isinstance(value, dict):
-        return any(_holds_model(item, besides) for item in value.values())
-    if type(value) in (list, tuple):
-        return any(_holds_model(item, besides) for item in value)
-    return False
+        return any(_holds_model(item) for item in value.values())
+    return type(value) in _ARRAYS and any(_holds_model(item) for item in value)
+
+
+def _can_keep(value: Any, own: tuple[type[BaseModel], ...]) -> bool:
+    """Whether validating ``value``'s models again would leave them as they are.
+
+    False if one isn't exactly an ``own`` class, or holds a value of another type
+    than its field gives, such as a ``dict`` set with ``model_copy(update=...)``.
+    """
+    if isinstance(value, dict):
+        return all(_can_keep(item, own) for item in value.values())
+    if type(value) in _ARRAYS:
+        return all(_can_keep(item, own) for item in value)
+    if not isinstance(value, BaseModel):
+        return True
+    contents = {**value.__dict__, **(value.model_extra or {})}
+    if type(value) not in own or not _can_keep(contents, own):
+        return False
+    try:
+        # Without the unset fields: Pydantic doesn't convert a default.
+        checked = type(value).model_validate(
+            _field_values(value, for_reading=True, set_only=True)
+        )
+    except Exception:
+        return False
+    return _same_types(contents, {**checked.__dict__, **(checked.model_extra or {})})
+
+
+def _same_types(left: Any, right: Any) -> bool:
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, dict):
+        return left.keys() == right.keys() and all(
+            _same_types(item, right[key]) for key, item in left.items()
+        )
+    if type(left) in (list, tuple):
+        return len(left) == len(right) and all(map(_same_types, left, right))
+    if type(left) in (set, frozenset):
+        return set(map(type, left)) == set(map(type, right))
+    return True
 
 
 def _without_models(
@@ -298,13 +335,9 @@ def _without_models(
     """``value`` with each model, at any depth, replaced by plain data.
 
     An ``own`` model becomes its field values and any other its wire form. With
-    ``own`` ``None``, all become their field values. ``keep`` leaves an instance of
-    exactly an ``own`` class in place, unless it holds a model of any other class.
-
-    Field values are keyed by wire name, or with ``for_reading`` by the alias the
-    model reads, which can differ. Unlike ``model_dump``, they keep excluded fields,
-    leave out computed ones and ignore custom serializers, so a valid model stays
-    valid when read back. Unset ``None`` values are left out, as in ``_wire_form``.
+    ``own`` ``None``, all become their field values. ``keep`` leaves a model in place
+    if ``_can_keep`` allows it. A set of models becomes a list, since plain data
+    can't be in a set.
     """
 
     def plain(item: Any) -> Any:
@@ -314,32 +347,48 @@ def _without_models(
         if own is not None:
             if not isinstance(value, own):
                 return _wire_form(value)
-            if keep and type(value) in own and not _holds_model(value, own):
+            if keep and _can_keep(value, own):
                 return value
-        if isinstance(value, RootModel):
-            return plain(value.root)
-        values: dict[Any, Any] = {}
-        for name, field in type(value).model_fields.items():
-            if name not in value.__dict__:
-                continue
-            item = value.__dict__[name]
-            if item is None and name not in value.model_fields_set:
-                continue
-            *parents, key = (
-                _read_path(type(value), name)
-                if for_reading
-                else [field.serialization_alias or name]
-            )
-            target = values
-            for parent in parents:
-                target = target.setdefault(parent, {})
-            target[key] = plain(item)
-        return {**values, **plain(value.model_extra or {})}
+        return plain(_field_values(value, for_reading=for_reading))
     if isinstance(value, dict):
         return {key: plain(item) for key, item in value.items()}
     if type(value) in (list, tuple):
         return type(value)(plain(item) for item in value)
+    if type(value) in _ARRAYS and _holds_model(value):
+        return [plain(item) for item in value]
     return value
+
+
+def _field_values(
+    value: BaseModel, *, for_reading: bool = False, set_only: bool = False
+) -> Any:
+    """A model's own field values, with any models in them left alone.
+
+    They are keyed by wire name, or with ``for_reading`` by the alias the model
+    reads, which can differ. Unlike ``model_dump``, they keep excluded fields, leave
+    out computed ones and ignore custom serializers, so a valid model stays valid when
+    read back. Unset ``None`` values are left out, as in ``_wire_form``, and with
+    ``set_only`` so is every other unset field.
+    """
+    if isinstance(value, RootModel):
+        return value.root
+    values: dict[Any, Any] = {}
+    for name, field in type(value).model_fields.items():
+        if name not in value.__dict__:
+            continue
+        item = value.__dict__[name]
+        if name not in value.model_fields_set and (set_only or item is None):
+            continue
+        *parents, key = (
+            _read_path(type(value), name)
+            if for_reading
+            else [field.serialization_alias or name]
+        )
+        target = values
+        for parent in parents:
+            target = target.setdefault(parent, {})
+        target[key] = item
+    return {**values, **(value.model_extra or {})}
 
 
 def _wire_form(record: BaseModel) -> Any:
