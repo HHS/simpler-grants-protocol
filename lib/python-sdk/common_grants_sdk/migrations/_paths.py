@@ -16,7 +16,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from functools import lru_cache
 from typing import Annotated, Any, Literal, Union, get_args, get_origin, get_type_hints
 
-from pydantic import BaseModel, RootModel
+from pydantic import AliasChoices, BaseModel, RootModel
 from typing_extensions import TypeAliasType
 
 # The ``type`` statement (3.12+) creates the ``typing`` class, which can differ from
@@ -41,7 +41,9 @@ def _field_for(model: type[BaseModel], seg: str) -> tuple[str, Any] | None:
     """
     fields = model.model_fields
     for name, info in fields.items():
-        if seg in (info.alias, info.validation_alias, info.serialization_alias):
+        read = info.validation_alias
+        choices = read.choices if isinstance(read, AliasChoices) else [read]
+        if seg in (info.alias, info.serialization_alias, *choices):
             return _wire_name(info, name), info.annotation
     if seg in fields:
         return _wire_name(fields[seg], seg), fields[seg].annotation

@@ -100,10 +100,10 @@ def _attach_resolver_failures(
     Repeated failures for one key count once, keeping the first exception. Each
     failure, raising or ``None``-returning, pairs with one unpaired
     ``migration.unresolved`` error the step reported: first one whose
-    ``source_value`` is the lookup key, then one at the path the resolver fills,
-    nested or not, unless its ``source_value`` is another ID, then, in order, the
-    next one with no ``source_value``. Any other error is about something else and
-    is never paired. A paired error is replaced in
+    ``source_value`` is the lookup key, then one at the path the resolver fills
+    (``opportunity`` or ``opportunity.title``, nested or not) unless its
+    ``source_value`` is another ID. Any other error is about something else and is
+    never paired. A paired error is replaced in
     ``errors`` by a copy with the raised exception, if any, as ``cause``, and so is
     every further error reported for the same key. A failure left without a step
     error gets a synthesized one, so a failed lookup is never silent.
@@ -147,12 +147,11 @@ def _attach_resolver_failures(
             (
                 e
                 for e in unpaired
-                if path
-                and f".{e.path}".endswith(f".{path}")
+                if f".{e.path}".endswith((f".{path}", f".{failure.name}"))
                 and not _is_uuid(e.source_value)
             ),
             None,
-        ) or next((e for e in unpaired if e.source_value is None), None)
+        )
         if match is not None:
             unpaired.remove(match)
             _set_cause(errors, match, failure.exc)
@@ -257,89 +256,87 @@ def _parse_errors(exc: ValidationError, model: type[Any]) -> list[TransformError
     return errors
 
 
-def _revalidate(record: Any, model: type[Any]) -> Any:
-    """``record`` validated into ``model``, including any models it holds."""
-    parsed = model.model_validate(_as_input(record, model))
-    _keep_unset(parsed, record)
-    return parsed
+def _validate(record: Any, model: type[Any]) -> Any:
+    """``record`` validated into ``model``, including any models it holds.
 
-
-def _keep_unset(parsed: Any, original: Any) -> None:
-    """Mark fields unset in ``parsed`` that were unset in the ``original`` models.
-
-    Reading a model back sets its defaults explicitly. Left that way, a step that
-    looks at ``model_fields_set`` would report losing fields nobody set. A value that
-    isn't ``parsed``'s own default stays set, or ``exclude_unset`` would lose it.
+    Pydantic accepts an instance as is, even one that ``model_copy(update=...)``
+    made invalid. So the first pass checks the contents of ``model``'s own models,
+    and the second keeps those instances: rebuilding them would run their validators
+    twice, could pick another union member, and would mark unset fields as set.
     """
-    if parsed is original:
-        return
-    if isinstance(parsed, RootModel):
-        parsed = parsed.root
-    if isinstance(original, RootModel):
-        original = original.root
-    if isinstance(parsed, BaseModel):
-        for name in type(parsed).model_fields:
-            if isinstance(original, BaseModel):
-                if name not in type(original).model_fields:
-                    continue
-                if name not in original.model_fields_set and _is_default(parsed, name):
-                    parsed.model_fields_set.discard(name)
-                item = original.__dict__.get(name)
-            elif isinstance(original, dict):
-                item = original.get(
-                    _read_path(type(parsed), name)[0], original.get(name)
-                )
-            else:
-                return
-            _keep_unset(parsed.__dict__.get(name), item)
-    elif isinstance(parsed, dict) and isinstance(original, dict):
-        for key, item in parsed.items():
-            _keep_unset(item, original.get(key))
-    elif isinstance(parsed, (list, tuple)) and isinstance(original, (list, tuple)):
-        for item, source in zip(parsed, original, strict=False):
-            _keep_unset(item, source)
-
-
-def _is_default(record: BaseModel, name: str) -> bool:
-    """Whether reading ``record`` without field ``name`` would give the same value."""
-    field = type(record).model_fields[name]
-    if field.is_required():
-        return False
-    default = field.get_default(
-        call_default_factory=True, validated_data=dict(record.__dict__)
+    own = models_in(model)
+    parsed = model.model_validate(_without_models(record, own, for_reading=True))
+    if not _holds_model(record):
+        return parsed
+    return model.model_validate(
+        _without_models(record, own, for_reading=True, keep=True)
     )
-    return bool(record.__dict__.get(name) == default)
 
 
-def _as_input(record: Any, model: type[Any]) -> Any:
-    """``record`` in the form to validate against ``model``.
-
-    A model, on its own or nested in a ``dict`` or list, becomes its wire form. One
-    of a class that ``model`` uses becomes its field values instead, so its contents
-    are validated too: Pydantic accepts an instance as is, even one that
-    ``model_copy(update=...)`` made invalid.
-    """
-    return _without_models(record, models_in(model), for_reading=True)
+def _holds_model(value: Any, besides: tuple[type[BaseModel], ...] = ()) -> bool:
+    """Whether ``value`` is or holds a model of a class not in ``besides``."""
+    if isinstance(value, BaseModel):
+        if not isinstance(value, besides):
+            return True
+        value = {**value.__dict__, **(value.model_extra or {})}
+    if isinstance(value, dict):
+        return any(_holds_model(item, besides) for item in value.values())
+    if type(value) in (list, tuple):
+        return any(_holds_model(item, besides) for item in value)
+    return False
 
 
 def _without_models(
-    value: Any, own: tuple[type[BaseModel], ...], *, for_reading: bool = False
+    value: Any,
+    own: tuple[type[BaseModel], ...] | None,
+    *,
+    for_reading: bool = False,
+    keep: bool = False,
 ) -> Any:
-    """``value`` with nested models replaced: ``own`` ones by their field values,
-    others by their wire form."""
+    """``value`` with each model, at any depth, replaced by plain data.
+
+    An ``own`` model becomes its field values and any other its wire form. With
+    ``own`` ``None``, all become their field values. ``keep`` leaves an instance of
+    exactly an ``own`` class in place, unless it holds a model that isn't ``own``.
+
+    Field values are keyed by wire name, or with ``for_reading`` by the alias the
+    model reads, which can differ. Unlike ``model_dump``, they keep excluded fields,
+    leave out computed ones and ignore custom serializers, so a valid model stays
+    valid when read back. Unset ``None`` values are left out, as in ``_wire_form``.
+    """
+
+    def plain(item: Any) -> Any:
+        return _without_models(item, own, for_reading=for_reading, keep=keep)
+
     if isinstance(value, BaseModel):
-        if isinstance(value, own):
-            return _field_values(value, for_reading=for_reading)
-        return _wire_form(value)
+        if own is not None:
+            if not isinstance(value, own):
+                return _wire_form(value)
+            if keep and type(value) in own and not _holds_model(value, own):
+                return value
+        if isinstance(value, RootModel):
+            return plain(value.root)
+        values: dict[Any, Any] = {}
+        for name, field in type(value).model_fields.items():
+            if name not in value.__dict__:
+                continue
+            item = value.__dict__[name]
+            if item is None and name not in value.model_fields_set:
+                continue
+            *parents, key = (
+                _read_path(type(value), name)
+                if for_reading
+                else [field.serialization_alias or name]
+            )
+            target = values
+            for parent in parents:
+                target = target.setdefault(parent, {})
+            target[key] = plain(item)
+        return {**values, **plain(value.model_extra or {})}
     if isinstance(value, dict):
-        return {
-            key: _without_models(item, own, for_reading=for_reading)
-            for key, item in value.items()
-        }
+        return {key: plain(item) for key, item in value.items()}
     if type(value) in (list, tuple):
-        return type(value)(
-            _without_models(item, own, for_reading=for_reading) for item in value
-        )
+        return type(value)(plain(item) for item in value)
     return value
 
 
@@ -373,49 +370,6 @@ def _drop_unset_nones(full: Any, set_only: Any) -> Any:
     return full
 
 
-def _field_values(value: Any, *, for_reading: bool = False) -> Any:
-    """``value`` with each model replaced by its field values, keyed by wire name.
-
-    ``for_reading`` keys them by the alias the model reads instead, which can differ
-    from the one it writes.
-
-    Unlike ``model_dump``, it keeps excluded fields, leaves out computed ones and
-    ignores custom serializers, so a valid model stays valid when read back. Unset
-    ``None`` values are left out, as in ``_wire_form``.
-    """
-    if isinstance(value, RootModel):
-        return _field_values(value.root, for_reading=for_reading)
-    if isinstance(value, BaseModel):
-        values: dict[Any, Any] = {}
-        for name, field in type(value).model_fields.items():
-            if name not in value.__dict__:
-                continue
-            item = value.__dict__[name]
-            if item is None and name not in value.model_fields_set:
-                continue
-            *parents, key = (
-                _read_path(type(value), name)
-                if for_reading
-                else [field.serialization_alias or name]
-            )
-            target = values
-            for parent in parents:
-                target = target.setdefault(parent, {})
-            target[key] = _field_values(item, for_reading=for_reading)
-        extra = _field_values(value.model_extra or {}, for_reading=for_reading)
-        return {**values, **extra}
-    if isinstance(value, dict):
-        return {
-            key: _field_values(item, for_reading=for_reading)
-            for key, item in value.items()
-        }
-    if type(value) in (list, tuple):
-        return type(value)(
-            _field_values(item, for_reading=for_reading) for item in value
-        )
-    return value
-
-
 def _read_path(model: type[BaseModel], name: str) -> list[str | int]:
     """The keys Pydantic follows to read ``model``'s field ``name`` from its input."""
     if model.model_config.get("validate_by_alias") is False:
@@ -446,7 +400,7 @@ def _validate_output(
     included), and the failures not at or below a ``reported`` path.
     """
     try:
-        return _revalidate(raw, model), []
+        return _validate(raw, model), []
     except ValidationError as exc:
         errors = _parse_errors(exc, model)
         kept = [
@@ -468,7 +422,7 @@ def _partial(record: Any, own: tuple[type[BaseModel], ...]) -> Any:
     try:
         return _without_models(record, own)
     except Exception:  # a custom serializer
-        return _field_values(record)
+        return _without_models(record, None)
 
 
 def _without_repeats(
@@ -519,7 +473,7 @@ def run_stage(
     errors: list[TransformError] = []
     if parse_input:
         try:
-            record = _revalidate(record, stage.in_schema)
+            record = _validate(record, stage.in_schema)
         except Exception as exc:
             # Continue on the unparsed input; the failures carry no code.
             if not isinstance(record, stage.in_schema):

@@ -1598,15 +1598,18 @@ class TestResolvers:
             context.resolvers.opportunity(uuid4())
             # The step reports both without recording which key it looked up.
             errors = [
-                TransformError("a", code="migration.unresolved", path="a"),
-                TransformError("b", code="migration.unresolved", path="b"),
+                TransformError("x", code="migration.unresolved", path=path)
+                for path in ("a.opportunity", "b.opportunity.title")
             ]
             return TransformResult(result={"name": "A"}, errors=errors)
 
         out = _org_step(two_lookups).schemas.Organization.to_common(
             {"name": "A"}, MigrationContext(resolvers=Resolvers(opportunity=resolver))
         )
-        assert [(e.path, e.cause) for e in out.errors] == [("a", None), ("b", offline)]
+        assert [(e.path, e.cause) for e in out.errors] == [
+            ("a.opportunity", None),
+            ("b.opportunity.title", offline),
+        ]
 
     def test_unrelated_unresolved_does_not_steal_cause(self) -> None:
         boom = RuntimeError("down")
@@ -2406,11 +2409,6 @@ class _DefaultsHolder(BaseModel):
     keyed: dict[str, _Defaults]
 
 
-class _OtherDefaults(_Wire):
-    name: str
-    status: str = Field("active", alias="statusCode")
-
-
 def _set_fields(holder: Any) -> list[set[str]]:
     return [
         m.model_fields_set for m in (holder.one, *holder.many, *holder.keyed.values())
@@ -2436,17 +2434,16 @@ def test_unset_defaults_stay_unset_when_a_model_is_validated_again() -> None:
 
 
 def test_unset_defaults_stay_unset_for_models_nested_in_a_returned_dict() -> None:
-    # One target model, and one of another class that the target reads by wire name.
-    for returned in (_Defaults(name="A"), _OtherDefaults(name="A")):
-        out = _object_step(
-            OrgV3,
-            _DefaultsHolder,
-            lambda record, context=None, m=returned: TransformResult(
-                {"one": m, "many": [m], "keyed": {"k": m}}, errors=[]
-            ),
-        ).to_common({"name": "A"})
-        assert out.errors == []
-        assert _set_fields(out.result) == [{"name"}] * 3
+    model = _Defaults(name="A")
+    out = _object_step(
+        OrgV3,
+        _DefaultsHolder,
+        lambda record, context=None: TransformResult(
+            {"one": model, "many": [model], "keyed": {"k": model}}, errors=[]
+        ),
+    ).to_common({"name": "A"})
+    assert out.errors == []
+    assert _set_fields(out.result) == [{"name"}] * 3
 
 
 def test_failed_lookup_is_not_paired_with_an_error_for_another_key() -> None:
@@ -2507,7 +2504,8 @@ def test_values_the_target_does_not_default_to_survive_a_dump() -> None:
     def returned(value: Any) -> Any:
         return lambda record, context=None: TransformResult(value, errors=[])
 
-    expected = {"kind": "standard", "currency": "USD", "b": 2}
+    # Another class's defaults come through as set values, so none can be lost.
+    expected = {"kind": "standard", "currency": "USD", "same": "x", "a": 1, "b": 2}
     out = _object_step(OrgV3, Target, returned(Source())).to_common({"name": "A"})
     assert out.errors == []
     assert out.result.model_dump(by_alias=True, exclude_unset=True) == expected
@@ -2685,3 +2683,126 @@ def test_custom_error_text_stays_out_of_the_message(error_type: Any) -> None:
     assert "123" not in str(error)
     assert error_type in str(error)
     assert "123-45-6789" in str(error.cause)
+
+
+def test_valid_returned_models_come_back_unchanged() -> None:
+    class Share(BaseModel):
+        share: float
+
+        @field_validator("share")
+        @classmethod
+        def from_percent(cls, value: float) -> float:
+            return value / 100
+
+    class Short(BaseModel):
+        name: str
+
+    class Long(BaseModel):
+        name: str
+        note: Optional[str] = None
+
+    class Holder(BaseModel):
+        share: Share
+        item: Union[Short, Long]
+
+    share, item = Share(share=50), Long(name="x")
+    model = Holder(share=share, item=item)
+    for returned in (model, {"share": share, "item": item}):
+        out = _object_step(
+            OrgV3,
+            Holder,
+            lambda record, context=None, r=returned: TransformResult(r, errors=[]),
+        ).to_common({"name": "A"})
+        assert out.errors == []
+        assert out.result.share.share == 0.5
+        assert type(out.result.item) is Long
+
+
+def test_valid_model_input_reaches_the_step_unchanged() -> None:
+    class Share(BaseModel):
+        share: float
+
+        @field_validator("share")
+        @classmethod
+        def from_percent(cls, value: float) -> float:
+            return value / 100
+
+    seen: list[Any] = []
+
+    def step(record: Any, context: MigrationContext | None = None) -> Any:
+        seen.append(record.share)
+        return TransformResult({"name": "A"}, errors=[])
+
+    _object_step(Share, OrgV4, step).to_common(Share(share=50))
+    assert seen == [0.5]
+
+
+def test_unrelated_error_without_an_id_does_not_take_the_lookup_cause() -> None:
+    boom = LookupError("index offline")
+    report = TestResolvers()._report
+    out = report(None, ["status"], boom)
+    assert [(e.path, e.cause) for e in out.errors] == [
+        ("status", None),
+        ("opportunity.title", boom),
+    ]
+    out = report(None, ["status", "opportunity"], boom)
+    assert [(e.path, e.cause) for e in out.errors] == [
+        ("status", None),
+        ("opportunity", boom),
+    ]
+
+
+def test_field_read_by_alias_choices_is_named_by_its_wire_name() -> None:
+    class Chosen(BaseModel):
+        x: str = Field(
+            validation_alias=AliasChoices("opp_x", "oppX"), serialization_alias="oppX"
+        )
+
+    assert format_validation_path(("opp_x",), Chosen) == "oppX"
+    reported = TransformError("no x", code="migration.unresolved", path="oppX")
+    out = _object_step(
+        OrgV3, Chosen, lambda record, context=None: TransformResult({}, [reported])
+    ).to_common({"name": "A"})
+    assert out.errors == [reported]
+
+
+class _OldSub(BaseModel):
+    val: str = Field(validation_alias="valIn", serialization_alias="valOut")
+    hidden: str = Field("h", exclude=True)
+
+
+class _NewSub(BaseModel):
+    val: str = Field(alias="valOut")
+
+
+class _OpenTarget(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    name: str
+    sub: Optional[_NewSub] = None
+
+
+@pytest.mark.parametrize("nest", [lambda sub: sub, lambda sub: [{"k": sub}]])
+def test_older_model_in_a_returned_models_extras_becomes_its_wire_form(
+    nest: Any,
+) -> None:
+    old = _OldSub.model_validate({"valIn": "hello"})
+    data = {"name": "A", "extra": nest(old)}
+    for returned in (data, _OpenTarget(**data)):
+        out = _object_step(
+            OrgV3,
+            _OpenTarget,
+            lambda record, context=None, r=returned: TransformResult(r, errors=[]),
+        ).to_common({"name": "A"})
+        assert out.errors == []
+        assert out.result.model_extra == {"extra": nest({"valOut": "hello"})}
+
+
+def test_older_model_in_a_returned_models_field_is_converted() -> None:
+    old = _OldSub.model_validate({"valIn": "hello"})
+    returned = _OpenTarget(name="A").model_copy(update={"sub": old})
+    out = _object_step(
+        OrgV3, _OpenTarget, lambda record, context=None: TransformResult(returned, [])
+    ).to_common({"name": "A"})
+    assert out.errors == []
+    assert type(out.result.sub) is _NewSub
+    assert out.result.sub.val == "hello"
