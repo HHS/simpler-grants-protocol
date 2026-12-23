@@ -12,7 +12,7 @@ import copy
 import pickle
 import typing
 import warnings
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Annotated, Any, Literal, NamedTuple, Optional, Union
 from uuid import UUID, uuid4
@@ -326,7 +326,7 @@ def resolver_ok(opp_id: UUID) -> OppRef | None:
 
 
 # ---------------------------------------------------------------------------
-# AC 1: define_migration
+# define_migration
 # ---------------------------------------------------------------------------
 
 
@@ -509,7 +509,7 @@ class TestDefineMigration:
 
 
 # ---------------------------------------------------------------------------
-# AC 2: context
+# context
 # ---------------------------------------------------------------------------
 
 
@@ -546,7 +546,7 @@ class TestContext:
 
 
 # ---------------------------------------------------------------------------
-# AC 3, 4, 5: validation, input parsing, path format
+# validation, input parsing, path format
 # ---------------------------------------------------------------------------
 
 
@@ -818,7 +818,7 @@ class TestPathFormat:
 
 
 # ---------------------------------------------------------------------------
-# AC 6, 7: chains
+# chains
 # ---------------------------------------------------------------------------
 
 
@@ -1056,7 +1056,7 @@ class TestChain:
 
 
 # ---------------------------------------------------------------------------
-# AC 8, 9: define_plugin(protocol_version=...) and with_migration
+# define_plugin(protocol_version=...) and with_migration
 # ---------------------------------------------------------------------------
 
 
@@ -1379,7 +1379,7 @@ class TestWithMigration:
 
 
 # ---------------------------------------------------------------------------
-# AC 10: resolvers
+# resolvers
 # ---------------------------------------------------------------------------
 
 
@@ -1726,7 +1726,7 @@ def _org_step(upgrade: Any) -> Migration[MigrationSchemas]:
 
 
 # ---------------------------------------------------------------------------
-# AC 11: TransformError.code and MigrationCode
+# TransformError.code and MigrationCode
 # ---------------------------------------------------------------------------
 
 
@@ -3143,16 +3143,20 @@ def test_models_in_a_typed_dict_or_dataclass_are_kept() -> None:
     assert out.result is record
 
 
-def test_resolvers_class_instead_of_an_instance_is_no_resolvers() -> None:
-    seen: list[Any] = []
+@pytest.mark.parametrize(
+    "wrong", [Resolvers, {"opportunity": resolver_ok}, resolver_ok], ids=repr
+)
+def test_resolvers_of_the_wrong_type_raise_at_once(wrong: Any) -> None:
+    with pytest.raises(TypeError, match="resolvers must be a Resolvers instance"):
+        MigrationContext(resolvers=wrong)
 
-    def step(record: Any, context: Any = None) -> Any:
-        seen.append(context.resolvers.opportunity)
-        return TransformResult({"name": "A"}, errors=[])
 
-    forgot_to_call: Any = Resolvers
-    out = _org_step(step).schemas.Organization.to_common(
-        {"name": "A"}, MigrationContext(resolvers=forgot_to_call)
+def test_resolvers_subclass_can_compute_a_resolver() -> None:
+    @dataclass(frozen=True)
+    class Computed(Resolvers):
+        extra: Any = field(init=False, default=resolver_ok)
+
+    out = _org_step(_same).schemas.Organization.to_common(
+        {"name": "A"}, MigrationContext(resolvers=Computed())
     )
     assert out.errors == []
-    assert seen == [None]

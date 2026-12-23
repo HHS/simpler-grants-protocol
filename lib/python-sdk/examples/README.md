@@ -235,7 +235,8 @@ poetry run python -m examples.typed_awards
 
 Its negative type fixtures, `examples/typed_awards_failures.py`, are checked by
 `make check-award-fixtures` (one pyright error per `# EXPECT-ERROR` marker, like
-`make check-fixtures` above).
+`make check-fixtures` above). The migration API's, `examples/typed_migrations_failures.py`,
+are checked the same way by `make check-migration-fixtures`.
 
 
 ## Configuration

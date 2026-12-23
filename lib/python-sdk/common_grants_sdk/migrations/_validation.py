@@ -17,7 +17,7 @@ from pydantic import AliasChoices, AliasPath, BaseModel, RootModel, ValidationEr
 
 from ..extensions.types import TransformError, TransformResult
 from ._paths import format_validation_path, is_covered_by, models_in
-from ._types import MigrationContext, Resolvers, _Stage
+from ._types import MigrationContext, _Stage
 
 _UNRESOLVED = "migration.unresolved"
 # These name a field in the source version, not the target.
@@ -63,13 +63,6 @@ def _guard(
     failures: list[_ResolverFailure] = []
     if context is None:
         return None, failures
-    if not dataclasses.is_dataclass(context.resolvers) or isinstance(
-        context.resolvers, type
-    ):
-        # ``None``, the ``Resolvers`` class itself or another value that isn't a
-        # dataclass instance: treat it as no resolvers, so steps reading
-        # ``context.resolvers.x`` see ``None`` instead of failing.
-        return dataclasses.replace(context, resolvers=Resolvers()), failures
 
     def wrap(name: str, fn: Callable[[Any], Any]) -> Callable[[Any], Any]:
         def guarded(key: Any) -> Any:
@@ -88,7 +81,7 @@ def _guard(
     updates = {
         f.name: wrap(f.name, getattr(resolvers, f.name))
         for f in dataclasses.fields(resolvers)
-        if callable(getattr(resolvers, f.name))
+        if f.init and callable(getattr(resolvers, f.name))
     }
     guarded_context = dataclasses.replace(
         context, resolvers=dataclasses.replace(resolvers, **updates)

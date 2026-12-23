@@ -210,8 +210,8 @@ def define_migration(
 
     Raises:
         PluginDefinitionError: If an entry isn't a ``MigrationObjectInput``, the
-            versions aren't known protocol versions with ``from_version`` older
-            than ``to_version``, or ``meta`` conflicts with the versions.
+            versions aren't adjacent known protocol versions, oldest first, or
+            ``meta`` conflicts with the versions.
     """
     errors: list[str] = []
     for label, version in (("from_version", from_version), ("to_version", to_version)):

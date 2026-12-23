@@ -42,6 +42,14 @@ class MigrationContext:
 
     resolvers: Resolvers = field(default_factory=Resolvers)
 
+    def __post_init__(self) -> None:
+        if self.resolvers is None:
+            object.__setattr__(self, "resolvers", Resolvers())
+        elif not isinstance(self.resolvers, Resolvers):
+            # A mistake in the calling code, not a data problem: ignoring it would
+            # make every lookup look like missing data.
+            raise TypeError("resolvers must be a Resolvers instance")
+
 
 class MigrationTransform(Protocol[InT, OutT]):
     """A migration transform. ``context`` is optional at every call site.
