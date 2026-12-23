@@ -3470,3 +3470,34 @@ class Registered(BaseModel):
     assert step.to_common({"name": "A"}).result == Registered(name="A")
     assert step.to_common(Registered(name="A")).errors == []
     assert [e.path for e in step.to_common({"name": 1}).errors] == ["name"]
+
+
+def test_each_nested_model_is_checked_a_fixed_number_of_times() -> None:
+    checked: list[str] = []
+
+    class Leaf(BaseModel):
+        name: str
+
+        @field_validator("name")
+        @classmethod
+        def _count(cls, value: str) -> str:
+            checked.append(value)
+            return value
+
+    class Node(BaseModel):
+        leaf: Leaf
+        when: Optional[datetime] = None
+        child: Optional[Node] = None
+
+    Node.model_rebuild(_types_namespace={"Node": Node, "Leaf": Leaf})
+    depth = 20
+    # The deepest model needs converting, so every model above it is rebuilt.
+    record = Node(leaf=Leaf(name="deepest")).model_copy(update={"when": "2025-01-01"})
+    for level in range(depth):
+        record = Node(leaf=Leaf(name=str(level)), child=record)
+    checked.clear()
+    out = _object_step(Node, Node, _same).to_common(record)
+    assert out.errors == []
+    counts = {name: checked.count(name) for name in checked}
+    assert len(counts) == depth + 1
+    assert max(counts.values()) <= 4

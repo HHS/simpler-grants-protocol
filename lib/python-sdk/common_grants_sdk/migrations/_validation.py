@@ -270,9 +270,7 @@ def _validate(record: Any, model: type[Any]) -> Any:
     parsed = model.model_validate(_without_models(record, own, for_reading=True))
     if not _holds_model(record):
         return parsed
-    return model.model_validate(
-        _without_models(record, own, for_reading=True, keep=True)
-    )
+    return model.model_validate(_without_models(record, own, for_reading=True, kept={}))
 
 
 def _listed(value: Any) -> Any:
@@ -315,23 +313,36 @@ def _holds_model(value: Any) -> bool:
     return type(value) in _ARRAYS and any(_holds_model(item) for item in value)
 
 
-def _can_keep(value: Any, own: tuple[type[BaseModel], ...]) -> bool:
+def _can_keep(
+    value: Any, own: tuple[type[BaseModel], ...], kept: dict[int, bool]
+) -> bool:
     """Whether validating ``value``'s models again would leave them as they are.
 
     False if one isn't exactly an ``own`` class, or holds a value its field would
     convert or normalize, such as a ``dict`` set with ``model_copy(update=...)``. If
     each validation changes the values again (a validator that divides by 100), the
     model is kept, since it can't be told from one that was already validated.
+    ``kept`` holds the answer for each model by ``id``, so that a model nested deeply
+    isn't checked again for every model above it.
     """
     if isinstance(value, dict):
-        return all(_can_keep(item, own) for item in value.values())
+        return all(_can_keep(item, own, kept) for item in value.values())
     if type(value) in _ARRAYS:
-        return all(_can_keep(item, own) for item in value)
+        return all(_can_keep(item, own, kept) for item in value)
     if not isinstance(value, BaseModel):
         return True
-    contents = {**value.__dict__, **(value.model_extra or {})}
-    if type(value) not in own or not _can_keep(contents, own):
-        return False
+    if id(value) not in kept:
+        contents = {**value.__dict__, **(value.model_extra or {})}
+        kept[id(value)] = (
+            type(value) in own
+            and _can_keep(contents, own, kept)
+            and _is_settled(value, contents)
+        )
+    return kept[id(value)]
+
+
+def _is_settled(value: BaseModel, contents: dict[str, Any]) -> bool:
+    """Whether validating ``value``'s own fields again would change nothing."""
     try:
         given = _set_values(value)
         checked = type(value).model_validate(given)
@@ -380,24 +391,24 @@ def _without_models(
     own: tuple[type[BaseModel], ...] | None,
     *,
     for_reading: bool = False,
-    keep: bool = False,
+    kept: dict[int, bool] | None = None,
 ) -> Any:
     """``value`` with each model, at any depth, replaced by plain data.
 
     An ``own`` model becomes its field values and any other its wire form. With
-    ``own`` ``None``, all become their field values. ``keep`` leaves a model in place
-    if ``_can_keep`` allows it. A set of models becomes a list, since plain data
+    ``own`` ``None``, all become their field values. With ``kept``, a model stays in
+    place if ``_can_keep`` allows it. A set of models becomes a list, since plain data
     can't be in a set.
     """
 
     def plain(item: Any) -> Any:
-        return _without_models(item, own, for_reading=for_reading, keep=keep)
+        return _without_models(item, own, for_reading=for_reading, kept=kept)
 
     if isinstance(value, BaseModel):
         if own is not None:
             if not isinstance(value, own):
                 return _wire_form(value)
-            if keep and _can_keep(value, own):
+            if kept is not None and _can_keep(value, own, kept):
                 return value
         return plain(_field_values(value, for_reading=for_reading))
     if isinstance(value, dict):
