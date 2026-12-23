@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import pickle
+import sys
 import typing
 import warnings
 from collections import deque
@@ -3449,3 +3450,23 @@ def test_model_set_on_a_model_is_normalized_by_its_field() -> None:
         out = step.to_common(built.model_copy(update=update))
         assert out.errors == []
         assert out.result == built
+
+
+@pytest.mark.skipif(
+    sys.version_info < (3, 14), reason="annotations are evaluated when read on 3.14"
+)
+def test_ignored_annotation_that_does_not_resolve() -> None:
+    # Compiled apart from this file, whose __future__ import turns them into strings.
+    source = """
+class Registered(BaseModel):
+    name: str
+    registry: ClassVar[ImportedOnlyForTypeChecking] = None
+"""
+    names: dict[str, Any] = {"BaseModel": BaseModel, "ClassVar": typing.ClassVar}
+    exec(compile(source, "<test>", "exec", dont_inherit=True), names)
+    Registered = names["Registered"]
+
+    step = _object_step(Registered, Registered, _same)
+    assert step.to_common({"name": "A"}).result == Registered(name="A")
+    assert step.to_common(Registered(name="A")).errors == []
+    assert [e.path for e in step.to_common({"name": 1}).errors] == ["name"]

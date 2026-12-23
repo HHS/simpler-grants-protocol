@@ -205,9 +205,10 @@ def _model_extra_type(model: type[BaseModel]) -> Any:
     resolve is skipped.
     """
     for klass in model.__mro__:
-        if "__pydantic_extra__" not in getattr(klass, "__annotations__", {}):
-            continue
         try:
+            # Reading them can raise too: Python 3.14 evaluates them on access.
+            if "__pydantic_extra__" not in getattr(klass, "__annotations__", {}):
+                continue
             hint = get_type_hints(klass).get("__pydantic_extra__")
         except Exception:
             continue
