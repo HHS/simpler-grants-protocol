@@ -68,8 +68,9 @@ class MigrationObjectInput(Generic[FromT, ToT]):
 
     A model given to or returned by a step has its contents validated again, since it
     may have been changed after it was built. So a schema's validators must accept
-    their own output. If one can't (it decodes a string, say), pass and return a
-    ``dict`` instead.
+    their own output. If one can't (it decodes a string, say, or has a ``TypedDict``
+    with aliases), pass and return a ``dict`` instead. Models inside a dataclass or
+    named tuple aren't validated again.
     """
 
     from_schema: type[FromT]

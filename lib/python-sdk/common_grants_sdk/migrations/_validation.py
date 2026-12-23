@@ -63,10 +63,12 @@ def _guard(
     failures: list[_ResolverFailure] = []
     if context is None:
         return None, failures
-    if not dataclasses.is_dataclass(context.resolvers):
-        # ``MigrationContext(resolvers=None)`` or another non-dataclass value:
-        # treat it as no resolvers, so steps reading ``context.resolvers.x`` see
-        # ``None`` instead of failing.
+    if not dataclasses.is_dataclass(context.resolvers) or isinstance(
+        context.resolvers, type
+    ):
+        # ``None``, the ``Resolvers`` class itself or another value that isn't a
+        # dataclass instance: treat it as no resolvers, so steps reading
+        # ``context.resolvers.x`` see ``None`` instead of failing.
         return dataclasses.replace(context, resolvers=Resolvers()), failures
 
     def wrap(name: str, fn: Callable[[Any], Any]) -> Callable[[Any], Any]:

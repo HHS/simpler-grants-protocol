@@ -13,11 +13,20 @@ import re
 import types
 import typing
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import is_dataclass
 from functools import lru_cache
-from typing import Annotated, Any, Literal, Union, get_args, get_origin, get_type_hints
+from typing import Annotated, Any, Literal, Union, get_args, get_origin
 
-from pydantic import AliasChoices, BaseModel, RootModel
-from typing_extensions import TypeAliasType
+from pydantic import AliasChoices, BaseModel, RootModel, Tag
+from pydantic.fields import FieldInfo
+from typing_extensions import (
+    NotRequired,
+    ReadOnly,
+    Required,
+    TypeAliasType,
+    get_type_hints,
+    is_typeddict,
+)
 
 # The ``type`` statement (3.12+) creates the ``typing`` class, which can differ from
 # the ``typing_extensions`` one.
@@ -25,6 +34,10 @@ _ALIAS_TYPES = (TypeAliasType, getattr(typing, "TypeAliasType", TypeAliasType))
 
 # ``$`` counts as identifier-safe (``$schema``), matching the TypeScript SDK's paths.
 _IDENTIFIER = re.compile(r"\A[A-Za-z_$][A-Za-z0-9_$]*\Z")
+
+# How Pydantic labels a union member that has a custom validator, or is a union.
+_VALIDATOR_LABEL = re.compile(r"function-\w+\[.*?\(\), (.*)\]\Z")
+_UNION_LABEL = re.compile(r"(tagged-)?union\[")
 
 
 def _wire_name(info: Any, name: str) -> str:
@@ -34,12 +47,37 @@ def _wire_name(info: Any, name: str) -> str:
     return name
 
 
-def _field_for(model: type[BaseModel], seg: str) -> tuple[str, Any] | None:
+def _fields_of(tp: Any) -> dict[str, FieldInfo]:
+    """The fields of a model, ``TypedDict``, dataclass or named tuple, by name.
+
+    Empty for any other type, or when its annotations don't resolve.
+    """
+    if not isinstance(tp, type):
+        return {}
+    if issubclass(tp, BaseModel):
+        return tp.model_fields
+    if (fields := getattr(tp, "__pydantic_fields__", None)) is not None:
+        return fields  # a Pydantic dataclass
+    if not (is_typeddict(tp) or is_dataclass(tp) or hasattr(tp, "_fields")):
+        return {}
+    try:
+        hints = get_type_hints(tp, include_extras=True)
+    except Exception:
+        return {}
+    return {name: _field_info(hint) for name, hint in hints.items()}
+
+
+def _field_info(hint: Any) -> FieldInfo:
+    while get_origin(hint) in (Required, NotRequired, ReadOnly):
+        hint = get_args(hint)[0]
+    return FieldInfo.from_annotation(hint)
+
+
+def _field_for(fields: dict[str, FieldInfo], seg: str) -> tuple[str, Any] | None:
     """Find the field ``seg`` names, by any string alias or attribute name.
 
     Aliases win, as in Pydantic's ``loc``: one field's alias can be another's name.
     """
-    fields = model.model_fields
     for name, info in fields.items():
         read = info.validation_alias
         choices = read.choices if isinstance(read, AliasChoices) else [read]
@@ -87,9 +125,17 @@ def _union_member(tp: Any, label: str | int) -> Any | None:
     """The union member a Pydantic ``loc`` label names, if it can be told.
 
     The label is the member's type name, a container such as ``list[Form]``, or, in
-    a discriminated union, the value of the member's discriminator field.
+    a discriminated union, the member's ``Tag`` or its discriminator field's value.
     """
+    while wrapped := _VALIDATOR_LABEL.match(str(label)):
+        label = wrapped[1]
+    for member in get_args(tp):
+        if any(isinstance(m, Tag) and m.tag == label for m in get_args(member)[1:]):
+            return member
     members = [_unwrap(member) for member in get_args(tp)]
+    if _UNION_LABEL.match(str(label)):
+        unions = [member for member in members if _is_union(member)]
+        return unions[0] if len(unions) == 1 else None
     for member in members:
         if get_origin(member) is None and label == getattr(member, "__name__", None):
             return member
@@ -111,10 +157,15 @@ def _union_member(tp: Any, label: str | int) -> Any | None:
     return None
 
 
-def _element_type(tp: Any) -> Any:
-    """The value type of a mapping, or the element type of a sequence."""
+def _element_type(tp: Any, index: str | int = 0) -> Any:
+    """The value type of a mapping, or the type of a sequence's ``index`` element."""
     origin = get_origin(tp)
     args = get_args(tp)
+    if hasattr(tp, "_fields") and isinstance(index, int):
+        args = tuple(info.annotation for info in _fields_of(tp).values())
+        return args[index] if index < len(args) else None
+    if origin is tuple and args[-1:] != (...,) and isinstance(index, int):
+        return args[index] if index < len(args) else None
     if isinstance(origin, type):
         if issubclass(origin, Mapping) and len(args) == 2:
             return args[1]
@@ -147,6 +198,7 @@ def models_in(model: type[Any]) -> tuple[type[BaseModel], ...]:
     """Every model class ``model``'s fields and extras can hold, at any depth."""
     found: dict[type[BaseModel], None] = {}
     aliases: list[Any] = []  # an alias can refer to itself
+    others: set[Any] = set()  # so can a TypedDict or dataclass
     pending: list[Any] = [model]
     while pending:
         tp = pending.pop()
@@ -162,6 +214,10 @@ def models_in(model: type[Any]) -> tuple[type[BaseModel], ...]:
                 tp.model_rebuild(raise_errors=False)
                 pending.extend(f.annotation for f in tp.model_fields.values())
                 pending.append(_model_extra_type(tp))
+        elif fields := _fields_of(tp):
+            if tp not in others:
+                others.add(tp)
+                pending.extend(f.annotation for f in fields.values())
         elif get_origin(tp) is not Literal:
             pending.extend(get_args(tp))
     return tuple(found)
@@ -199,17 +255,15 @@ def format_validation_path(loc: Sequence[str | int], model: Any) -> str:
             # into the member without a segment.
             current = _union_member(tp, raw)
             continue
-        if isinstance(tp, type) and issubclass(tp, BaseModel) and isinstance(raw, str):
-            found = _field_for(tp, raw)
-            if found is not None:
-                segments.append(found[0])
-                current = found[1]
-            else:
-                segments.append(raw)
-                current = _model_extra_type(tp)
+        if isinstance(raw, str) and (found := _field_for(_fields_of(tp), raw)):
+            segments.append(found[0])
+            current = found[1]
             continue
         segments.append(raw)
-        current = _element_type(tp) if tp is not None else None
+        if isinstance(tp, type) and issubclass(tp, BaseModel):
+            current = _model_extra_type(tp)
+        else:
+            current = _element_type(tp, raw)
     path = ""
     for seg in segments:
         path += _segment(seg, not path)

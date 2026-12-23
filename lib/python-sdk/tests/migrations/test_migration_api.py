@@ -14,17 +14,20 @@ import typing
 import warnings
 from dataclasses import dataclass, replace
 from decimal import Decimal
-from typing import Annotated, Any, Literal, Optional, Union
+from typing import Annotated, Any, Literal, NamedTuple, Optional, Union
 from uuid import UUID, uuid4
 
 import pytest
 from pydantic import (
+    AfterValidator,
     AliasChoices,
     AliasPath,
     BaseModel,
     ConfigDict,
+    Discriminator,
     Field,
     RootModel,
+    Tag,
     ValidationError,
     computed_field,
     field_serializer,
@@ -33,7 +36,7 @@ from pydantic import (
 )
 
 from pydantic_core import PydanticCustomError
-from typing_extensions import TypeAliasType
+from typing_extensions import NotRequired, TypeAliasType, TypedDict
 
 from common_grants_sdk.client.client import Client
 from common_grants_sdk.client.config import Config
@@ -3036,3 +3039,120 @@ def test_too_deeply_nested_record_is_reported(loops: bool) -> None:
     assert out.result is record
     assert out.errors != []
     assert all(isinstance(e.cause, RecursionError) for e in out.errors)
+
+
+class _X(BaseModel):
+    x: int
+
+
+class _Y(BaseModel):
+    y: int = Field(alias="Y")
+    deep: Union[int, _X] = 0
+
+
+class _KindA(BaseModel):
+    kind: Literal["a"]
+    value: int
+
+
+class _KindB(BaseModel):
+    kind: Literal["b"]
+
+
+_Kinds = Annotated[Union[_KindA, _KindB], Field(discriminator="kind")]
+
+
+class _Dict(TypedDict):
+    either: NotRequired[Union[int, _X]]
+    named: Annotated[int, Field(alias="wireName")]
+
+
+@dataclass
+class _Data:
+    either: Union[int, _X]
+
+
+class _Tuple(NamedTuple):
+    first: _X
+    either: Union[int, _Y]
+
+
+def _checked(value: Any) -> Any:
+    return value
+
+
+class _Shapes(BaseModel):
+    pair: tuple[_X, _Y] = Field(default=None)
+    pair_union: tuple[_X, Union[_X, _Y]] = Field(default=None)
+    many: tuple[Union[_X, _Y], ...] = Field(default=None)
+    nested_union: Union[_Kinds, None, str] = None
+    tagged: Annotated[
+        Union[Annotated[_X, Tag("ex")], Annotated[_Y, Tag("why")]],
+        Discriminator(lambda value: "why"),
+    ] = Field(default=None)
+    wrapped: Union[int, Annotated[_Y, AfterValidator(_checked)]] = 0
+    typed_dict: _Dict = Field(default=None)
+    data: _Data = Field(default=None)
+    named_tuple: _Tuple = Field(default=None)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "paths"),
+    [
+        ("pair", [{"x": 1}, {}], {"pair[1].Y"}),
+        ("pair_union", [{"x": 1}, {}], {"pair_union[1].x", "pair_union[1].Y"}),
+        ("many", [{}], {"many[0].x", "many[0].Y"}),
+        ("nested_union", {"kind": "a"}, {"nested_union.value", "nested_union"}),
+        ("tagged", {"Y": 1, "deep": {}}, {"tagged.deep", "tagged.deep.x"}),
+        ("wrapped", {}, {"wrapped", "wrapped.Y"}),
+        (
+            "typed_dict",
+            {"either": {}},
+            {"typed_dict.either", "typed_dict.either.x", "typed_dict.wireName"},
+        ),
+        ("data", {"either": {}}, {"data.either", "data.either.x"}),
+        (
+            "named_tuple",
+            [{}, {}],
+            {"named_tuple[0].x", "named_tuple[1]", "named_tuple[1].Y"},
+        ),
+    ],
+)
+def test_paths_name_only_fields_in_every_container(
+    field: str, value: Any, paths: set[str]
+) -> None:
+    out = _object_step(
+        _Shapes,
+        _Shapes,
+        lambda record, context=None: TransformResult({field: value}, []),
+    ).to_common({})
+    assert {e.path for e in out.errors} == paths
+
+
+def test_models_in_a_typed_dict_or_dataclass_are_kept() -> None:
+    class Entry(TypedDict):
+        item: _X
+
+    class Holder(BaseModel):
+        entry: Entry
+        data: _Data
+
+    record = Holder(entry={"item": _X(x=1)}, data=_Data(either=_X(x=1)))
+    out = _object_step(Holder, Holder, _same).to_common(record)
+    assert out.errors == []
+    assert out.result is record
+
+
+def test_resolvers_class_instead_of_an_instance_is_no_resolvers() -> None:
+    seen: list[Any] = []
+
+    def step(record: Any, context: Any = None) -> Any:
+        seen.append(context.resolvers.opportunity)
+        return TransformResult({"name": "A"}, errors=[])
+
+    forgot_to_call: Any = Resolvers
+    out = _org_step(step).schemas.Organization.to_common(
+        {"name": "A"}, MigrationContext(resolvers=forgot_to_call)
+    )
+    assert out.errors == []
+    assert seen == [None]
