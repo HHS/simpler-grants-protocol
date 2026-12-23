@@ -1,0 +1,5 @@
+{
+  "include": ["examples/typed_plugin_slots_failures.py"],
+  "typeCheckingMode": "basic",
+  "pythonVersion": "3.11"
+}

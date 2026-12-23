@@ -52,8 +52,10 @@ __all__ = [
     "PluginDefinitionError",
     "SchemaOnly",
     "SchemaWithTransforms",
+    "TransformOnlySchema",
     "resolve_custom_field_specs",
     "schema",
+    "transform_schema",
     "validate_into",
 ]
 
@@ -425,3 +427,145 @@ def schema(
             cast(Any, from_common),
         )
     return SchemaOnly(schema_name, common_schema, custom_fields)
+
+
+@dataclass
+class TransformOnlySchema(Generic[TSource, TCommon]):
+    """A transform-only slot entry. Built by ``transform_schema(...)``, never by hand.
+
+    Fills a slot in ``TRANSFORM_SLOT_NAMES`` (``Organization``, ``Competition``):
+    models with no registered extensible schema and no custom fields, so the author
+    supplies ``common_schema`` alongside ``source_schema``. ``to_common`` output is
+    validated against ``common_schema`` and ``from_common`` output against
+    ``source_schema``; on a validation failure ``result`` holds the unvalidated output
+    and ``errors`` lists each failure, as ``validate_into`` does.
+    """
+
+    source_schema: type[TSource]
+    common_schema: type[TCommon]
+    to_common: Callable[[TSource], TransformResult[TCommon]]
+    from_common: Callable[[TCommon], TransformResult[TSource]]
+
+
+def _transform_only_errors(
+    source_schema: Any,
+    common_schema: Any,
+    to_common: Any,
+    from_common: Any,
+) -> list[str]:
+    """Shape checks for a transform-only entry, shared with ``define_plugin``."""
+    errors: list[str] = []
+    if not _is_model_class(source_schema):
+        errors.append("`source_schema` must be a pydantic BaseModel subclass")
+    if not _is_model_class(common_schema):
+        errors.append("`common_schema` must be a pydantic BaseModel subclass")
+    if not callable(to_common):
+        errors.append("`to_common` must be callable")
+    if not callable(from_common):
+        errors.append("`from_common` must be callable")
+    return errors
+
+
+# Marks a transform already wrapped by ``_validate_output`` with the model it
+# validates into and the underlying raw callable, so ``define_plugin`` can skip
+# already-matching entries and cleanly re-wrap replaced or reused ones without
+# running the old model's validator first.
+_VALIDATED_MODEL_ATTR = "_cg_validated_model"
+_VALIDATED_RAW_ATTR = "_cg_validated_raw"
+
+
+def _is_validated_for(fn: Any, model: type[BaseModel]) -> bool:
+    return getattr(fn, _VALIDATED_MODEL_ATTR, None) is model
+
+
+def _validate_output(
+    fn: Callable[[Any], TransformResult[Any]], model: type[T]
+) -> Callable[[Any], TransformResult[T]]:
+    """Wrap a hand-written transform so its output is validated into ``model``.
+
+    Errors the transform already reported are returned unchanged, without
+    validation; otherwise the output goes through ``validate_into``. If ``fn``
+    was already wrapped by ``_validate_output`` for a different model, the
+    underlying transform is re-wrapped directly rather than stacked.
+    """
+    if _is_validated_for(fn, model):
+        return cast(Callable[[Any], TransformResult[T]], fn)
+    raw_fn = getattr(fn, _VALIDATED_RAW_ATTR, fn)
+
+    def wrapped(record: Any) -> TransformResult[T]:
+        out = raw_fn(record)
+        if not isinstance(out, TransformResult):
+            raise TypeError(
+                f"transform {getattr(raw_fn, '__name__', raw_fn)!r} must return a "
+                f"TransformResult, got {type(out).__name__}"
+            )
+        if out.errors:
+            return cast(TransformResult[T], out)
+        return validate_into(model, out.result)
+
+    setattr(wrapped, _VALIDATED_MODEL_ATTR, model)
+    setattr(wrapped, _VALIDATED_RAW_ATTR, raw_fn)
+    return wrapped
+
+
+def _ensure_validated(
+    entry: TransformOnlySchema[Any, Any],
+) -> TransformOnlySchema[Any, Any]:
+    """Return ``entry`` with both transforms validating their output.
+
+    ``transform_schema`` already wraps both, so matching entries come back
+    unchanged. A hand-built ``TransformOnlySchema``, or one whose schema was
+    replaced (or whose transform was reused from another entry), gets a new
+    entry with mismatched directions re-wrapped against the entry's schemas;
+    the caller's instance is never mutated.
+    """
+    to_ok = _is_validated_for(entry.to_common, entry.common_schema)
+    from_ok = _is_validated_for(entry.from_common, entry.source_schema)
+    if to_ok and from_ok:
+        return entry
+    return TransformOnlySchema(
+        source_schema=entry.source_schema,
+        common_schema=entry.common_schema,
+        to_common=(
+            entry.to_common
+            if to_ok
+            else _validate_output(entry.to_common, entry.common_schema)
+        ),
+        from_common=(
+            entry.from_common
+            if from_ok
+            else _validate_output(entry.from_common, entry.source_schema)
+        ),
+    )
+
+
+def transform_schema(
+    *,
+    source_schema: type[TSource],
+    common_schema: type[TCommon],
+    to_common: Callable[[TSource], TransformResult[Any]],
+    from_common: Callable[[TCommon], TransformResult[Any]],
+) -> TransformOnlySchema[TSource, TCommon]:
+    """Build an entry for a transform-only slot (``Organization``, ``Competition``).
+
+    All four of ``source_schema``, ``common_schema``, ``to_common`` and
+    ``from_common`` are required; there are no custom fields or mappings. The
+    transforms may return any ``TransformResult``: ``to_common`` output is validated
+    into ``common_schema`` and ``from_common`` output into ``source_schema``, and a
+    validation failure lands in ``errors`` instead of raising.
+
+    Raises:
+        PluginDefinitionError: If a schema is not a pydantic model or a transform is
+            not callable.
+    """
+    errors = _transform_only_errors(
+        source_schema, common_schema, to_common, from_common
+    )
+    if errors:
+        raise PluginDefinitionError("transform_schema", errors)
+    return TransformOnlySchema(
+        source_schema=source_schema,
+        common_schema=common_schema,
+        to_common=_validate_output(to_common, common_schema),
+        from_common=_validate_output(from_common, source_schema),
+    )
