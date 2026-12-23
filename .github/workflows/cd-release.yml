@@ -3,12 +3,13 @@ name: "CD - Release"
 on:
   push:
     branches: [main]
-  # Manual republish of an existing tag. npm trusted publishing checks the
-  # filename of the workflow that ran `pnpm publish`, so npm retries live here.
+  # Manual run: either a full release, or a republish of an existing tag. npm
+  # trusted publishing checks the filename of the workflow that ran
+  # `pnpm publish`, so both live here.
   workflow_dispatch:
     inputs:
       package:
-        description: "Package to republish"
+        description: "Package to republish, or release-please to refresh release PRs and publish merged ones"
         required: true
         type: choice
         options:
@@ -16,9 +17,10 @@ on:
           - "@common-grants/cli"
           - "@common-grants/sdk"
           - "common-grants-sdk"
+          - "release-please"
       release_tag:
-        description: "Existing release tag to publish (e.g. @common-grants/core@0.4.0)"
-        required: true
+        description: "Existing release tag to republish (e.g. @common-grants/core@0.4.0). Leave empty for release-please"
+        required: false
         type: string
 
 permissions:
@@ -27,10 +29,10 @@ permissions:
 
 jobs:
   # Release Please creates tags, GitHub releases, and publish fan-out in one
-  # run. Audit first so none of those effects in this automated release path
-  # can begin while the dependency gate is failing.
-  # Production trees block at moderate, everything at high; rationale in
-  # DEPENDENCY_MANAGEMENT.md.
+  # run. Audit first so that, on a push, none of those effects can begin while
+  # the dependency gate is failing. A manual run reports a failed audit and
+  # continues. Production trees fail the audit at moderate, everything at high;
+  # rationale in DEPENDENCY_MANAGEMENT.md.
   dependency-audit:
     runs-on: ubuntu-latest
     permissions:
@@ -51,19 +53,39 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Audit production dependency trees
+        continue-on-error: ${{ github.event_name == 'workflow_dispatch' }}
         run: pnpm audit --prod --audit-level=moderate
 
       - name: Audit all workspace packages
+        continue-on-error: ${{ github.event_name == 'workflow_dispatch' }}
         run: pnpm audit --audit-level=high
 
   release-please:
     needs: dependency-audit
     runs-on: ubuntu-latest
     steps:
-      # Only a push can cut a release. A manual dispatch skips this step and
-      # goes straight to selecting the one package to republish.
+      - name: Validate manual inputs
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          PACKAGE: ${{ inputs.package }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          if [[ "$PACKAGE" != "release-please" ]]; then
+            if [[ -z "$RELEASE_TAG" ]]; then
+              echo "::error::Republishing $PACKAGE needs release_tag. To cut a release, choose release-please as the package."
+              exit 1
+            fi
+          elif [[ -n "$RELEASE_TAG" ]]; then
+            echo "::error::Leave release_tag empty with release-please, which creates its own tags. Got: $RELEASE_TAG"
+            exit 1
+          elif [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "::error::release-please must run from main. Got: $GITHUB_REF"
+            exit 1
+          fi
+
+      # A republish skips this step and goes straight to selecting its package.
       - name: Run release-please
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || inputs.package == 'release-please'
         id: release
         uses: googleapis/release-please-action@v5
         with:
@@ -71,13 +93,12 @@ jobs:
           manifest-file: .release-please-manifest.json
           config-file: release-please-config.json
 
-      # Decide what publishes in this run. On push: every package release-please
-      # just released. On dispatch: the selected package and tag. npm packages
+      # Decide what publishes in this run. After release-please: every package it
+      # just released. On republish: the selected package and tag. npm packages
       # become the matrix for `publish-npm`; the Python SDK gets its own tag.
       - name: Select packages to publish
         id: plan
         env:
-          EVENT: ${{ github.event_name }}
           DISPATCH_PACKAGE: ${{ inputs.package }}
           DISPATCH_TAG: ${{ inputs.release_tag }}
           CORE_TAG: ${{ steps.release.outputs['lib/core--release_created'] == 'true' && steps.release.outputs['lib/core--tag_name'] || '' }}
@@ -85,12 +106,12 @@ jobs:
           SDK_TAG: ${{ steps.release.outputs['lib/ts-sdk--release_created'] == 'true' && steps.release.outputs['lib/ts-sdk--tag_name'] || '' }}
           PY_TAG: ${{ steps.release.outputs['lib/python-sdk--release_created'] == 'true' && steps.release.outputs['lib/python-sdk--tag_name'] || '' }}
         run: |
-          selected=$(jq -cn --arg event "$EVENT" --arg pkg "$DISPATCH_PACKAGE" --arg tag "$DISPATCH_TAG" '
+          selected=$(jq -cn --arg pkg "$DISPATCH_PACKAGE" --arg tag "$DISPATCH_TAG" '
             [ {package: "@common-grants/core", directory: "lib/core",       environment: "npm-core", release_tag: env.CORE_TAG},
               {package: "@common-grants/cli",  directory: "lib/cli",        environment: "npm-cli",  release_tag: env.CLI_TAG},
               {package: "@common-grants/sdk",  directory: "lib/ts-sdk",     environment: "npm-sdk",  release_tag: env.SDK_TAG},
               {package: "common-grants-sdk",   directory: "lib/python-sdk", environment: "pypi",     release_tag: env.PY_TAG} ]
-            | if $event == "workflow_dispatch"
+            | if $tag != ""
               then map(select(.package == $pkg) | .release_tag = $tag)
               else map(select(.release_tag != "")) end')
           echo "Publishing: $selected"
