@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import pickle
+import typing
 import warnings
 from dataclasses import dataclass, replace
 from typing import Annotated, Any, Literal, Optional, Union
@@ -30,6 +31,7 @@ from pydantic import (
     model_validator,
 )
 
+from pydantic_core import PydanticCustomError
 from typing_extensions import TypeAliasType
 
 from common_grants_sdk.client.client import Client
@@ -65,7 +67,11 @@ from common_grants_sdk.migrations import (
     define_migration,
     with_migration,
 )
-from common_grants_sdk.migrations._paths import format_validation_path, is_covered_by
+from common_grants_sdk.migrations._paths import (
+    format_validation_path,
+    is_covered_by,
+    models_in,
+)
 from common_grants_sdk.schemas.pydantic.models.references import OppRef
 
 # ---------------------------------------------------------------------------
@@ -2622,3 +2628,60 @@ def test_chain_keeps_a_value_only_the_first_version_defaults() -> None:
     out = chain.schemas.Thing.to_common({})
     assert out.errors == []
     assert out.result == Second(status="active")
+
+
+@pytest.mark.skipif(
+    not hasattr(typing, "TypeAliasType"), reason="the type statement needs 3.12"
+)
+def test_type_statement_alias_adds_no_segment() -> None:
+    class Item(BaseModel):
+        title: str
+
+    # What ``type Alias = Union[Item, int]`` creates.
+    alias: Any = getattr(typing, "TypeAliasType")("Alias", Union[Item, int])
+
+    class Holder(BaseModel):
+        item: alias
+
+    assert format_validation_path(("item", "Item", "title"), Holder) == "item.title"
+    assert models_in(Holder) == (Holder, Item)
+
+
+class _Parent(BaseModel):
+    child: "_Child"
+
+
+class _Child(BaseModel):
+    name: str
+    secret: str = Field(exclude=True)
+
+
+def test_first_use_of_a_schema_with_a_forward_reference() -> None:
+    child = _Child(name="A", secret="s")
+    out = _object_step(
+        OrgV3,
+        _Parent,
+        lambda record, context=None: TransformResult({"child": child}, []),
+    ).to_common({"name": "A"})
+    assert out.errors == []
+    assert out.result == _Parent(child=child)
+
+
+@pytest.mark.parametrize("error_type", ["bad_ssn", "value_error"])
+def test_custom_error_text_stays_out_of_the_message(error_type: Any) -> None:
+    class Checked(BaseModel):
+        ssn: str
+
+        @field_validator("ssn")
+        @classmethod
+        def check(cls, value: str) -> str:
+            raise PydanticCustomError(error_type, "bad ssn {v}", {"v": value})
+
+    out = _object_step(
+        Checked, OrgV4, lambda record, context=None: TransformResult({"name": "A"}, [])
+    ).to_common({"ssn": "123-45-6789"})
+    [error] = out.errors
+    assert error.path == "ssn"
+    assert "123" not in str(error)
+    assert error_type in str(error)
+    assert "123-45-6789" in str(error.cause)

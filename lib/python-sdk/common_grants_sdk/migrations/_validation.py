@@ -234,21 +234,23 @@ def _parse_errors(exc: ValidationError, model: type[Any]) -> list[TransformError
     errors: list[TransformError] = []
     for e in exc.errors():
         # Set when a custom validator raised ValueError or AssertionError.
-        cause = e.get("ctx", {}).get("error")
-        raised = isinstance(cause, Exception)
-        if raised:
+        raised = e.get("ctx", {}).get("error")
+        cause: Exception | None = raised if isinstance(raised, Exception) else None
+        if cause is not None:
             message = raised_message("validator", cause)
+        elif "url" not in e:
+            # Only Pydantic's own errors have one. A PydanticCustomError's text is
+            # the validator author's, and can quote the input.
+            message = f"validator reported {e['type']}"
+            cause = exc
         elif e["type"] == "union_tag_invalid":
             # Pydantic's own message quotes the input.
-            message = (
-                f"Input tag is not one of: {e.get('ctx', {}).get('expected_tags')}"
-            )
+            expected = e.get("ctx", {}).get("expected_tags")
+            message = f"Input tag is not one of: {expected}"
         else:
             message = e["msg"]
         error = MigrationValidationError(
-            message,
-            path=format_validation_path(e["loc"], model),
-            cause=cause if raised else None,
+            message, path=format_validation_path(e["loc"], model), cause=cause
         )
         error.schema = model
         errors.append(error)

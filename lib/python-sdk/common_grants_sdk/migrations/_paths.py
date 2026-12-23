@@ -11,12 +11,17 @@ from __future__ import annotations
 import json
 import re
 import types
+import typing
 from collections.abc import Iterable, Mapping, Sequence
 from functools import lru_cache
 from typing import Annotated, Any, Literal, Union, get_args, get_origin, get_type_hints
 
 from pydantic import BaseModel, RootModel
 from typing_extensions import TypeAliasType
+
+# The ``type`` statement (3.12+) creates the ``typing`` class, which can differ from
+# the ``typing_extensions`` one.
+_ALIAS_TYPES = (TypeAliasType, getattr(typing, "TypeAliasType", TypeAliasType))
 
 # ``$`` counts as identifier-safe (``$schema``), matching the TypeScript SDK's paths.
 _IDENTIFIER = re.compile(r"\A[A-Za-z_$][A-Za-z0-9_$]*\Z")
@@ -46,7 +51,7 @@ def _field_for(model: type[BaseModel], seg: str) -> tuple[str, Any] | None:
 def _alias_value(tp: Any) -> Any | None:
     """What a ``type`` alias, plain or subscripted, stands for."""
     for alias in (tp, get_origin(tp)):
-        if isinstance(alias, TypeAliasType):
+        if isinstance(alias, _ALIAS_TYPES):
             return alias.__value__
     return None
 
@@ -151,6 +156,8 @@ def models_in(model: type[Any]) -> tuple[type[BaseModel], ...]:
         elif isinstance(tp, type) and issubclass(tp, BaseModel):
             if tp not in found:
                 found[tp] = None
+                # Resolve forward references, as the first validation would.
+                tp.model_rebuild(raise_errors=False)
                 pending.extend(f.annotation for f in tp.model_fields.values())
                 pending.append(_model_extra_type(tp))
         elif get_origin(tp) is not Literal:
