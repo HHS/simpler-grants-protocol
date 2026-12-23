@@ -303,7 +303,10 @@ def _can_keep(value: Any, own: tuple[type[BaseModel], ...]) -> bool:
         )
     except Exception:
         return False
-    return _same_types(contents, {**checked.__dict__, **(checked.model_extra or {})})
+    # Validation can unset a field: contract models read ``None`` as omitted.
+    return value.model_fields_set <= checked.model_fields_set and _same_types(
+        contents, {**checked.__dict__, **(checked.model_extra or {})}
+    )
 
 
 def _same_types(left: Any, right: Any) -> bool:
@@ -368,22 +371,44 @@ def _field_values(
     if isinstance(value, RootModel):
         return value.root
     values: dict[Any, Any] = {}
+    nested: list[tuple[bool, list[str | int], Any]] = []
     for name, field in type(value).model_fields.items():
         if name not in value.__dict__:
             continue
         item = value.__dict__[name]
-        if name not in value.model_fields_set and (set_only or item is None):
+        is_set = name in value.model_fields_set
+        if not is_set and (set_only or item is None):
             continue
-        *parents, key = (
+        path: list[str | int] = (
             _read_path(type(value), name)
             if for_reading
             else [field.serialization_alias or name]
         )
-        target = values
-        for parent in parents:
-            target = target.setdefault(parent, {})
-        target[key] = item
+        if len(path) == 1:
+            values[path[0]] = item
+        else:
+            nested.append((is_set, path, item))
+    for is_set, path, item in nested:
+        if is_set or path[0] not in values:
+            _add_at(values, path, item)
     return {**values, **(value.model_extra or {})}
+
+
+def _add_at(target: dict[Any, Any], path: list[str | int], item: Any) -> None:
+    """Put ``item`` at ``path`` for an ``AliasPath`` field, unless one is there.
+
+    Another field can read the same parent (``part`` and ``part.title``), so its value
+    is copied, never written to. A list there already holds the item.
+    """
+    *parents, key = path
+    for parent in parents:
+        inner = target.get(parent, {})
+        if isinstance(inner, BaseModel):
+            inner = _field_values(inner, for_reading=True)
+        if not isinstance(inner, dict):
+            return
+        target[parent] = target = dict(inner)
+    target.setdefault(key, item)
 
 
 def _wire_form(record: BaseModel) -> Any:

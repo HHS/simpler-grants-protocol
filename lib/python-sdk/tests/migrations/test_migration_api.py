@@ -34,7 +34,6 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-
 from pydantic_core import PydanticCustomError
 from typing_extensions import NotRequired, TypeAliasType, TypedDict
 
@@ -63,8 +62,8 @@ from common_grants_sdk.migrations import (
     MigrationCode,
     MigrationContext,
     MigrationMeta,
-    MigrationSchemaEntry,
     MigrationObjectInput,
+    MigrationSchemaEntry,
     MigrationSchemas,
     Resolvers,
     chain_migrations,
@@ -76,6 +75,7 @@ from common_grants_sdk.migrations._paths import (
     is_covered_by,
     models_in,
 )
+from common_grants_sdk.schemas.pydantic._contract import NonNullOptionals
 from common_grants_sdk.schemas.pydantic.models.references import OppRef
 
 # ---------------------------------------------------------------------------
@@ -3160,3 +3160,72 @@ def test_resolvers_subclass_can_compute_a_resolver() -> None:
         {"name": "A"}, MigrationContext(resolvers=Computed())
     )
     assert out.errors == []
+
+
+class _LiftedFromModel(BaseModel):
+    early: str = Field(validation_alias=AliasPath("part", "early"))
+    part: _Part
+    title: str = Field(validation_alias=AliasPath("part", "title"))
+    late: str = Field("none", validation_alias=AliasPath("part", "late"))
+
+
+class _LiftedFromDict(BaseModel):
+    part: dict[str, str]
+    title: str = Field(validation_alias=AliasPath("part", "title"))
+    late: str = Field("none", validation_alias=AliasPath("part", "late"))
+
+
+class _LiftedFromList(BaseModel):
+    names: list[str]
+    first: str = Field(validation_alias=AliasPath("names", 0))
+
+
+@pytest.mark.parametrize(
+    ("model", "wire"),
+    [
+        (_LiftedFromModel, {"part": {"title": "t", "early": "e"}}),
+        (_LiftedFromDict, {"part": {"title": "t"}}),
+        (_LiftedFromList, {"names": ["a", "b"]}),
+    ],
+)
+def test_field_read_from_inside_another_field(model: Any, wire: Any) -> None:
+    class Outer(BaseModel):
+        held: Any
+        inner: model
+
+    record = model.model_validate(wire)
+    for schema, value in (
+        (model, record),
+        # A model that must be rebuilt, not just kept.
+        (Outer, Outer.model_construct(held=1, inner=record).model_copy()),
+        (Outer, {"held": 1, "inner": record}),
+    ):
+        out = _object_step(schema, schema, _same).to_common(value)
+        assert out.errors == []
+        assert (out.result if schema is model else out.result.inner) == record
+
+
+def test_field_read_from_inside_another_does_not_change_the_input() -> None:
+    record = _LiftedFromDict.model_validate({"part": {"title": "t"}})
+    record.title = "changed"
+    out = _object_step(_LiftedFromDict, _LiftedFromDict, _same).to_common(record)
+    assert out.errors == []
+    assert record.part == {"title": "t"}
+    assert out.result is record
+
+
+@pytest.mark.parametrize("how", ["copy", "assign"])
+def test_optional_field_cleared_on_a_model_is_left_off_the_wire(how: str) -> None:
+    class Cleared(NonNullOptionals):
+        name: str
+        source: Optional[str] = None
+
+    record = Cleared(name="A", source="s")
+    if how == "copy":
+        record = record.model_copy(update={"source": None})
+    else:
+        record.source = None
+    out = _object_step(Cleared, Cleared, _same).to_common(record)
+    assert out.errors == []
+    assert isinstance(out.result, Cleared)
+    assert out.result.model_dump(by_alias=True, exclude_unset=True) == {"name": "A"}
