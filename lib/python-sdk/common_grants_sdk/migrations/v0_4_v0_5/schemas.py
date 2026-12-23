@@ -15,12 +15,12 @@ from uuid import UUID
 
 from pydantic import (
     AwareDatetime,
-    BaseModel,
     BeforeValidator,
     StringConstraints,
     field_validator,
 )
 
+from common_grants_sdk.schemas.pydantic._contract import NonNullOptionals
 from common_grants_sdk.schemas.pydantic.fields.identifier import OrgIds
 from common_grants_sdk.schemas.pydantic.models.references import OppRef
 
@@ -31,7 +31,7 @@ from ..v0_3_v0_4.schemas import STEP_MODEL_CONFIG
 # ############################################################################
 
 
-class OrgStatusV05(BaseModel):
+class OrgStatusV05(NonNullOptionals):
     """``OrgStatus`` at ``v0.5.0``."""
 
     model_config = STEP_MODEL_CONFIG
@@ -41,13 +41,13 @@ class OrgStatusV05(BaseModel):
     description: Optional[str] = None
 
 
-class OrgRelationshipsV05(BaseModel):
+class OrgRelationshipsV05(NonNullOptionals):
     """``OrgRelationships`` at ``v0.5.0``, which the step carries as-is."""
 
     model_config = STEP_MODEL_CONFIG
 
 
-class OrganizationV05(BaseModel):
+class OrganizationV05(NonNullOptionals):
     """``OrganizationBase`` at ``v0.5.0``, which adds ``status``, ``aliases`` and ``relationships``.
 
     Declared in full rather than subclassing ``OrganizationV04``, so a ``v0.5.0``
@@ -95,7 +95,7 @@ def _require_iso_str(value: Any) -> Any:
 IsoDateTime = Annotated[AwareDatetime, BeforeValidator(_require_iso_str)]
 
 
-class _Timestamps(BaseModel):
+class _Timestamps(NonNullOptionals):
     """``SystemMetadata`` timestamps.
 
     ``AwareDatetime`` requires an offset but, unlike the stable ``UTCDateTime``,
@@ -129,7 +129,7 @@ class FormV05(_Timestamps):
 # ############################################################################
 
 
-class CompetitionStatus(BaseModel):
+class CompetitionStatus(NonNullOptionals):
     """``CompetitionStatus``, unchanged across ``v0.4.0`` and ``v0.5.0``."""
 
     model_config = STEP_MODEL_CONFIG
@@ -139,7 +139,7 @@ class CompetitionStatus(BaseModel):
     description: Optional[str] = None
 
 
-class FormsCollectionV04(BaseModel):
+class FormsCollectionV04(NonNullOptionals):
     """``CompetitionForms`` at ``v0.4.0``."""
 
     model_config = STEP_MODEL_CONFIG
@@ -147,7 +147,7 @@ class FormsCollectionV04(BaseModel):
     forms: dict[str, FormV04]
 
 
-class FormsCollectionV05(BaseModel):
+class FormsCollectionV05(NonNullOptionals):
     """``CompetitionForms`` at ``v0.5.0``."""
 
     model_config = STEP_MODEL_CONFIG

@@ -11,8 +11,9 @@ https://github.com/HHS/simpler-grants-protocol/issues/1449 lands.
 from typing import Annotated, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import ConfigDict, StringConstraints
 
+from common_grants_sdk.schemas.pydantic._contract import NonNullOptionals
 from common_grants_sdk.schemas.pydantic.base import CAMEL_ALIASES
 from common_grants_sdk.schemas.pydantic.fields.identifier import OrgIds
 
@@ -36,7 +37,7 @@ SamUEIV03 = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9]{12}$")]
 # ############################################################################
 
 
-class OrganizationV03(BaseModel):
+class OrganizationV03(NonNullOptionals):
     """``OrganizationBase`` at ``v0.3.0``, with registry identifiers as top-level fields."""
 
     model_config = STEP_MODEL_CONFIG
@@ -48,7 +49,7 @@ class OrganizationV03(BaseModel):
     duns: Optional[str] = None
 
 
-class OrganizationV04(BaseModel):
+class OrganizationV04(NonNullOptionals):
     """``OrganizationBase`` at ``v0.4.0``, with registry identifiers under ``identifiers``."""
 
     model_config = STEP_MODEL_CONFIG

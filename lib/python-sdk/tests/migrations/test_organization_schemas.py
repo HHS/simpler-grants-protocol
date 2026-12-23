@@ -87,6 +87,19 @@ class TestOrganizationV03:
         assert org.model_extra["unknownKey"] == "kept"
         assert org.model_extra["orgType"] == V03_ORGANIZATION["orgType"]
 
+    @pytest.mark.parametrize("key", ["ein", "uei", "duns"])
+    def test_reads_explicit_null_optional_as_omitted(self, key: str) -> None:
+        org = OrganizationV03.model_validate({**V03_ORGANIZATION, key: None})
+        assert getattr(org, key) is None
+        assert key not in org.model_fields_set
+        dumped = org.model_dump(mode="json", by_alias=True, exclude_unset=True)
+        assert key not in dumped
+
+    def test_keeps_null_for_undeclared_property(self) -> None:
+        org = OrganizationV03.model_validate({**V03_ORGANIZATION, "unknownKey": None})
+        dumped = org.model_dump(mode="json", by_alias=True, exclude_unset=True)
+        assert dumped["unknownKey"] is None
+
     def test_round_trips_wire_keys(self) -> None:
         org = OrganizationV03.model_validate(V03_ORGANIZATION)
         dumped = org.model_dump(mode="json", by_alias=True, exclude_unset=True)
@@ -132,6 +145,13 @@ class TestOrganizationV04:
         identifiers = {**V04_EXAMPLE["identifiers"], "unknownKey": "rejected"}
         with pytest.raises(ValidationError):
             OrganizationV04.model_validate({**V04_EXAMPLE, "identifiers": identifiers})
+
+    def test_reads_explicit_null_identifiers_as_omitted(self) -> None:
+        org = OrganizationV04.model_validate({**V04_EXAMPLE, "identifiers": None})
+        assert org.identifiers is None
+        assert "identifiers" not in org.model_fields_set
+        dumped = org.model_dump(mode="json", by_alias=True, exclude_unset=True)
+        assert "identifiers" not in dumped
 
     def test_round_trips_wire_keys(self) -> None:
         org = OrganizationV04.model_validate(V04_EXAMPLE)
@@ -204,6 +224,28 @@ class TestOrganizationV05:
         )
         assert org.relationships is not None
         assert org.relationships.model_extra == {"parents": [], "unknownKey": "kept"}
+
+    @pytest.mark.parametrize(
+        "key", ["identifiers", "status", "aliases", "relationships"]
+    )
+    def test_reads_explicit_null_optional_as_omitted(self, key: str) -> None:
+        org = OrganizationV05.model_validate({**V05_EXAMPLE, key: None})
+        assert getattr(org, key) is None
+        assert key not in org.model_fields_set
+        dumped = org.model_dump(mode="json", by_alias=True, exclude_unset=True)
+        assert key not in dumped
+
+    def test_reads_explicit_null_status_optionals_as_omitted(self) -> None:
+        for status in (
+            {"value": "active", "customValue": None, "description": None},
+            {"value": "active", "custom_value": None},
+        ):
+            org = OrganizationV05.model_validate({**V05_EXAMPLE, "status": status})
+            assert org.status is not None
+            assert "custom_value" not in org.status.model_fields_set
+            assert "description" not in org.status.model_fields_set
+            dumped = org.model_dump(mode="json", by_alias=True, exclude_unset=True)
+            assert dumped["status"] == {"value": "active"}
 
     def test_round_trips_wire_keys(self) -> None:
         org = OrganizationV05.model_validate(V05_EXAMPLE)

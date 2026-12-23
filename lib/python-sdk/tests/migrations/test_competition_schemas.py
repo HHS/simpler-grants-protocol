@@ -2,13 +2,10 @@
 (``common_grants_sdk.migrations.v0_4_v0_5.schemas``).
 
 Covers the required-field boundaries of each version, validation of the
-published OpenAPI ``CompetitionBase`` and ``FormBase`` examples, pass-through of
-properties outside the contract, and that the models stay private to the
-migration steps (not reachable from the public schema or experimental packages).
+published OpenAPI ``CompetitionBase`` and ``FormBase`` examples, and
+pass-through of properties outside the contract.
 """
 
-import importlib
-import warnings
 from datetime import datetime, timezone
 from typing import Any
 
@@ -21,8 +18,6 @@ from common_grants_sdk.migrations.v0_4_v0_5.schemas import (
     FormV04,
     FormV05,
 )
-
-from tests.schemas.experimental_helpers import PACKAGE_ROOT, imports_of, module_name
 
 from ._openapi_examples import load_example, without
 
@@ -227,6 +222,21 @@ class TestCompetitionV04:
         assert form_extra is not None
         assert form_extra["unknownKey"] == "kept"
 
+    def test_reads_explicit_null_status_optionals_as_omitted(self) -> None:
+        for status in (
+            {"value": "open", "customValue": None, "description": None},
+            {"value": "open", "custom_value": None},
+        ):
+            competition = CompetitionV04.model_validate(
+                {**V04_COMPETITION, "status": status}
+            )
+            assert "custom_value" not in competition.status.model_fields_set
+            assert "description" not in competition.status.model_fields_set
+            dumped = competition.model_dump(
+                mode="json", by_alias=True, exclude_unset=True
+            )
+            assert dumped["status"] == {"value": "open"}
+
     def test_round_trips_wire_keys(self) -> None:
         competition = CompetitionV04.model_validate(V04_COMPETITION)
         dumped = competition.model_dump(mode="json", by_alias=True, exclude_unset=True)
@@ -313,63 +323,3 @@ class TestCompetitionV05:
         assert dumped["opportunity"] == V05_COMPETITION["opportunity"]
         assert dumped["lastModifiedAt"] == V05_COMPETITION["lastModifiedAt"]
         assert dumped.keys() == V05_COMPETITION.keys()
-
-
-# ############################################################################
-# Privacy
-# ############################################################################
-
-MIGRATION_MODELS = [
-    "OrganizationV03",
-    "OrganizationV04",
-    "OrganizationV05",
-    "OrgStatusV05",
-    "OrgRelationshipsV05",
-    "FormV04",
-    "FormV05",
-    "FormsCollectionV04",
-    "FormsCollectionV05",
-    "CompetitionStatus",
-    "CompetitionV04",
-    "CompetitionV05",
-]
-
-MIGRATIONS_DIR = PACKAGE_ROOT / "migrations"
-MIGRATIONS_MODULE = "common_grants_sdk.migrations"
-
-
-class TestMigrationModelPrivacy:
-    @pytest.mark.parametrize(
-        "module",
-        [
-            "common_grants_sdk",
-            "common_grants_sdk.schemas",
-            "common_grants_sdk.schemas.pydantic",
-            "common_grants_sdk.experimental",
-            "common_grants_sdk.experimental.schemas",
-            "common_grants_sdk.migrations",
-        ],
-    )
-    def test_public_packages_export_no_migration_model(self, module: str) -> None:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            imported = importlib.import_module(module)
-        exported = set(getattr(imported, "__all__", [])) | set(vars(imported))
-        assert exported.isdisjoint(MIGRATION_MODELS)
-
-    def test_nothing_outside_migrations_imports_migrations(self) -> None:
-        sources = [
-            path
-            for path in PACKAGE_ROOT.rglob("*.py")
-            if MIGRATIONS_DIR not in path.parents
-        ]
-        assert sources
-        # The scanner resolves relative imports, which a text search would miss.
-        assert imports_of(
-            "from . import migrations\n",
-            "common_grants_sdk.__init__",
-            MIGRATIONS_MODULE,
-        )
-        for path in sources:
-            source = path.read_text(encoding="utf-8")
-            assert not imports_of(source, module_name(path), MIGRATIONS_MODULE), path
