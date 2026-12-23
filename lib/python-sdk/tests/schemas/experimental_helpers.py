@@ -27,6 +27,12 @@ def run_python(code: str) -> subprocess.CompletedProcess[str]:
 def experimental_imports(source: str, module: str) -> list[str]:
     """Absolute names of every ``common_grants_sdk.experimental`` import in
     ``source``, the code of dotted ``module`` (relative imports resolved)."""
+    return imports_of(source, module, "common_grants_sdk.experimental")
+
+
+def imports_of(source: str, module: str, target: str) -> list[str]:
+    """Absolute names of every import of ``target`` (or a module beneath it) in
+    ``source``, the code of dotted ``module`` (relative imports resolved)."""
     # The containing package: ``pkg`` for both ``pkg.mod`` and ``pkg.__init__``.
     package = module.split(".")[:-1]
     found: list[str] = []
@@ -41,12 +47,7 @@ def experimental_imports(source: str, module: str) -> list[str]:
             targets = [name] + [f"{name}.{alias.name}" for alias in node.names]
         else:
             continue
-        found += [
-            t
-            for t in targets
-            if t == "common_grants_sdk.experimental"
-            or t.startswith("common_grants_sdk.experimental.")
-        ]
+        found += [t for t in targets if t == target or t.startswith(f"{target}.")]
     return found
 
 
