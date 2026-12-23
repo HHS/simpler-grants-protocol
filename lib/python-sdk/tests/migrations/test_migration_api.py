@@ -13,8 +13,18 @@ import pickle
 import typing
 import warnings
 from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
-from typing import Annotated, Any, Literal, NamedTuple, Optional, Union
+from typing import (
+    Annotated,
+    Any,
+    Generic,
+    Literal,
+    NamedTuple,
+    Optional,
+    TypeVar,
+    Union,
+)
 from uuid import UUID, uuid4
 
 import pytest
@@ -36,6 +46,7 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError
 from typing_extensions import NotRequired, TypeAliasType, TypedDict
+from typing_extensions import TypeVar as TypeVarWithDefault
 
 from common_grants_sdk.client.client import Client
 from common_grants_sdk.client.config import Config
@@ -75,6 +86,7 @@ from common_grants_sdk.migrations._paths import (
     is_covered_by,
     models_in,
 )
+from common_grants_sdk.schemas.pydantic import CustomField, OpportunityBase
 from common_grants_sdk.schemas.pydantic._contract import NonNullOptionals
 from common_grants_sdk.schemas.pydantic.models.references import OppRef
 
@@ -3262,3 +3274,87 @@ def test_items_from_an_iterator_are_not_lost(make: Any, changed_model: bool) -> 
     ).to_common(expected)
     assert [e.path for e in failed.errors] == ["forms[0].title"]
     assert failed.result == {"lead": {"title": "t"}, "forms": [{}]}
+
+
+def _opportunity(**changes: Any) -> OpportunityBase[Any]:
+    now = "2025-01-01T00:00:00Z"
+    return OpportunityBase.model_validate(
+        {
+            "id": str(uuid4()),
+            "title": "T",
+            "description": "D",
+            "status": {"value": "open"},
+            "createdAt": now,
+            "lastModifiedAt": now,
+            **changes,
+        }
+    )
+
+
+@pytest.mark.parametrize("custom", [False, True])
+def test_value_set_on_a_model_is_normalized_like_a_dict(custom: bool) -> None:
+    fields = {"a": {"name": "a", "fieldType": "string", "value": "v"}}
+    record = _opportunity(**({"customFields": fields} if custom else {}))
+    local = datetime(2025, 1, 1, 5, tzinfo=timezone(timedelta(hours=2)))
+    changed = record.model_copy(update={"last_modified_at": local})
+    out = _object_step(OpportunityBase, OpportunityBase, _same).to_common(changed)
+    assert out.errors == []
+    assert isinstance(out.result, OpportunityBase)
+    assert out.result.last_modified_at.isoformat() == "2025-01-01T03:00:00+00:00"
+
+
+def test_model_with_a_generic_field_is_kept() -> None:
+    fields = {"a": {"name": "a", "fieldType": "string", "value": "v"}}
+    record = _opportunity(customFields=fields)
+    assert CustomField in models_in(OpportunityBase)
+    out = _object_step(OpportunityBase, OpportunityBase, _same).to_common(record)
+    assert out.errors == []
+    assert out.result is record
+
+
+def test_number_set_on_a_model_is_rounded() -> None:
+    class Money(BaseModel):
+        amount: Decimal
+        note: float = 0
+
+        @field_validator("amount")
+        @classmethod
+        def _cents(cls, value: Decimal) -> Decimal:
+            return value.quantize(Decimal("0.01"))
+
+    changed = Money(amount=Decimal(1)).model_copy(
+        update={"amount": Decimal(5), "note": float("nan")}
+    )
+    out = _object_step(Money, Money, _same).to_common(changed)
+    assert out.result is not None
+    assert str(out.result.amount) == "5.00"
+
+
+class _Coded(BaseModel):
+    code: str = Field(validation_alias="readCode", serialization_alias="writeCode")
+
+
+_Bound = TypeVar("_Bound", bound=_Coded)
+_ByName = TypeVar("_ByName", bound="_Coded")
+_Either = TypeVar("_Either", int, _Coded)
+_Default = TypeVarWithDefault("_Default", default=Union[int, _Coded])
+
+
+class _Generic(BaseModel, Generic[_Bound, _ByName, _Either, _Default]):
+    bound: Optional[_Bound] = None
+    by_name: Optional[_ByName] = None
+    either: Optional[_Either] = None
+    default: Optional[_Default] = None
+
+
+@pytest.mark.parametrize("name", ["bound", "by_name", "either", "default"])
+def test_generic_field_without_parameters_is_walked(name: str) -> None:
+    schema: Any = _Generic
+    record = schema.model_validate({name: {"readCode": "c"}})
+    out = _object_step(schema, schema, _same).to_common(record)
+    assert out.errors == []
+    assert out.result is record
+
+    bad = _object_step(schema, schema, _same).to_common({name: {}})
+    assert {e.path for e in bad.errors} <= {name, f"{name}.writeCode"}
+    assert f"{name}.writeCode" in {e.path for e in bad.errors}

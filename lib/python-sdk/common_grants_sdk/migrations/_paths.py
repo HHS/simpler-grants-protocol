@@ -10,16 +10,18 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 import types
 import typing
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import is_dataclass
 from functools import lru_cache
-from typing import Annotated, Any, Literal, Union, get_args, get_origin
+from typing import Annotated, Any, Literal, TypeVar, Union, get_args, get_origin
 
 from pydantic import AliasChoices, BaseModel, RootModel, Tag
 from pydantic.fields import FieldInfo
 from typing_extensions import (
+    NoDefault,
     NotRequired,
     ReadOnly,
     Required,
@@ -88,8 +90,29 @@ def _field_for(fields: dict[str, FieldInfo], seg: str) -> tuple[str, Any] | None
     return None
 
 
+@lru_cache(maxsize=256)
+def _type_var_value(var: TypeVar) -> Any:
+    """What Pydantic validates a type variable as when its model has no parameters."""
+    default = getattr(var, "__default__", None)
+    if default is None or default is getattr(typing, "NoDefault", NoDefault):
+        if var.__constraints__:
+            return Union[var.__constraints__]
+        default = var.__bound__
+    if default is None:
+        return Any
+    # It can be written as a string, which refers to names in the variable's module.
+    holder = types.SimpleNamespace(__annotations__={"value": default})
+    names = vars(sys.modules.get(var.__module__, types))
+    try:
+        return get_type_hints(holder, names, include_extras=True)["value"]
+    except Exception:
+        return Any
+
+
 def _alias_value(tp: Any) -> Any | None:
-    """What a ``type`` alias, plain or subscripted, stands for."""
+    """What a type variable or ``type`` alias, plain or subscripted, stands for."""
+    if isinstance(tp, TypeVar):
+        return _type_var_value(tp)
     for alias in (tp, get_origin(tp)):
         if isinstance(alias, _ALIAS_TYPES):
             return alias.__value__

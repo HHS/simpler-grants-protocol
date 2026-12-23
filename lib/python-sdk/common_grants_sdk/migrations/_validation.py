@@ -309,8 +309,10 @@ def _holds_model(value: Any) -> bool:
 def _can_keep(value: Any, own: tuple[type[BaseModel], ...]) -> bool:
     """Whether validating ``value``'s models again would leave them as they are.
 
-    False if one isn't exactly an ``own`` class, or holds a value of another type
-    than its field gives, such as a ``dict`` set with ``model_copy(update=...)``.
+    False if one isn't exactly an ``own`` class, or holds a value its field would
+    convert or normalize, such as a ``dict`` set with ``model_copy(update=...)``. If
+    each validation changes the values again (a validator that divides by 100), the
+    model is kept, since it can't be told from one that was already validated.
     """
     if isinstance(value, dict):
         return all(_can_keep(item, own) for item in value.values())
@@ -322,30 +324,46 @@ def _can_keep(value: Any, own: tuple[type[BaseModel], ...]) -> bool:
     if type(value) not in own or not _can_keep(contents, own):
         return False
     try:
-        # Without the unset fields: Pydantic doesn't convert a default.
-        checked = type(value).model_validate(
-            _field_values(value, for_reading=True, set_only=True)
-        )
+        given = _set_values(value)
+        checked = type(value).model_validate(given)
+        # Validation can unset a field: contract models read ``None`` as omitted.
+        if not value.model_fields_set <= checked.model_fields_set or not _same(
+            contents, {**checked.__dict__, **(checked.model_extra or {})}, type
+        ):
+            return False
+        once = _set_values(checked)
+        if _same(given, once, repr):
+            return True
+        twice = _set_values(type(value).model_validate(once))
+        return not _same(once, twice, repr)
     except Exception:
         return False
-    # Validation can unset a field: contract models read ``None`` as omitted.
-    return value.model_fields_set <= checked.model_fields_set and _same_types(
-        contents, {**checked.__dict__, **(checked.model_extra or {})}
-    )
 
 
-def _same_types(left: Any, right: Any) -> bool:
+def _set_values(value: BaseModel) -> Any:
+    # Without the unset fields: Pydantic doesn't convert a default.
+    return _field_values(value, for_reading=True, set_only=True)
+
+
+def _same(left: Any, right: Any, by: Callable[[Any], Any]) -> bool:
+    """Whether two values match when everything in them is compared ``by``.
+
+    ``repr`` tells apart values that are equal but written differently, such as one
+    time in two time zones. Models match if they have the same class.
+    """
     if type(left) is not type(right):
         return False
     if isinstance(left, dict):
         return left.keys() == right.keys() and all(
-            _same_types(item, right[key]) for key, item in left.items()
+            _same(item, right[key], by) for key, item in left.items()
         )
     if type(left) in (list, tuple):
-        return len(left) == len(right) and all(map(_same_types, left, right))
+        return len(left) == len(right) and all(
+            _same(a, b, by) for a, b in zip(left, right)
+        )
     if type(left) in (set, frozenset):
-        return set(map(type, left)) == set(map(type, right))
-    return True
+        return set(map(by, left)) == set(map(by, right))
+    return isinstance(left, BaseModel) or by(left) == by(right)
 
 
 def _without_models(
