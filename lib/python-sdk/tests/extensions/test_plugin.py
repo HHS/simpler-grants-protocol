@@ -1,6 +1,6 @@
 """Tests for plugin.py -- PluginSchemas / Plugin / define_plugin assembly."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Optional
 
 import pytest
@@ -525,3 +525,91 @@ def test_define_plugin_keeps_transform_schema_entries_as_is():
     plugin = define_plugin(schemas, meta=_meta())
     assert plugin.schemas is schemas
     assert plugin.schemas.Organization is organization
+
+
+def test_define_plugin_rewraps_replaced_common_schema_on_transform_entry():
+    """Replacing common_schema re-wraps to_common against the new model without stacking."""
+
+    class StricterOrg(BaseModel):
+        name: str
+        code: str
+
+    # Case 1: model-returning transform.
+    entry = _organization()
+    updated = replace(entry, common_schema=StricterOrg)
+    plugin = define_plugin(PluginSchemas(Organization=updated), meta=_meta())
+    assert plugin.schemas.Organization.to_common is not entry.to_common
+    assert plugin.schemas.Organization.from_common is entry.from_common
+    out = plugin.schemas.Organization.to_common(SourceOrg(org_name="Acme"))
+    assert out.errors != []
+    assert out.result == CommonOrg(name="Acme")
+    original_out = entry.to_common(SourceOrg(org_name="Acme"))
+    assert original_out.errors == []
+    assert original_out.result == CommonOrg(name="Acme")
+
+    # Case 2: dict-returning transform missing the new required field.
+    missing_code = _organization(
+        to_common=lambda o: TransformResult(result={"name": o.org_name}, errors=[])
+    )
+    updated_missing = replace(missing_code, common_schema=StricterOrg)
+    plugin_missing = define_plugin(
+        PluginSchemas(Organization=updated_missing), meta=_meta()
+    )
+    out_missing = plugin_missing.schemas.Organization.to_common(
+        SourceOrg(org_name="Acme")
+    )
+    assert out_missing.result == {"name": "Acme"}
+    assert [e.path for e in out_missing.errors] == ["code"]
+
+    # Case 3: dict-returning transform supplying the new required field.
+    with_code = _organization(
+        to_common=lambda o: TransformResult(
+            result={"name": o.org_name, "code": "A1"}, errors=[]
+        )
+    )
+    updated_with = replace(with_code, common_schema=StricterOrg)
+    plugin_with = define_plugin(PluginSchemas(Organization=updated_with), meta=_meta())
+    out_with = plugin_with.schemas.Organization.to_common(SourceOrg(org_name="Acme"))
+    assert out_with.errors == []
+    assert out_with.result == StricterOrg(name="Acme", code="A1")
+
+
+def test_define_plugin_rewraps_replaced_source_schema_on_transform_entry():
+    """Replacing source_schema re-wraps from_common against the new model."""
+
+    class StricterSource(BaseModel):
+        org_name: str
+        region: str
+
+    entry = _organization(
+        from_common=lambda o: TransformResult(result={"org_name": o.name}, errors=[])
+    )
+    updated = replace(entry, source_schema=StricterSource)
+    plugin = define_plugin(PluginSchemas(Organization=updated), meta=_meta())
+    assert plugin.schemas.Organization.to_common is entry.to_common
+    assert plugin.schemas.Organization.from_common is not entry.from_common
+    out = plugin.schemas.Organization.from_common(CommonOrg(name="Acme"))
+    assert out.result == {"org_name": "Acme"}
+    assert [e.path for e in out.errors] == ["region"]
+
+
+def test_define_plugin_rewraps_reused_wrapped_transform_in_hand_built_entry():
+    """Reusing a wrapped to_common with a different common_schema re-wraps it."""
+
+    class StricterOrg(BaseModel):
+        name: str
+        code: str
+
+    base = _organization()
+    reused = TransformOnlySchema(
+        source_schema=SourceOrg,
+        common_schema=StricterOrg,
+        to_common=base.to_common,
+        from_common=base.from_common,
+    )
+    plugin = define_plugin(PluginSchemas(Organization=reused), meta=_meta())
+    out = plugin.schemas.Organization.to_common(SourceOrg(org_name="Acme"))
+    assert out.errors != []
+    base_out = base.to_common(SourceOrg(org_name="Acme"))
+    assert base_out.errors == []
+    assert base_out.result == CommonOrg(name="Acme")

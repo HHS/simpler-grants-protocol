@@ -466,9 +466,16 @@ def _transform_only_errors(
     return errors
 
 
-# Marks a transform already wrapped by ``_validate_output``, so ``define_plugin``
-# wraps hand-built entries without double-wrapping ``transform_schema`` ones.
-_VALIDATED_OUTPUT_ATTR = "_cg_validated_output"
+# Marks a transform already wrapped by ``_validate_output`` with the model it
+# validates into and the underlying raw callable, so ``define_plugin`` can skip
+# already-matching entries and cleanly re-wrap replaced or reused ones without
+# running the old model's validator first.
+_VALIDATED_MODEL_ATTR = "_cg_validated_model"
+_VALIDATED_RAW_ATTR = "_cg_validated_raw"
+
+
+def _is_validated_for(fn: Any, model: type[BaseModel]) -> bool:
+    return getattr(fn, _VALIDATED_MODEL_ATTR, None) is model
 
 
 def _validate_output(
@@ -477,26 +484,28 @@ def _validate_output(
     """Wrap a hand-written transform so its output is validated into ``model``.
 
     Errors the transform already reported are returned unchanged, without
-    validation; otherwise the output goes through ``validate_into``.
+    validation; otherwise the output goes through ``validate_into``. If ``fn``
+    was already wrapped by ``_validate_output`` for a different model, the
+    underlying transform is re-wrapped directly rather than stacked.
     """
+    if _is_validated_for(fn, model):
+        return cast(Callable[[Any], TransformResult[T]], fn)
+    raw_fn = getattr(fn, _VALIDATED_RAW_ATTR, fn)
 
     def wrapped(record: Any) -> TransformResult[T]:
-        out = fn(record)
+        out = raw_fn(record)
         if not isinstance(out, TransformResult):
             raise TypeError(
-                f"transform {getattr(fn, '__name__', fn)!r} must return a "
+                f"transform {getattr(raw_fn, '__name__', raw_fn)!r} must return a "
                 f"TransformResult, got {type(out).__name__}"
             )
         if out.errors:
             return cast(TransformResult[T], out)
         return validate_into(model, out.result)
 
-    setattr(wrapped, _VALIDATED_OUTPUT_ATTR, True)
+    setattr(wrapped, _VALIDATED_MODEL_ATTR, model)
+    setattr(wrapped, _VALIDATED_RAW_ATTR, raw_fn)
     return wrapped
-
-
-def _is_validated(fn: Any) -> bool:
-    return getattr(fn, _VALIDATED_OUTPUT_ATTR, False) is True
 
 
 def _ensure_validated(
@@ -504,12 +513,14 @@ def _ensure_validated(
 ) -> TransformOnlySchema[Any, Any]:
     """Return ``entry`` with both transforms validating their output.
 
-    ``transform_schema`` already wraps both, so its entries come back unchanged. A
-    hand-built ``TransformOnlySchema`` gets a new entry whose unwrapped transforms
-    are wrapped; the caller's instance is never mutated.
+    ``transform_schema`` already wraps both, so matching entries come back
+    unchanged. A hand-built ``TransformOnlySchema``, or one whose schema was
+    replaced (or whose transform was reused from another entry), gets a new
+    entry with mismatched directions re-wrapped against the entry's schemas;
+    the caller's instance is never mutated.
     """
-    to_ok = _is_validated(entry.to_common)
-    from_ok = _is_validated(entry.from_common)
+    to_ok = _is_validated_for(entry.to_common, entry.common_schema)
+    from_ok = _is_validated_for(entry.from_common, entry.source_schema)
     if to_ok and from_ok:
         return entry
     return TransformOnlySchema(

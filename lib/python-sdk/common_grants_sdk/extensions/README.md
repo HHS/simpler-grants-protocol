@@ -352,7 +352,7 @@ plugin = define_plugin(
 result = plugin.schemas.Organization.to_common(source_org)  # TransformResult[Organization]
 ```
 
-`to_common` output is validated against `common_schema` and `from_common` output against `source_schema`. On success `result` is the validated model; on failure `result` keeps the transform's unvalidated output and `errors` lists one `TransformError` per failure with a dot-joined `path`, as [`validate_into`](#wiring-transforms-into-a-plugin) does, and nothing is raised. If the transform itself returns errors, they are returned unchanged and its output is not validated, matching the TypeScript SDK. A slot you omit is `None`. `define_plugin` rejects a `schema(...)` extension or any other value in a transform-only slot.
+`to_common` output is validated against `common_schema` and `from_common` output against `source_schema`. On success `result` is the validated model; on a validation failure `result` keeps the transform's unvalidated output and `errors` lists one `TransformError` per failure with a dot-joined `path`, as [`validate_into`](#wiring-transforms-into-a-plugin) does. An exception raised inside the transform still propagates (as with hand-written `schema(...)` functions), so return a plain dict in `result` if you want bad data to land in `errors` rather than raising a `ValidationError` while constructing the model. If the transform itself returns errors, they are returned unchanged and its output is not validated, matching the TypeScript SDK. A slot you omit is `None`. `define_plugin` rejects a `schema(...)` extension or any other value in a transform-only slot.
 
 ### Publishing a plugin
 
