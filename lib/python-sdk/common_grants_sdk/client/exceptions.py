@@ -336,8 +336,6 @@ def _decode_json(response: httpx.Response) -> Any:
         message = "Expected a JSON response body"
         if not response.content.strip():
             message += ", got an empty body"
-        elif not content_type:
-            message += " (body is not valid JSON)"
         if content_type:
             message += f" (Content-Type: {content_type})"
         raise APIError(

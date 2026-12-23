@@ -118,13 +118,14 @@ export class ApiError extends Error {
  */
 export async function parseJson(response: Response, context: string): Promise<unknown> {
   // Read outside the try, so a failed read isn't reported as invalid JSON
-  const text = await response.text();
+  const bytes = await response.arrayBuffer();
   try {
-    return JSON.parse(text);
+    // Strict decoding, so invalid UTF-8 fails instead of parsing with replacement characters
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   } catch {
     const contentType = response.headers.get("content-type")?.trim();
     const received = `HTTP ${response.status}${contentType ? `, Content-Type: ${contentType}` : ""}`;
-    const suffix = text.trim() ? "" : ", got empty body";
+    const suffix = new TextDecoder().decode(bytes).trim() ? "" : ", got empty body";
     const message = `${context}: expected JSON response (${received})${suffix}`;
     throw new ApiError(response.status, response.headers, undefined, message);
   }

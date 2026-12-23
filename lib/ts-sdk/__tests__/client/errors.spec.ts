@@ -241,6 +241,22 @@ describe("ApiError", () => {
       expect(error.message).toMatch(/\), got empty body$/);
     });
 
+    it("is thrown for JSON with invalid UTF-8", async () => {
+      // {"n":"x\xff"}
+      const body = new Uint8Array([0x7b, 0x22, 0x6e, 0x22, 0x3a, 0x22, 0x78, 0xff, 0x22, 0x7d]);
+      const headers = { "Content-Type": "application/json" };
+      server.use(http.get("/common-grants/versions", () => new Response(body, { headers })));
+
+      const error = await rejection(client().getVersions());
+
+      expect(error.status).toBe(200);
+      expect(error.error).toBeUndefined();
+      // The exact message, so no body text and no "got empty body"
+      expect(error.message).toBe(
+        "Failed to get versions: expected JSON response (HTTP 200, Content-Type: application/json)"
+      );
+    });
+
     it("leaves a failed body read as is", async () => {
       const body = new ReadableStream({
         start: controller => controller.error(new Error("connection reset")),

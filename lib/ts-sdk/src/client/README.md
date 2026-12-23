@@ -464,7 +464,7 @@ const latest = await client.forVersion("0.6.0").opportunities.get(opp.id); // ty
   ```ts
   const discovery = await client.getVersions();
   const search = discovery?.operations?.["POST /common-grants/opportunities/search"];
-  if (search?.versions.includes("0.4.0")) {
+  if (search?.versions.some(v => v.startsWith("0.4."))) {
     const found = await client.forVersion("0.4.0").opportunities.search({ query: "education" });
   }
   ```

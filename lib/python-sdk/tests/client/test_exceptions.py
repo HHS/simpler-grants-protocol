@@ -47,7 +47,7 @@ class TestSuccessWithoutJson:
             (
                 b'{"name": "applicant \xff"}',
                 None,
-                "Expected a JSON response body (body is not valid JSON)",
+                "Expected a JSON response body",
             ),
         ],
         ids=["html", "empty", "blank", "invalid-utf-8"],

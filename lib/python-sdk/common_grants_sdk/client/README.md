@@ -405,7 +405,7 @@ with VersionedClient(protocol_version="0.4", config=config) as client:
   discovery = client.get_versions()
   operations = (discovery.operations if discovery else None) or {}
   search = operations.get("POST /common-grants/opportunities/search")
-  if search is not None and "0.4.0" in search.versions:
+  if search is not None and any(v.startswith("0.4.") for v in search.versions):
       found = client.for_version("0.4.0").opportunities.search("education")
   ```
 
