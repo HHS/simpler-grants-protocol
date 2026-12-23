@@ -470,10 +470,12 @@ def _partial(record: Any, own: tuple[type[BaseModel], ...]) -> Any:
 
     ``own`` is as in ``_without_models``.
     """
-    try:
-        return _without_models(record, own)
-    except Exception:  # a custom serializer
-        return _without_models(record, None)
+    for models in (own, None):  # None doesn't call custom serializers, which can raise
+        try:
+            return _without_models(record, models)
+        except Exception:
+            continue
+    return record  # nested too deeply to walk
 
 
 def _without_repeats(

@@ -1380,6 +1380,33 @@ class TestWithMigration:
 # ---------------------------------------------------------------------------
 
 
+def _report_lookup(
+    source_value: Any, paths: list[str], boom: Exception
+) -> TransformResult[Any]:
+    """Run a step whose one lookup raises ``boom``, reported at ``paths``."""
+
+    def raising(opp_id: UUID) -> OppRef | None:
+        raise boom
+
+    def step(record: Any, context: MigrationContext | None = None) -> Any:
+        assert context is not None and context.resolvers.opportunity is not None
+        context.resolvers.opportunity(OPP_ID)
+        errors = [
+            TransformError(
+                "unresolved",
+                code="migration.unresolved",
+                path=path,
+                source_value=source_value,
+            )
+            for path in paths
+        ]
+        return TransformResult(result={"name": "A"}, errors=errors)
+
+    return _org_step(step).schemas.Organization.to_common(
+        {"name": "A"}, MigrationContext(resolvers=Resolvers(opportunity=raising))
+    )
+
+
 class TestResolvers:
     def _upgrade(self, resolver: Any) -> TransformResult[Any]:
         return make_v4_v5().schemas.Competition.to_common(
@@ -1643,40 +1670,14 @@ class TestResolvers:
     def test_raw_id_at_a_nested_path_is_reported_once(self, raw_id: str) -> None:
         boom = LookupError("index offline")
         path = "competitions[0].opportunity.title"
-        out = self._report(raw_id, [path], boom)
+        out = _report_lookup(raw_id, [path], boom)
         assert [(e.path, e.cause) for e in out.errors] == [(path, boom)]
 
     def test_every_error_for_a_failed_key_gets_the_cause(self) -> None:
         boom = LookupError("index offline")
         paths = [f"competitions[{i}].opportunity.title" for i in range(2)]
-        out = self._report(OPP_ID, paths, boom)
+        out = _report_lookup(OPP_ID, paths, boom)
         assert [(e.path, e.cause) for e in out.errors] == [(p, boom) for p in paths]
-
-    def _report(
-        self, source_value: Any, paths: list[str], boom: Exception
-    ) -> TransformResult[Any]:
-        """Run a step whose one lookup raises ``boom``, reported at ``paths``."""
-
-        def raising(opp_id: UUID) -> OppRef | None:
-            raise boom
-
-        def step(record: Any, context: MigrationContext | None = None) -> Any:
-            assert context is not None and context.resolvers.opportunity is not None
-            context.resolvers.opportunity(OPP_ID)
-            errors = [
-                TransformError(
-                    "unresolved",
-                    code="migration.unresolved",
-                    path=path,
-                    source_value=source_value,
-                )
-                for path in paths
-            ]
-            return TransformResult(result={"name": "A"}, errors=errors)
-
-        return _org_step(step).schemas.Organization.to_common(
-            {"name": "A"}, MigrationContext(resolvers=Resolvers(opportunity=raising))
-        )
 
     def test_exception_on_a_repeated_lookup_is_kept(self) -> None:
         boom = LookupError("index offline")
@@ -2347,7 +2348,7 @@ def test_model_input_drops_fields_the_source_version_ignores() -> None:
 def test_nested_lookup_error_carrying_the_record_is_reported_once() -> None:
     boom = LookupError("index offline")
     path = "competitions[0].opportunity.title"
-    out = TestResolvers()._report({"name": "A"}, [path], boom)
+    out = _report_lookup({"name": "A"}, [path], boom)
     assert [(e.path, e.cause) for e in out.errors] == [(path, boom)]
 
 
@@ -2450,7 +2451,7 @@ def test_unset_defaults_stay_unset_for_models_nested_in_a_returned_dict() -> Non
 def test_failed_lookup_is_not_paired_with_an_error_for_another_key() -> None:
     boom = LookupError("index offline")
     other = UUID("00000000-0000-4000-8000-000000000009")
-    out = TestResolvers()._report(other, ["competitions[0].opportunity.title"], boom)
+    out = _report_lookup(other, ["competitions[0].opportunity.title"], boom)
     assert [(e.path, e.source_value, e.cause) for e in out.errors] == [
         ("competitions[0].opportunity.title", other, None),
         ("opportunity.title", OPP_ID, boom),
@@ -2740,7 +2741,7 @@ def test_valid_model_input_reaches_the_step_unchanged() -> None:
 
 def test_unrelated_error_without_an_id_does_not_take_the_lookup_cause() -> None:
     boom = LookupError("index offline")
-    report = TestResolvers()._report
+    report = _report_lookup
     out = report(None, ["status"], boom)
     assert [(e.path, e.cause) for e in out.errors] == [
         ("status", None),
@@ -3021,3 +3022,17 @@ def test_models_in_a_set_are_checked_and_converted() -> None:
     bad = Tag(size=1).model_copy(update={"size": "many"})
     [error] = result(bad).errors
     assert error.path is not None and error.path.endswith("size")
+
+
+@pytest.mark.parametrize("loops", [False, True])
+def test_too_deeply_nested_record_is_reported(loops: bool) -> None:
+    record: dict[str, Any] = {"name": "A"}
+    if loops:
+        record["custom"] = record
+    else:
+        for _ in range(2000):
+            record = {"name": "A", "custom": record}
+    out = _object_step(OrgV3, OrgV4, _same).to_common(record)
+    assert out.result is record
+    assert out.errors != []
+    assert all(isinstance(e.cause, RecursionError) for e in out.errors)
