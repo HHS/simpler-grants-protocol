@@ -1,5 +1,16 @@
 # @common-grants/cli
 
+## [0.7.0](https://github.com/HHS/simpler-grants-protocol/compare/@common-grants/cli@0.6.0...@common-grants/cli@0.7.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cli:** `cg init` has been removed from @common-grants/cli. To start a new CommonGrants API, use one of the standalone template repositories instead: https://github.com/common-grants/cg-api-template-hono (Hono / TypeScript) or https://github.com/common-grants/cg-api-template-fastapi (FastAPI / Python). See the Getting Started quickstart at https://commongrants.org/getting-started/. `cg check`, `cg compile`, and `cg preview` are unchanged.
+
+### Features
+
+* **cli:** retire cg init in favor of standalone API template repositories ([#1539](https://github.com/HHS/simpler-grants-protocol/issues/1539)) ([5fa1a0a](https://github.com/HHS/simpler-grants-protocol/commit/5fa1a0a20ca87f77e548867d9c528e065397c7e9))
+
 ## [0.6.0](https://github.com/HHS/simpler-grants-protocol/compare/@common-grants/cli@0.5.0...@common-grants/cli@0.6.0) (2026-12-07)
 
 
