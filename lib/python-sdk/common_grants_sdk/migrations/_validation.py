@@ -9,7 +9,7 @@ result, and formats paths in the ADR 0034 format, so it has its own wrapper.
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 from uuid import UUID
 
@@ -273,6 +273,31 @@ def _validate(record: Any, model: type[Any]) -> Any:
     )
 
 
+def _listed(value: Any) -> Any:
+    """``value`` with each generator or other iterator in it read into a list.
+
+    An iterator can be read only once, and validating can take two passes. The value
+    itself comes back if it has none. A model's own ``Iterable`` field is left alone:
+    Pydantic reads that lazily.
+    """
+    if isinstance(value, Iterator):
+        if type(value).__name__ == "ValidatorIterator":
+            return value
+        return [_listed(item) for item in value]
+    if isinstance(value, BaseModel):
+        contents = {**value.__dict__, **(value.model_extra or {})}
+        listed = _listed(contents)
+        changed = {k: v for k, v in listed.items() if v is not contents[k]}
+        return value.model_copy(update=changed) if changed else value
+    if isinstance(value, dict):
+        new: Any = {key: _listed(item) for key, item in value.items()}
+        return new if any(new[key] is not value[key] for key in new) else value
+    if type(value) in (list, tuple):
+        new = type(value)(_listed(item) for item in value)
+        return new if any(a is not b for a, b in zip(new, value)) else value
+    return value
+
+
 def _holds_model(value: Any) -> bool:
     if isinstance(value, BaseModel):
         return True
@@ -471,6 +496,7 @@ def _validate_output(
     included), and the failures not at or below a ``reported`` path.
     """
     try:
+        raw = _listed(raw)
         return _validate(raw, model), []
     except ValidationError as exc:
         errors = _parse_errors(exc, model)
@@ -546,6 +572,7 @@ def run_stage(
     errors: list[TransformError] = []
     if parse_input:
         try:
+            record = _listed(record)
             record = _validate(record, stage.in_schema)
         except Exception as exc:
             # Continue on the unparsed input; the failures carry no code.

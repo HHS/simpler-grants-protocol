@@ -3229,3 +3229,36 @@ def test_optional_field_cleared_on_a_model_is_left_off_the_wire(how: str) -> Non
     assert out.errors == []
     assert isinstance(out.result, Cleared)
     assert out.result.model_dump(by_alias=True, exclude_unset=True) == {"name": "A"}
+
+
+@pytest.mark.parametrize("make", [iter, lambda items: (i for i in items), reversed])
+@pytest.mark.parametrize("changed_model", [False, True])
+def test_items_from_an_iterator_are_not_lost(make: Any, changed_model: bool) -> None:
+    class Forms(BaseModel):
+        lead: _Part
+        forms: list[_Part]
+
+    part = _Part(title="t")
+
+    def record(last: Any) -> Any:
+        if changed_model:
+            return Forms(lead=part, forms=[]).model_copy(update={"forms": make([last])})
+        return {"lead": part, "forms": make([last])}
+
+    expected = Forms(lead=part, forms=[part])
+    seen: list[Any] = []
+
+    def step(given: Any, context: MigrationContext | None = None) -> Any:
+        seen.append(given)
+        return TransformResult(record(part), errors=[])
+
+    out = _object_step(Forms, Forms, step).to_common(record(part))
+    assert out.errors == []
+    assert seen == [expected]
+    assert out.result == expected
+
+    failed = _object_step(
+        Forms, Forms, lambda given, context=None: TransformResult(record({}), [])
+    ).to_common(expected)
+    assert [e.path for e in failed.errors] == ["forms[0].title"]
+    assert failed.result == {"lead": {"title": "t"}, "forms": [{}]}
