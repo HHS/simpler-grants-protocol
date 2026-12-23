@@ -353,7 +353,18 @@ describe("SystemMetadata Schema", () => {
   });
 
   it("should match systemMetadata.yaml", async () => {
-    await expectZodMatchesJsonSchema(SystemMetadataSchema, jsonSchemaId);
+    const withCreatedAt = (createdAt: string) => ({
+      createdAt,
+      lastModifiedAt: "2025-01-02T00:00:00Z",
+    });
+    const cases: BoundaryCase[] = [
+      { label: "+00:00 offset", value: withCreatedAt("2025-01-01T00:00:00+00:00") },
+      { label: "non-zero offset", value: withCreatedAt("2025-01-01T05:00:00+05:00") },
+      { label: "lowercase t and z", value: withCreatedAt("2025-01-01t00:00:00z") },
+      { label: "space separator", value: withCreatedAt("2025-01-01 00:00:00Z") },
+      { label: "missing offset is rejected", value: withCreatedAt("2025-01-01T00:00:00") },
+    ];
+    await expectZodMatchesJsonSchema(SystemMetadataSchema, jsonSchemaId, cases);
   });
 
   it("should raise an error for an invalid SystemMetadata", () => {
