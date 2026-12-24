@@ -5,7 +5,7 @@ import pytest
 
 from common_grants_sdk.client import Client
 from common_grants_sdk.client.config import Config
-from common_grants_sdk.client.exceptions import APIError
+from common_grants_sdk.client.exceptions import APIError, decode_json
 from common_grants_sdk.schemas.pydantic.responses import Error
 
 BASE_URL = "https://api.example.com"
@@ -16,6 +16,84 @@ def make_client(response: httpx.Response) -> Client:
     client = Client(config=Config(base_url=BASE_URL, api_key="test-key"))
     client.http = httpx.Client(transport=httpx.MockTransport(lambda r: response))
     return client
+
+
+class TestSuccessWithoutJson:
+    """Tests for 2xx responses whose body isn't JSON."""
+
+    CALLS = [
+        lambda c: c.get_versions(),
+        lambda c: c.opportunities.get(OPP_ID),
+        lambda c: c.opportunities.list(page=1),
+        lambda c: c.opportunities.search(page=1),
+    ]
+
+    @pytest.mark.parametrize("call", CALLS, ids=["versions", "get", "list", "search"])
+    @pytest.mark.parametrize(
+        "body, content_type, message",
+        [
+            (
+                b"<html>Sign in as applicant@example.org</html>",
+                "text/html",
+                "Expected a JSON response body (Content-Type: text/html)",
+            ),
+            (
+                b"",
+                "application/json",
+                "Expected a JSON response body, got an empty body "
+                "(Content-Type: application/json)",
+            ),
+            (b" \n ", None, "Expected a JSON response body, got an empty body"),
+            (
+                b'{"name": "applicant \xff"}',
+                None,
+                "Expected a JSON response body",
+            ),
+            (
+                b'{"name": "applicant \xed\xa0\x80"}',
+                None,
+                "Expected a JSON response body",
+            ),
+        ],
+        ids=["html", "empty", "blank", "invalid-utf-8", "encoded-surrogate"],
+    )
+    def test_raises_api_error_without_the_body(self, call, body, content_type, message):
+        """APIError carries the 2xx status and headers, but no body text."""
+        headers = {"X-Request-Id": "req-1"}
+        if content_type is not None:
+            headers["Content-Type"] = content_type
+        client = make_client(httpx.Response(200, content=body, headers=headers))
+
+        with pytest.raises(APIError) as exc_info:
+            call(client)
+
+        err = exc_info.value
+        assert err.status == 200
+        assert err.error is None
+        assert err.headers is not None and err.headers["X-Request-Id"] == "req-1"
+        assert err.message == message
+        assert "applicant" not in str(err)
+        assert str(err) == f"200: {message}"
+        assert isinstance(err.__cause__, ValueError)
+
+    @pytest.mark.parametrize("call", CALLS, ids=["versions", "get", "list", "search"])
+    def test_deeply_nested_body_raises_api_error(self, call):
+        """A body nested past the recursion limit is one that can't be decoded."""
+        body = b"[" * 200_000 + b"]" * 200_000
+        client = make_client(httpx.Response(200, content=body))
+
+        with pytest.raises(APIError) as exc_info:
+            call(client)
+
+        assert exc_info.value.status == 200
+        assert exc_info.value.message == "Expected a JSON response body"
+        assert isinstance(exc_info.value.__cause__, RecursionError)
+
+    @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16"])
+    def test_other_json_encodings_still_decode(self, encoding):
+        """Strict decoding keeps the encodings ``httpx`` detects."""
+        body = '{"title": "café 🎓"}'.encode(encoding)
+        assert decode_json(httpx.Response(200, content=body)) == {"title": "café 🎓"}
 
 
 class TestRaiseApiError:

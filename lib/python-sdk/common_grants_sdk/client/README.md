@@ -70,6 +70,8 @@ config = Config(
     page_size=100,                       # Optional: default page size (default: 100)
     list_items_limit=1000,               # Optional: max items for auto-pagination (default: 1000)
     version="0.6.0",                     # Optional: protocol version to request (default: the API's default)
+    unconfirmed_version="warn",          # Optional: "error" | "warn" | "allow" (see Protocol versions)
+    on_version_lifecycle=handle_event,   # Optional: deprecation and sunset signals; False silences them
 )
 client = Client(config=config, auth=Auth.api_key("my-api-key"))
 ```
@@ -84,7 +86,7 @@ Configuration values are resolved in this order (highest to lowest priority):
 
 #### Environment variables <!-- omit in toc -->
 
-Every config value can be set via an environment variable. Explicit constructor values take precedence over environment variables.
+The config values in this table can be set via environment variables. Explicit constructor values take precedence over environment variables.
 
 | Config | Environment Variable | Default |
 |---|---|---|
@@ -296,6 +298,7 @@ Set `version` to pin the protocol version the API serves. The client then sends 
 from common_grants_sdk.client import (
     Client,
     Config,
+    UnconfirmedVersionError,
     VersionError,
     VersionMismatchError,
     VersionUnsupportedError,
@@ -311,16 +314,22 @@ except VersionUnsupportedError as e:
 except VersionError as e:
     # Malformed or conflicting header. Branch on e.code.
     print(e.code, e.supported, e.default_version)
+except UnconfirmedVersionError as e:
+    # The API didn't confirm the version with CG-Version-Served.
+    print(e.requested)
 except VersionMismatchError as e:
     # The API answered with a different major or minor version.
     print(e.requested, e.served)
 ```
 
-The client checks the `CG-Version-Served` response header on every response to a request that sent `CG-Version`:
+The client checks the `CG-Version-Served` response header on every successful response to a request that sent `CG-Version`. An error response is never checked: version errors raise a `VersionError`, and for any other error resource methods raise an `APIError` with the real status while the low-level methods return the response.
 
 - A patch difference (`0.6.0` requested, `0.6.2` served) is accepted.
-- A different major or minor version raises a `VersionMismatchError`.
-- A missing header is accepted, so APIs older than v0.6.0 keep working. Such a response is unconfirmed: don't assume it was served in the version you asked for.
+- A different major or minor version raises a `VersionMismatchError`, as does a malformed value (one that isn't `MAJOR.MINOR.PATCH` with no leading zeros, such as `0.6.01`, or is longer than 32 characters) or several values folded into one header (`0.6.0, 0.6.1`).
+- A missing or blank header on a successful response to a `/common-grants/` route leaves the version unconfirmed. `unconfirmed_version` decides what happens:
+  - `"error"` raises `UnconfirmedVersionError`. This is the default from `0.6.0`.
+  - `"warn"` logs one warning per base URL and version to the `common_grants_sdk.client` logger, then reads the response. This is the default before `0.6.0`, because APIs for those versions predate the header.
+  - `"allow"` reads the response silently.
 
 When the API rejects the requested version, the client raises a `VersionError` subclass. `VersionError` subclasses `APIError`, so existing `except APIError` blocks still catch it:
 
@@ -333,7 +342,18 @@ When the API rejects the requested version, the client raises a `VersionError` s
 
 Every `VersionError` also has `status`, `headers`, `supported`, `default_version`, `discovery` (`None` when the API doesn't publish one), and the parsed `detail`. Attributes a code doesn't carry are `None`. `VersionRetiredError` subclasses `VersionUnsupportedError`, so one `except` covers both: retry with a version from `supported`.
 
-To see which versions the API serves before pinning one, call `get_versions()`. It reads `GET /common-grants/versions` and returns a parsed [`VersionDiscovery`](../schemas/README.md#version-discovery), or `None` when the API doesn't publish one (a 404 means it serves a single version it doesn't advertise). Any other HTTP error raises `APIError`; a payload that doesn't match the model raises pydantic's `ValidationError`.
+When a protocol response carries `Deprecation`, `Sunset`, or a `Link` with the `deprecation`, `sunset`, `successor-version`, or `version-history` relation, the client builds a `VersionLifecycleEvent` with the parsed dates and link targets and passes it to `on_version_lifecycle`. Without a callback, it logs one warning per base URL, served version, and actionable signal (`deprecation`, `sunset`, or `successor-version`) to the `common_grants_sdk.client` logger (not `DeprecationWarning`, which Python hides by default), so paginated calls don't repeat it; a `version-history` link alone reaches only a configured callback. Pass `on_version_lifecycle=False` to turn that off. Lifecycle headers are reported for successful responses that pass the version checks above and for error responses other than version errors. The callback must be synchronous: the client doesn't await an `async def` callback, so it closes the coroutine and logs a warning instead.
+
+```python
+from common_grants_sdk.client import VersionLifecycleEvent
+
+def handle_event(event: VersionLifecycleEvent) -> None:
+    print(event.signals, event.sunset and event.sunset.date, event.links.get("successor-version"))
+
+client = Client(config=Config(base_url="https://api.example.org", version="0.5.0", on_version_lifecycle=handle_event))
+```
+
+To see which versions the API serves before pinning one, call `get_versions()`. It reads `GET /common-grants/versions` and returns a parsed [`VersionDiscovery`](../schemas/README.md#version-discovery), or `None` when the API doesn't publish one (a 404 means it serves a single version it doesn't advertise). Any other HTTP error, or a 2xx body that isn't JSON, raises `APIError`; a JSON payload that doesn't match the model raises pydantic's `ValidationError`.
 
 ```python
 discovery = client.get_versions()
@@ -360,16 +380,42 @@ with VersionedClient(protocol_version="0.4", config=config) as client:
     latest = client.for_version("0.6").opportunities.get(opp.id)  # a v0_6.OpportunityDetails
 ```
 
-- `protocol_version` accepts `"0.4"`, `"0.5"`, or `"0.6"`, with or without a patch (`"0.5"` and `"0.5.0"` match the same version). It defaults to the latest supported version, `0.6.0`, and overrides any `version` set on `config`. Without `config`, the client reads the usual `CG_API_*` settings from the environment, except `CG_API_VERSION`.
-- The client sends the version as `CG-Version` (exposed as `client.protocol_version`, e.g. `"0.6.0"`) and parses with the matching [experimental models](../schemas/README.md#experimental-versioned-opportunity-schemas).
+- `protocol_version` accepts `"0.4"`, `"0.5"`, or `"0.6"`, with or without a patch (`"0.5"` and `"0.5.0"` match the same version). It is the only way to pin the client: a `version` set on `config` is ignored. Without `config`, the client reads the usual `CG_API_*` settings from the environment, except `CG_API_VERSION`.
+- With a `protocol_version`, the client sends it as `CG-Version` (exposed as `client.protocol_version`, e.g. `"0.6.0"`) and parses with the matching [experimental models](../schemas/README.md#experimental-versioned-opportunity-schemas).
+- Without a `protocol_version`, the client is unpinned: it sends no `CG-Version`, `client.protocol_version` is `None`, and it parses with the latest supported models, `v0_6`. A response without `CG-Version-Served` is read silently. One served at another major or minor version is still parsed, with one warning per base URL and served version.
 - `client.for_version(version)` returns a view for another version that shares the client's config, auth and connection pool, and leaves the original unchanged. Closing a view does nothing; close the client it came from, after which its views stop working.
-- An unsupported version raises `ValueError` at construction or from `for_version`, listing the supported ones. Version errors and `VersionMismatchError` behave as described above.
+- `client.get_versions()` reads the discovery document, as on `Client`.
+- `client.negotiate()` reads the discovery document and returns a view, like `for_version`, for the newest version that both the SDK supports and the API lists, matched on major and minor. It raises `VersionNegotiationError` when nothing overlaps; `server_versions` and `supported_versions` say why. When the API has no discovery document (404), it returns an unpinned view instead, even from a pinned client. Discovery needs no API key: `Config(base_url=...)` alone sends no credentials.
+
+  Compare `protocol_version` on the result to narrow its types:
+
+  ```python
+  scoped = client.negotiate()
+  if scoped.protocol_version is None:
+      opp = scoped.opportunities.get(opp_id)  # latest models, version not confirmed
+  elif scoped.protocol_version == "0.4.0":
+      opp = scoped.opportunities.get(opp_id)  # a v0_4.OpportunityDetails
+  ```
+
+  `match scoped.protocol_version` narrows on versions, such as `case "0.4.0"`, but pyright doesn't narrow the client on `case None`, so check `is None` first. `UnpinnedClient` names the type of an unpinned client for annotations. It isn't a separate class, so don't use it with `isinstance`. [`examples/typed_versioned_client.py`](../../examples/typed_versioned_client.py) shows the narrowing, checked by pyright.
+
+  `negotiate()` checks only the top-level `versions` list. A route with its own entry under `operations` may not serve the negotiated version; calling it then raises `VersionUnsupportedError`, whose `supported` lists the versions that route does serve. To target such a route, read its entry from `get_versions()` and pin a literal version:
+
+  ```python
+  discovery = client.get_versions()
+  operations = (discovery.operations if discovery else None) or {}
+  search = operations.get("POST /common-grants/opportunities/search")
+  if search is not None and any(v.startswith("0.4.") for v in search.versions):
+      found = client.for_version("0.4.0").opportunities.search("education")
+  ```
+
+- An unsupported version raises `ValueError` at construction or from `for_version`, listing the supported ones. On a pinned client, version errors, `UnconfirmedVersionError` and `unconfirmed_version` behave as described above. `unconfirmed_version` has no effect while the client is unpinned, but still applies to the views `for_version` and `negotiate` pin from it. `on_version_lifecycle` applies to both.
 - `get`, `list`, and `search` follow the stable resource: `get` raises on a response that doesn't validate, while `list` and `search` auto-paginate unless `page` is set and put rows that don't validate in `errors`.
 - Call `close()` or use the client as a context manager to release the HTTP connection.
 
 ### Low-level HTTP methods
 
-For custom endpoints or advanced use cases, the client exposes `get()` and `post()` methods that attach authentication headers automatically. They also apply the [protocol version](#protocol-versions) handling, so they can raise `VersionError` or `VersionMismatchError` when the request carries `CG-Version`. A `CG-Version` passed in `headers=` replaces the configured one, in any letter case:
+For custom endpoints or advanced use cases, the client exposes `get()` and `post()` methods that attach authentication headers automatically. They also apply the [protocol version](#protocol-versions) handling, so they can raise `VersionError`, `VersionMismatchError`, or `UnconfirmedVersionError` when the request carries `CG-Version`. A `CG-Version` passed in `headers=` replaces the configured one, in any letter case:
 
 ```python
 # GET request with query params
@@ -385,7 +431,7 @@ These return raw `httpx.Response` objects, giving you full control over response
 
 ### Handling errors
 
-The client raises `APIError` for all API request failures, and its `VersionError` subclass when the API rejects the requested [protocol version](#protocol-versions). A served-version mismatch raises `VersionMismatchError`, which is not an `APIError`:
+The client raises `APIError` for all API request failures, and its `VersionError` subclass when the API rejects the requested [protocol version](#protocol-versions). A served-version mismatch raises `VersionMismatchError` and an unconfirmed version raises `UnconfirmedVersionError`; neither is an `APIError`:
 
 ```python
 from pydantic import ValidationError
@@ -406,7 +452,9 @@ except ValidationError as e:
     print(f"Response validation failure: {e}")
 ```
 
-`e.status` is always the HTTP status of the response, `e.message` is always a string, and `e.headers` holds the response headers. `e.error` is the parsed `Error` body when the response matched the standard `{status, message, errors}` envelope, with `e.error.status` equal to `e.status`, and `None` otherwise. When an error response isn't that envelope, such as a gateway's HTML page or an empty body, `APIError` still raises with `e.error` set to `None`: `e.message` is the body text (trimmed and cut to 1,000 characters), or the HTTP reason phrase when the body is empty. For any error response, the full response stays reachable through `e.__cause__.response`. A request that gets no response, such as a network failure, raises `APIError` with `status` 0, `headers` `None`, `error` `None`, the transport error as its `message`, and no `__cause__`. On a `VersionError`, `e.error` is always the parsed `Error`, never `None`, and `e.message` is `detail.message`. A successful response that doesn't match the expected model raises `ValidationError`, or `json.JSONDecodeError` if its body isn't JSON. The exception is opportunity and award `list` and `search`, which put rows that don't parse in `.errors` instead of raising (see [Award methods](#award-methods)).
+`e.status` is always the HTTP status of the response, `e.message` is always a string, and `e.headers` holds the response headers. `e.error` is the parsed `Error` body when the response matched the standard `{status, message, errors}` envelope, with `e.error.status` equal to `e.status`, and `None` otherwise. When a non-2xx response isn't that envelope, such as a gateway's HTML page or an empty body, `APIError` still raises with `e.error` set to `None`: `e.message` is the body text (trimmed and cut to 1,000 characters), or the HTTP reason phrase when the body is empty. For a non-2xx response other than a `VersionError`, the full response stays reachable through `e.__cause__.response`. A request that gets no response, such as a network failure, raises `APIError` with `status` 0, `headers` `None`, `error` `None`, the transport error as its `message`, and no `__cause__`. On a `VersionError`, `e.error` is always the parsed `Error`, never `None`, and `e.message` is `detail.message`.
+
+A 2xx response whose body isn't valid JSON, such as a sign-in page or an empty body, also raises `APIError`: `e.status` is the 2xx status, `e.error` is `None`, and `e.message` names the `Content-Type` but never includes the body. Its `e.__cause__` is the decoding `ValueError` (or `RecursionError`, for a deeply nested body), which has no `response` and may hold the body text, so take care when logging it. On a client pinned to `0.6.0` or later, the version check runs first, so a 2xx page without `CG-Version-Served` raises `UnconfirmedVersionError` instead, unless `unconfirmed_version` is `"warn"` or `"allow"` (see [Protocol versions](#protocol-versions)). A 2xx JSON body that doesn't match the expected model raises `ValidationError`. The exception is opportunity and award `list` and `search`, which put rows that don't parse in `.errors` instead of raising (see [Award methods](#award-methods)).
 
 ## API reference
 

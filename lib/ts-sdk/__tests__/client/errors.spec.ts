@@ -1,6 +1,7 @@
 /**
  * Tests for `ApiError`: every non-2xx response from the client surfaces as a
- * typed error carrying the status, headers, and parsed `ErrorSchema` body.
+ * typed error carrying the status, headers, and parsed `ErrorSchema` body, and
+ * so does a 2xx response whose body isn't JSON.
  */
 
 import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
@@ -182,6 +183,88 @@ describe("ApiError", () => {
     expect((await rejection(client().awards.get(OPP_ID))).status).toBe(404);
     expect((await rejection(client().awards.list({ page: 1 }))).status).toBe(500);
     expect((await rejection(client().awards.search({ page: 1 }))).status).toBe(502);
+  });
+
+  describe("on a 2xx response that isn't JSON", () => {
+    const signInPage = "<html><body>Sign in as applicant@example.org</body></html>";
+    const html = () =>
+      new Response(signInPage, {
+        headers: { "Content-Type": "text/html", "X-Request-Id": "req-2" },
+      });
+
+    const expectNotJson = (error: ApiError) => {
+      expect(error.status).toBe(200);
+      expect(error.error).toBeUndefined();
+      expect(error.headers.get("X-Request-Id")).toBe("req-2");
+      expect(error.message).toContain("HTTP 200, Content-Type: text/html");
+      expect(error.message).not.toContain("Sign in");
+      expect(error.message).not.toContain("<html>");
+    };
+
+    it("is thrown by getVersions", async () => {
+      server.use(http.get("/common-grants/versions", html));
+
+      expectNotJson(await rejection(client().getVersions()));
+    });
+
+    it("is thrown by every opportunity and award read", async () => {
+      server.use(
+        http.get(`/common-grants/opportunities/${OPP_ID}`, html),
+        http.get("/common-grants/opportunities", html),
+        http.post("/common-grants/opportunities/search", html),
+        http.get(`/common-grants/awards/${OPP_ID}`, html),
+        http.get("/common-grants/awards", html),
+        http.post("/common-grants/awards/search", html)
+      );
+      const versioned = new VersionedClient({ baseUrl: BASE_URL });
+
+      for (const { opportunities } of [client(), versioned]) {
+        expectNotJson(await rejection(opportunities.get(OPP_ID)));
+        expectNotJson(await rejection(opportunities.list()));
+        expectNotJson(await rejection(opportunities.list({ page: 1 })));
+        expectNotJson(await rejection(opportunities.search({ page: 1 })));
+      }
+      const { awards } = client();
+      expectNotJson(await rejection(awards.get(OPP_ID)));
+      expectNotJson(await rejection(awards.list({ page: 1 })));
+      expectNotJson(await rejection(awards.search({ page: 1 })));
+    });
+
+    it.each(["", " \n "])("says the body is empty for %j", async body => {
+      server.use(http.get("/common-grants/versions", () => new Response(body, { status: 200 })));
+
+      const error = await rejection(client().getVersions());
+
+      expect(error.status).toBe(200);
+      expect(error.error).toBeUndefined();
+      expect(error.message).toMatch(/^Failed to get versions: expected JSON response \(HTTP 200/);
+      expect(error.message).toMatch(/\), got empty body$/);
+    });
+
+    it("is thrown for JSON with invalid UTF-8", async () => {
+      // {"n":"x\xff"}
+      const body = new Uint8Array([0x7b, 0x22, 0x6e, 0x22, 0x3a, 0x22, 0x78, 0xff, 0x22, 0x7d]);
+      const headers = { "Content-Type": "application/json" };
+      server.use(http.get("/common-grants/versions", () => new Response(body, { headers })));
+
+      const error = await rejection(client().getVersions());
+
+      expect(error.status).toBe(200);
+      expect(error.error).toBeUndefined();
+      // The exact message, so no body text and no "got empty body"
+      expect(error.message).toBe(
+        "Failed to get versions: expected JSON response (HTTP 200, Content-Type: application/json)"
+      );
+    });
+
+    it("leaves a failed body read as is", async () => {
+      const body = new ReadableStream({
+        start: controller => controller.error(new Error("connection reset")),
+      });
+      server.use(http.get("/common-grants/versions", () => new Response(body)));
+
+      await expect(client().getVersions()).rejects.toThrow("connection reset");
+    });
   });
 
   it("is thrown by the experimental VersionedClient", async () => {

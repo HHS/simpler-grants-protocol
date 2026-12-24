@@ -21,7 +21,7 @@ import type { CustomFilterType, PluginRoutes } from "../../extensions/types.js";
 import { parseBatch } from "../results.js";
 import type { ListResult, OnParseError, SearchResult } from "../results.js";
 import { Resource } from "./base.js";
-import { ApiError } from "../errors.js";
+import { ApiError, parseJson } from "../errors.js";
 
 /** Any schema whose parsed output satisfies the base award contract. */
 type AwardSchema = z.ZodType<AwardBase, unknown>;
@@ -140,7 +140,7 @@ export class Awards<
       throw await ApiError.fromResponse(response, `Failed to get award ${id}`);
     }
 
-    const json = await response.json();
+    const json = await parseJson(response, `Failed to get award ${id}`);
     const result = OkSchema(schema).parse(json) as { data: z.infer<S> };
     return result.data;
   }
@@ -185,7 +185,8 @@ export class Awards<
         throw await ApiError.fromResponse(response, `Failed to list awards`);
       }
 
-      const envelope = PaginatedSchema(z.unknown()).parse(await response.json());
+      const json = await parseJson(response, `Failed to list awards`);
+      const envelope = PaginatedSchema(z.unknown()).parse(json);
       const { items, errors } = parseBatch(
         schema,
         envelope.items as unknown[],
@@ -299,9 +300,10 @@ export class Awards<
       throw await ApiError.fromResponse(response, `Failed to search awards`);
     }
 
+    const json = await parseJson(response, `Failed to search awards`);
     // Validate the envelope with raw rows, then partition rows individually.
     // filterInfo passes through exactly as the server returned it.
-    const envelope = FilteredSchema(z.unknown(), AwdFiltersSchema).parse(await response.json());
+    const envelope = FilteredSchema(z.unknown(), AwdFiltersSchema).parse(json);
     const { items, errors } = parseBatch(
       schema,
       envelope.items as unknown[],

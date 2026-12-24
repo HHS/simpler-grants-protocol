@@ -164,3 +164,46 @@ class TestOptionalApiKey:
         """An empty CG_API_KEY counts as no key."""
         monkeypatch.setenv("CG_API_KEY", "")
         assert Config(base_url="https://api.example.com").api_key is None
+
+
+class TestVersionPolicyOptions:
+    """Tests for unconfirmed_version and on_version_lifecycle."""
+
+    def test_defaults_are_none(self):
+        """Both options default to None (version-dependent / default logging)."""
+        config = Config(base_url="https://api.example.com")
+        assert config.unconfirmed_version is None
+        assert config.on_version_lifecycle is None
+
+    @pytest.mark.parametrize("policy", ["error", "warn", "allow"])
+    def test_accepts_each_policy(self, policy):
+        """Each documented policy is accepted."""
+        config = Config(base_url="https://api.example.com", unconfirmed_version=policy)
+        assert config.unconfirmed_version == policy
+
+    def test_rejects_an_unknown_policy(self):
+        """An unknown policy raises ValueError naming the option."""
+        with pytest.raises(ValueError, match="unconfirmed_version"):
+            Config(base_url="https://api.example.com", unconfirmed_version="sometimes")  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize("handler", [True, 0, 0.0])
+    def test_rejects_a_non_callable_lifecycle_handler(self, handler):
+        """on_version_lifecycle must be a callable, None or False."""
+        with pytest.raises(ValueError, match="on_version_lifecycle"):
+            Config(base_url="https://api.example.com", on_version_lifecycle=handler)
+
+    def test_copy_keeps_the_options(self):
+        """copy.copy (used by VersionedClient) keeps both options."""
+        import copy
+
+        def handler(event):
+            return None
+
+        config = Config(
+            base_url="https://api.example.com",
+            unconfirmed_version="allow",
+            on_version_lifecycle=handler,
+        )
+        copied = copy.copy(config)
+        assert copied.unconfirmed_version == "allow"
+        assert copied.on_version_lifecycle is handler

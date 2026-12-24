@@ -14,24 +14,66 @@ import {
   VersionErrorResponseSchema,
 } from "../schemas/index.js";
 import { parseBatch, type OnParseError, type ParseFailure } from "./results.js";
-import { ApiError, VersionMismatchError, createVersionError, withHttpStatus } from "./errors.js";
+import {
+  ApiError,
+  parseJson,
+  UnconfirmedVersionError,
+  VersionMismatchError,
+  createVersionError,
+  withHttpStatus,
+} from "./errors.js";
+import {
+  isServedVersion,
+  logLifecycle,
+  readLifecycle,
+  reportedBaseUrl,
+  warnUnconfirmed,
+} from "./lifecycle.js";
 import type { Paginated, VersionDiscovery } from "../types.js";
 import type { z } from "zod";
 
 const VERSION_HEADER = "CG-Version";
-const VERSION_SERVED_HEADER = "CG-Version-Served";
+/** @internal */
+export const VERSION_SERVED_HEADER = "CG-Version-Served";
 const PROTOCOL_PREFIX = "/common-grants/";
 const DISCOVERY_PATH = "/common-grants/versions";
 
-function isVersionedPath(path: string): boolean {
-  const pathname = `/${path.split("?")[0].replace(/^\/+|\/+$/g, "")}`;
+function normalizePathname(path: string): string {
+  return `/${path.split("?")[0].replace(/^\/+|\/+$/g, "")}`;
+}
+
+/** @internal */
+export function isVersionedPath(path: string): boolean {
+  const pathname = normalizePathname(path);
   return pathname.startsWith(PROTOCOL_PREFIX) && pathname !== DISCOVERY_PATH;
 }
 
 const VersionDiscoveryResponseSchema = OkSchema(VersionDiscoverySchema);
 
-function majorMinor(version: string): string {
-  return version.split(".").slice(0, 2).join(".");
+/** @internal */
+export function majorMinor(version: string): string {
+  return version.trim().split(".").slice(0, 2).join(".");
+}
+
+/** Whether `version` is earlier than `0.6.0`, the first contract that requires `CG-Version-Served`. */
+function predatesServedHeader(version: string): boolean {
+  const match = /^\s*(\d+)\.(\d+)/.exec(version);
+  // An unparseable version can't be compared; treat it as legacy and warn
+  if (!match) return true;
+  const [major, minor] = [Number(match[1]), Number(match[2])];
+  return major === 0 && minor < 6;
+}
+
+/**
+ * Cancels a body nobody will read, so it doesn't hold the connection. Not awaited,
+ * and failures are ignored: neither may delay or replace the caller's error.
+ */
+function discardBody(response: Response): void {
+  try {
+    response.body?.cancel().catch(() => {});
+  } catch {
+    // Nothing to do: the body is being dropped anyway
+  }
 }
 
 // =============================================================================
@@ -130,8 +172,11 @@ export class Client {
    *
    * Sends `CG-Version` on protocol routes when a version is configured. A
    * `CG-Version` in `init.headers` replaces it, in any letter case. Version
-   * checks run only when the request carries `CG-Version`; every other error
-   * response is returned unchanged.
+   * checks run only when the request carries `CG-Version`, and
+   * `CG-Version-Served` is checked only on successful responses. An error
+   * response that isn't a version error is returned unchanged. Responses on
+   * protocol routes that carry `Deprecation`, `Sunset`, or a lifecycle `Link`
+   * relation are passed to `onVersionLifecycle`.
    *
    * @param path - API path (will be appended to baseUrl)
    * @param init - Fetch init options
@@ -140,7 +185,10 @@ export class Client {
    * @throws {VersionError} If the API rejects the requested protocol version
    *   (as `VersionMalformedError`, `VersionConflictError`,
    *   `VersionUnsupportedError`, or `VersionRetiredError`)
-   * @throws {VersionMismatchError} If the API serves a different major or minor version than the one sent
+   * @throws {VersionMismatchError} If a successful response is served at a different major or
+   *   minor version than the one sent
+   * @throws {UnconfirmedVersionError} If a successful protocol response omits
+   *   `CG-Version-Served` and `unconfirmedVersion` resolves to `"error"`
    *
    * @example
    * ```ts
@@ -166,16 +214,27 @@ export class Client {
     });
 
     const sentVersion = headers.get(VERSION_HEADER);
+    const versioned = isVersionedPath(path);
     // Only a request that named a version can be rejected for it
     if (sentVersion !== null) {
       await this.throwIfVersionError(response);
-      this.checkServedVersion(response, sentVersion);
+      if (response.ok) {
+        try {
+          this.checkServedVersion(response, sentVersion);
+          if (versioned) this.checkConfirmedVersion(response, sentVersion);
+        } catch (error) {
+          discardBody(response);
+          throw error;
+        }
+      }
     }
+    // A response that failed a version check has thrown by now and isn't reported
+    if (versioned) this.reportLifecycle(path, response, sentVersion ?? undefined);
     return response;
   }
 
   /** `CG-Version` header for protocol routes; the discovery route and custom routes ignore it. */
-  private versionHeaders(path: string): Record<string, string> {
+  protected versionHeaders(path: string): Record<string, string> {
     const { version } = this.config;
     if (!version || !isVersionedPath(path)) return {};
     return { [VERSION_HEADER]: version };
@@ -193,6 +252,7 @@ export class Client {
     }
     const parsed = VersionErrorResponseSchema.safeParse(withHttpStatus(body, response.status));
     if (parsed.success) {
+      discardBody(response);
       throw createVersionError(
         response.status,
         response.headers,
@@ -202,13 +262,47 @@ export class Client {
     }
   }
 
-  /** Throws when the served version's major or minor differs from the one sent. */
+  /** Throws when `CG-Version-Served` isn't a single `MAJOR.MINOR.PATCH` version or its major/minor differs. */
   private checkServedVersion(response: Response, requested: string): void {
-    const served = response.headers.get(VERSION_SERVED_HEADER);
-    // No header means an API older than v0.6.0 or an unconfirmed response, not a mismatch
+    const served = response.headers.get(VERSION_SERVED_HEADER)?.trim();
+    // No (or a blank) header means an unconfirmed response, not a mismatch
     if (!served) return;
-    if (majorMinor(served) !== majorMinor(requested)) {
+    if (!isServedVersion(served) || majorMinor(served) !== majorMinor(requested)) {
       throw new VersionMismatchError(requested, served);
+    }
+  }
+
+  /** Applies `unconfirmedVersion` to a 2xx response with no `CG-Version-Served`. */
+  private checkConfirmedVersion(response: Response, requested: string): void {
+    if (response.headers.get(VERSION_SERVED_HEADER)?.trim()) return;
+    const policy =
+      this.config.unconfirmedVersion ?? (predatesServedHeader(requested) ? "warn" : "error");
+    if (policy === "error") throw new UnconfirmedVersionError(requested);
+    if (policy === "allow") return;
+    warnUnconfirmed(reportedBaseUrl(this.config.baseUrl), requested);
+  }
+
+  /** Passes lifecycle headers to `onVersionLifecycle`, or logs them by default. */
+  private reportLifecycle(path: string, response: Response, requestedVersion?: string): void {
+    const { onVersionLifecycle } = this.config;
+    if (onVersionLifecycle === null) return;
+    const event = readLifecycle(response.headers, {
+      baseUrl: reportedBaseUrl(this.config.baseUrl),
+      path: normalizePathname(path),
+      status: response.status,
+      requestedVersion,
+    });
+    if (!event) return;
+    const report = (error: unknown) =>
+      console.warn("[@common-grants/sdk] onVersionLifecycle callback failed:", error);
+    try {
+      const result: unknown = (onVersionLifecycle ?? logLifecycle)(event);
+      // An async callback's rejection must not surface as an unhandled rejection
+      if (result && typeof (result as PromiseLike<void>).then === "function") {
+        (result as PromiseLike<void>).then(undefined, report);
+      }
+    } catch (error) {
+      report(error);
     }
   }
 
@@ -326,7 +420,8 @@ export class Client {
    * @param options - Request options
    * @returns The parsed discovery document, or `null` if the API doesn't publish
    *   one (a 404 means it serves a single version it doesn't advertise)
-   * @throws {ApiError} If the API answers with a status other than 2xx or 404
+   * @throws {ApiError} If the API answers with a status other than 2xx or 404, or
+   *   with a 2xx body that isn't JSON
    * @throws {ZodError} If the response doesn't match the schema
    *
    * @example
@@ -337,11 +432,15 @@ export class Client {
    */
   async getVersions(options?: { signal?: AbortSignal }): Promise<VersionDiscovery | null> {
     const response = await this.get(DISCOVERY_PATH, options);
-    if (response.status === 404) return null;
+    if (response.status === 404) {
+      discardBody(response);
+      return null;
+    }
     if (!response.ok) {
       throw await ApiError.fromResponse(response, "Failed to get versions");
     }
-    return VersionDiscoveryResponseSchema.parse(await response.json()).data;
+    const json = await parseJson(response, "Failed to get versions");
+    return VersionDiscoveryResponseSchema.parse(json).data;
   }
 
   // =============================================================================
@@ -460,7 +559,7 @@ export class Client {
 
     // Parse/validate items if schema is provided; valid rows partition into
     // `items`, per-row failures into `errors` (or throw under "throw").
-    const json = (await response.json()) as Paginated<unknown>;
+    const json = (await parseJson(response, `Failed to fetch ${path}`)) as Paginated<unknown>;
     const { items: rawItems, paginationInfo } = json;
     const { items, errors } = options?.schema
       ? parseBatch(options.schema, rawItems, options?.onParseError ?? "collect")

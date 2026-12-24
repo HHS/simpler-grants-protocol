@@ -3,6 +3,7 @@
  */
 
 import { ProtocolVersionSchema } from "../schemas/zod/types.js";
+import type { VersionLifecycleHandler } from "./lifecycle.js";
 
 // =============================================================================
 // Constants
@@ -18,6 +19,8 @@ const ENV_TIMEOUT = "CG_API_TIMEOUT";
 const ENV_PAGE_SIZE = "CG_API_PAGE_SIZE";
 const ENV_MAX_ITEMS = "CG_API_LIST_ITEMS_LIMIT";
 const ENV_VERSION = "CG_API_VERSION";
+
+const UNCONFIRMED_POLICIES = ["error", "warn", "allow"] as const;
 
 // =============================================================================
 // Types
@@ -47,7 +50,30 @@ export interface ClientConfig {
    * When unset, no header is sent and the API serves its default version. Falls back to CG_API_VERSION env var.
    */
   version?: string;
+  /**
+   * What to do when a successful protocol response doesn't confirm the requested
+   * version with `CG-Version-Served`:
+   * - `"error"` throws `UnconfirmedVersionError`
+   * - `"warn"` logs one warning per base URL and version, then reads the response
+   * - `"allow"` reads the response silently
+   *
+   * Default: `"warn"` when the requested version is earlier than `0.6.0` (servers
+   * for those versions predate the header), `"error"` from `0.6.0`.
+   */
+  unconfirmedVersion?: UnconfirmedVersionPolicy;
+  /**
+   * Called with every protocol response that carries `Deprecation`, `Sunset`, or a
+   * lifecycle `Link` relation. May return a promise; a rejection is logged, not
+   * thrown. When omitted, the client logs one warning per base URL, served
+   * version, and actionable signal (`deprecation`, `sunset`, or
+   * `successor-version`); a `version-history` link alone reaches only a
+   * configured callback. Pass `null` to turn the default logging off.
+   */
+  onVersionLifecycle?: VersionLifecycleHandler | null;
 }
+
+/** How the client treats a successful response with no `CG-Version-Served`. */
+export type UnconfirmedVersionPolicy = (typeof UNCONFIRMED_POLICIES)[number];
 
 /**
  * Resolved configuration with all defaults applied.
@@ -58,6 +84,8 @@ export interface ResolvedConfig {
   pageSize: number;
   maxItems: number;
   version?: string;
+  unconfirmedVersion?: UnconfirmedVersionPolicy;
+  onVersionLifecycle?: VersionLifecycleHandler | null;
 }
 
 // =============================================================================
@@ -90,6 +118,8 @@ function getEnvInt(name: string): number | undefined {
  * @throws {Error} If baseUrl is not provided and CG_API_BASE_URL is not set
  * @throws {Error} If baseUrl is not a valid URL using http:// or https://
  * @throws {Error} If version is not a MAJOR.MINOR.PATCH protocol version
+ * @throws {Error} If unconfirmedVersion is not "error", "warn", or "allow"
+ * @throws {Error} If onVersionLifecycle is not a function, null, or undefined
  */
 export function resolveConfig(config: ClientConfig): ResolvedConfig {
   // Resolve baseUrl from config or env var
@@ -104,7 +134,8 @@ export function resolveConfig(config: ClientConfig): ResolvedConfig {
   try {
     parsed = new URL(baseUrl);
   } catch {
-    throw new Error(`Invalid baseUrl: "${baseUrl}". Must be a valid URL.`);
+    // Not quoted, since it may hold credentials
+    throw new Error("Invalid baseUrl. Must be a valid URL.");
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
     throw new Error("baseUrl must use http:// or https://");
@@ -115,11 +146,31 @@ export function resolveConfig(config: ClientConfig): ResolvedConfig {
     throw new Error(`Invalid version: "${version}". Must be a protocol version such as "0.6.0".`);
   }
 
+  const { unconfirmedVersion } = config;
+  if (unconfirmedVersion !== undefined && !UNCONFIRMED_POLICIES.includes(unconfirmedVersion)) {
+    throw new Error(
+      `Invalid unconfirmedVersion: "${String(unconfirmedVersion)}". Must be "error", "warn", or "allow".`
+    );
+  }
+
+  const { onVersionLifecycle } = config;
+  if (
+    onVersionLifecycle !== undefined &&
+    onVersionLifecycle !== null &&
+    typeof onVersionLifecycle !== "function"
+  ) {
+    throw new Error(
+      `Invalid onVersionLifecycle: ${String(onVersionLifecycle)}. Must be a function, null, or undefined.`
+    );
+  }
+
   return {
     baseUrl: baseUrl.replace(/\/+$/, ""), // Strip trailing slashes
     timeout: config.timeout ?? getEnvInt(ENV_TIMEOUT) ?? DEFAULT_TIMEOUT,
     pageSize: config.pageSize ?? getEnvInt(ENV_PAGE_SIZE) ?? DEFAULT_PAGE_SIZE,
     maxItems: config.maxItems ?? getEnvInt(ENV_MAX_ITEMS) ?? DEFAULT_MAX_ITEMS,
     version,
+    unconfirmedVersion,
+    onVersionLifecycle,
   };
 }
