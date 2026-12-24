@@ -1282,6 +1282,85 @@ class TestVersionLifecycle:
         has_userinfo = "@" in base_url
         assert all(("Authorization" in r.headers) is has_userinfo for r in seen)
 
+    @pytest.mark.parametrize(
+        "raw, shown",
+        [
+            ("x" * 200, "x" * 200),
+            ("x" * 201, "x" * 200 + "..."),
+            ("a\x1b[31mb\tc\x7f", "a\\x1b[31mb\\x09c\\x7f"),
+            ("a\x85b\x9bc\xe9", "a\\x85b\\x9bc\\xe9"),
+        ],
+        ids=["200", "201", "ascii-controls", "c1"],
+    )
+    def test_default_warning_limits_and_escapes_server_values(
+        self, make_client, caplog, raw, shown
+    ):
+        """Logged header values are cut and escaped; the event keeps them as sent."""
+        relations = ("deprecation", "sunset", "successor-version", "version-history")
+        link = ", ".join(f'<{raw}>; rel="{relation}"' for relation in relations)
+        headers = {"Deprecation": raw, "Sunset": raw, "Link": link}
+
+        def respond(_request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                200,
+                json=_empty_page(),
+                headers=[(k, v.encode("latin-1")) for k, v in headers.items()],
+            )
+
+        events: list[VersionLifecycleEvent] = []
+        with caplog.at_level(logging.WARNING, logger="common_grants_sdk.client"):
+            make_client(respond)[0].get("/common-grants/opportunities")
+            client, _ = make_client(respond, on_version_lifecycle=events.append)
+            client.get("/common-grants/opportunities")
+
+        start = f"Protocol version default at {BASE_URL} "
+        end = ". Pass on_version_lifecycle to handle this, or False to silence it."
+        assert [r.getMessage() for r in caplog.records] == [
+            f"{start}is deprecated ({shown}); see {shown}{end}",
+            f"{start}has a sunset date ({shown}); see {shown}{end}",
+            f"{start}has a successor version ({shown}); see {shown}{end}",
+        ]
+        [event] = events
+        assert event.deprecation is not None and event.deprecation.raw == raw
+        assert event.sunset is not None and event.sunset.raw == raw
+        assert event.links == dict.fromkeys(relations, raw)
+
+    def test_default_warning_omits_empty_link_targets(self, make_client, caplog):
+        """An empty target adds no "see", as in the TypeScript SDK."""
+        relations = ("deprecation", "successor-version", "version-history")
+        link = ", ".join(f'<>; rel="{relation}"' for relation in relations)
+        client, _ = make_client(
+            lambda r: httpx.Response(200, json=_empty_page(), headers={"Link": link})
+        )
+        with caplog.at_level(logging.WARNING, logger="common_grants_sdk.client"):
+            client.get("/common-grants/opportunities")
+        assert [r.getMessage().split(". Pass")[0] for r in caplog.records] == [
+            f"Protocol version default at {BASE_URL} is deprecated",
+            f"Protocol version default at {BASE_URL} has a successor version ()",
+        ]
+
+    @pytest.mark.parametrize(
+        "deprecation, sunset",
+        [
+            ("@\u0661\u0667", "Wed, \u0663\u0660 Jun 2027 00:00:00 GMT"),
+            ("@\uff11", "Wed Jun \uff13\uff10 00:00:00 2027"),
+        ],
+    )
+    def test_non_ascii_digits_are_kept_raw(self, make_client, deprecation, sunset):
+        """Only ASCII digits make a date, as in the TypeScript SDK."""
+        events: list[VersionLifecycleEvent] = []
+        headers = [
+            ("Deprecation", deprecation.encode()),
+            ("Sunset", sunset.encode()),
+        ]
+        client, _ = make_client(
+            lambda r: httpx.Response(200, json=_empty_page(), headers=headers),
+            on_version_lifecycle=events.append,
+        )
+        client.get("/common-grants/opportunities")
+        assert events[0].deprecation == VersionLifecycleDate(raw=deprecation)
+        assert events[0].sunset == VersionLifecycleDate(raw=sunset)
+
     def test_throwing_lifecycle_callback_is_logged_without_failing_request(
         self, make_client, caplog
     ):

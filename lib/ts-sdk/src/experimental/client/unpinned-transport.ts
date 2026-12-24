@@ -5,7 +5,7 @@
 import type { AuthMethod } from "../../client/auth.js";
 import { Client, VERSION_SERVED_HEADER, isVersionedPath, majorMinor } from "../../client/client.js";
 import type { ClientConfig } from "../../client/config.js";
-import { firstTime, isServedVersion } from "../../client/lifecycle.js";
+import { firstTime, isServedVersion, reportedBaseUrl } from "../../client/lifecycle.js";
 import { LATEST_VERSION } from "./versions.js";
 
 /**
@@ -35,7 +35,7 @@ export class UnpinnedTransport extends Client {
     const served = response.headers.get(VERSION_SERVED_HEADER)?.trim();
     if (!served || !isServedVersion(served)) return;
     if (majorMinor(served) === majorMinor(LATEST_VERSION)) return;
-    const { baseUrl } = this.getConfig();
+    const baseUrl = reportedBaseUrl(this.getConfig().baseUrl);
     if (!firstTime(`${baseUrl}\u0000${served}\u0000unpinned`)) return;
     console.warn(
       `[@common-grants/sdk] ${baseUrl} served protocol version ${served} to a client with no ` +

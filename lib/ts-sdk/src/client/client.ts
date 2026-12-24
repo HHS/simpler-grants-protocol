@@ -22,7 +22,13 @@ import {
   createVersionError,
   withHttpStatus,
 } from "./errors.js";
-import { isServedVersion, logLifecycle, readLifecycle, warnUnconfirmed } from "./lifecycle.js";
+import {
+  isServedVersion,
+  logLifecycle,
+  readLifecycle,
+  reportedBaseUrl,
+  warnUnconfirmed,
+} from "./lifecycle.js";
 import type { Paginated, VersionDiscovery } from "../types.js";
 import type { z } from "zod";
 
@@ -246,6 +252,7 @@ export class Client {
     }
     const parsed = VersionErrorResponseSchema.safeParse(withHttpStatus(body, response.status));
     if (parsed.success) {
+      discardBody(response);
       throw createVersionError(
         response.status,
         response.headers,
@@ -272,7 +279,7 @@ export class Client {
       this.config.unconfirmedVersion ?? (predatesServedHeader(requested) ? "warn" : "error");
     if (policy === "error") throw new UnconfirmedVersionError(requested);
     if (policy === "allow") return;
-    warnUnconfirmed(this.config.baseUrl, requested);
+    warnUnconfirmed(reportedBaseUrl(this.config.baseUrl), requested);
   }
 
   /** Passes lifecycle headers to `onVersionLifecycle`, or logs them by default. */
@@ -280,7 +287,7 @@ export class Client {
     const { onVersionLifecycle } = this.config;
     if (onVersionLifecycle === null) return;
     const event = readLifecycle(response.headers, {
-      baseUrl: this.config.baseUrl,
+      baseUrl: reportedBaseUrl(this.config.baseUrl),
       path: normalizePathname(path),
       status: response.status,
       requestedVersion,
@@ -425,7 +432,10 @@ export class Client {
    */
   async getVersions(options?: { signal?: AbortSignal }): Promise<VersionDiscovery | null> {
     const response = await this.get(DISCOVERY_PATH, options);
-    if (response.status === 404) return null;
+    if (response.status === 404) {
+      discardBody(response);
+      return null;
+    }
     if (!response.ok) {
       throw await ApiError.fromResponse(response, "Failed to get versions");
     }

@@ -13,6 +13,7 @@ import {
   VersionUnsupportedError,
   type VersionLifecycleEvent,
 } from "../../src/client/index.js";
+import { firstTime } from "../../src/client/lifecycle.js";
 
 // =============================================================================
 // Mock server and constants
@@ -573,6 +574,17 @@ describe("Client version negotiation", () => {
       }
     );
 
+    it("discards the unread body", async () => {
+      const { code, status, extra } = cases[0];
+      const response = HttpResponse.json(envelope(status, { code, ...extra }), { status });
+      server.use(http.get("/common-grants/opportunities", () => response));
+
+      const client = new Client({ baseUrl: BASE_URL, version: "0.4.0" });
+
+      await expect(client.get("/common-grants/opportunities")).rejects.toThrow(VersionError);
+      expect(response.bodyUsed).toBe(true);
+    });
+
     it("wins over a mismatched CG-Version-Served", async () => {
       server.use(
         http.get("/common-grants/opportunities", () =>
@@ -817,6 +829,19 @@ describe("Client version negotiation", () => {
       await client.getVersions();
 
       expect(received).toBeNull();
+    });
+
+    it("discards the unread body on 404", async () => {
+      const cancel = vi.fn();
+      server.use(
+        http.get(
+          "/common-grants/versions",
+          () => new Response(new ReadableStream({ cancel }), { status: 404 })
+        )
+      );
+
+      await expect(new Client({ baseUrl: BASE_URL }).getVersions()).resolves.toBeNull();
+      expect(cancel).toHaveBeenCalledTimes(1);
     });
 
     it("resolves to null on 404", async () => {
@@ -1401,6 +1426,111 @@ describe("Client version negotiation", () => {
         expect(warn.mock.calls[0][0]).toContain(`Protocol version ${version ?? "default"} at`);
       }
     );
+
+    it("bounds the dedupe cache, evicting the oldest key first", () => {
+      expect(firstTime("bounded")).toBe(true);
+      for (let i = 0; i < 1023; i++) firstTime(`bounded-${i}`);
+      expect(firstTime("bounded")).toBe(false);
+
+      firstTime("bounded-1023");
+
+      expect(firstTime("bounded")).toBe(true);
+    });
+
+    it.each([
+      { name: "200 characters", raw: "x".repeat(200), shown: "x".repeat(200) },
+      { name: "201 characters", raw: "x".repeat(201), shown: `${"x".repeat(200)}...` },
+      {
+        name: "ASCII controls",
+        raw: "a\x1b[31mb\tc\x7f",
+        shown: String.raw`a\x1b[31mb\x09c\x7f`,
+      },
+      { name: "C1 and Latin-1", raw: "a\x85b\x9bc\xe9", shown: String.raw`a\x85b\x9bc\xe9` },
+    ])("limits and escapes server values in the default warning: $name", async ({ raw, shown }) => {
+      const relations = ["deprecation", "sunset", "successor-version", "version-history"];
+      const headers = {
+        Deprecation: raw,
+        Sunset: raw,
+        Link: relations.map(relation => `<${raw}>; rel="${relation}"`).join(", "),
+      };
+      server.use(
+        http.get("/common-grants/opportunities", () => HttpResponse.json({}, { headers }))
+      );
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const events: VersionLifecycleEvent[] = [];
+      const baseUrl = freshUrl();
+
+      await new Client({ baseUrl }).get("/common-grants/opportunities");
+      await new Client({ baseUrl, onVersionLifecycle: e => events.push(e) }).get(
+        "/common-grants/opportunities"
+      );
+
+      const start = `[@common-grants/sdk] Protocol version default at ${baseUrl} `;
+      const end = ". Pass onVersionLifecycle to handle this, or null to silence it.";
+      expect(warn.mock.calls.map(([message]) => message)).toEqual([
+        `${start}is deprecated (${shown}); see ${shown}${end}`,
+        `${start}has a sunset date (${shown}); see ${shown}${end}`,
+        `${start}has a successor version (${shown}); see ${shown}${end}`,
+      ]);
+      // The event keeps the values as sent
+      expect(events).toHaveLength(1);
+      expect(events[0].deprecation?.raw).toBe(raw);
+      expect(events[0].sunset?.raw).toBe(raw);
+      expect(events[0].links).toEqual(Object.fromEntries(relations.map(r => [r, raw])));
+    });
+
+    it.each([
+      ["https://user:secret@userinfo-1.example.org/v1/", "https://userinfo-1.example.org/v1"],
+      ["https://secret@userinfo-2.example.org", "https://userinfo-2.example.org"],
+      ["https://:secret@userinfo-3.example.org", "https://userinfo-3.example.org"],
+      // Without userinfo, reported as configured, minus trailing slashes
+      ["https://USERINFO-4.example.org:443/v1//", "https://USERINFO-4.example.org:443/v1"],
+    ])("reports %s without userinfo", async (baseUrl, reported) => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      // Native fetch rejects URLs with credentials; a replacement may accept them
+      const fetch = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async () =>
+          HttpResponse.json({}, { headers: { Deprecation: "@1767225600" } })
+        );
+      const events: VersionLifecycleEvent[] = [];
+
+      for (const onVersionLifecycle of [
+        undefined,
+        (e: VersionLifecycleEvent) => void events.push(e),
+      ]) {
+        const client = new Client({ baseUrl, version: "0.5.0", onVersionLifecycle });
+        await client.get("/common-grants/opportunities");
+      }
+
+      expect(events.map(e => e.baseUrl)).toEqual([reported]);
+      // One unconfirmed-version warning and one lifecycle warning
+      expect(warn).toHaveBeenCalledTimes(2);
+      for (const [message] of warn.mock.calls) {
+        expect(message).toContain(`${reported} `);
+        expect(message).not.toContain("secret");
+      }
+      const url = `${baseUrl.replace(/\/+$/, "")}/common-grants/opportunities`;
+      expect(fetch.mock.calls.map(([input]) => input)).toEqual([url, url]);
+    });
+
+    it("omits empty link targets from the default warning", async () => {
+      const Link = ["deprecation", "successor-version", "version-history"]
+        .map(relation => `<>; rel="${relation}"`)
+        .join(", ");
+      server.use(
+        http.get("/common-grants/opportunities", () => HttpResponse.json({}, { headers: { Link } }))
+      );
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const baseUrl = freshUrl();
+
+      await new Client({ baseUrl }).get("/common-grants/opportunities");
+
+      expect(warn.mock.calls.map(([message]) => message.split(". Pass")[0])).toEqual([
+        `[@common-grants/sdk] Protocol version default at ${baseUrl} is deprecated`,
+        `[@common-grants/sdk] Protocol version default at ${baseUrl} has a successor version ()`,
+      ]);
+    });
 
     it("logs again for another base URL", async () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

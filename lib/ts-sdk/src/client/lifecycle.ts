@@ -23,7 +23,7 @@ export interface VersionLifecycleDate {
  * Carries routes, versions, and dates only, never response bodies.
  */
 export interface VersionLifecycleEvent {
-  /** The client's base URL */
+  /** The client's base URL, without userinfo */
   baseUrl: string;
   /** The request path, without the query string */
   path: string;
@@ -130,6 +130,19 @@ export function isServedVersion(value: string): boolean {
 }
 
 /**
+ * A resolved `baseUrl` for logs and events: without userinfo, else unchanged.
+ *
+ * @internal
+ */
+export function reportedBaseUrl(baseUrl: string): string {
+  const url = new URL(baseUrl);
+  if (!url.username && !url.password) return baseUrl;
+  url.username = "";
+  url.password = "";
+  return url.href.replace(/\/+$/, "");
+}
+
+/**
  * Builds a lifecycle event from a response's headers, or returns null when it
  * carries no lifecycle signal.
  *
@@ -208,20 +221,35 @@ export function logLifecycle(event: VersionLifecycleEvent): void {
   }
 }
 
+const MAX_LOGGED_VALUE_LENGTH = 200;
+
+/**
+ * A server-supplied value cut to 200 characters, with everything but printable
+ * ASCII escaped as in the Python SDK, such as `\x1b`.
+ */
+function loggable(value: string): string {
+  const shown =
+    value.length > MAX_LOGGED_VALUE_LENGTH
+      ? `${value.slice(0, MAX_LOGGED_VALUE_LENGTH)}...`
+      : value;
+  return shown.replace(/[^\x20-\x7e]/g, char => {
+    const hex = char.charCodeAt(0).toString(16);
+    return hex.length > 2 ? `\\u${hex.padStart(4, "0")}` : `\\x${hex.padStart(2, "0")}`;
+  });
+}
+
 function describeSignal(event: VersionLifecycleEvent, signal: VersionLifecycleSignal): string {
+  const target = event.links[signal];
+  const see = (link?: string) => (link ? `; see ${loggable(link)}` : "");
   if (signal === "successor-version") {
-    const history = event.links["version-history"];
-    return (
-      `has a successor version (${event.links["successor-version"]})` +
-      (history ? `; see ${history}` : "")
-    );
+    return `has a successor version (${loggable(target ?? "")})${see(event.links["version-history"])}`;
   }
   const when = signal === "deprecation" ? event.deprecation : event.sunset;
-  const date = when?.date?.toISOString() ?? when?.raw;
+  const date = when?.date?.toISOString() ?? (when && loggable(when.raw));
   return (
     (signal === "deprecation" ? "is deprecated" : "has a sunset date") +
     (date ? ` (${date})` : "") +
-    (event.links[signal] ? `; see ${event.links[signal]}` : "")
+    see(target)
   );
 }
 

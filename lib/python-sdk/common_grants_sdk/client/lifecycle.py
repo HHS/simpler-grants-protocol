@@ -105,9 +105,11 @@ turn the default logging off."""
 
 # The three RFC 9110 HTTP-date forms, matching the TypeScript SDK; anything else is kept raw
 _IMF_OR_RFC850_DATE = re.compile(
-    r"[A-Za-z]{3,9}, \d{2}[ -][A-Za-z]{3}[ -]\d{2,4} \d{2}:\d{2}:\d{2} GMT"
+    r"[A-Za-z]{3,9}, \d{2}[ -][A-Za-z]{3}[ -]\d{2,4} \d{2}:\d{2}:\d{2} GMT", re.ASCII
 )
-_ASCTIME_DATE = re.compile(r"[A-Za-z]{3} [A-Za-z]{3} [ \d]\d \d{2}:\d{2}:\d{2} \d{4}")
+_ASCTIME_DATE = re.compile(
+    r"[A-Za-z]{3} [A-Za-z]{3} [ \d]\d \d{2}:\d{2}:\d{2} \d{4}", re.ASCII
+)
 
 
 def _parse_http_date(raw: str) -> VersionLifecycleDate:
@@ -125,7 +127,7 @@ def _parse_http_date(raw: str) -> VersionLifecycleDate:
 
 def _parse_deprecation(raw: str) -> VersionLifecycleDate:
     """``@<seconds>`` (RFC 9745), else an HTTP-date, else raw only."""
-    match = re.fullmatch(r"@(-?\d+)", raw.strip())
+    match = re.fullmatch(r"@(-?\d+)", raw.strip(), re.ASCII)
     if match:
         try:
             date = datetime.fromtimestamp(int(match.group(1)), tz=timezone.utc)
@@ -232,6 +234,23 @@ _WARNED_SIGNALS: tuple[VersionLifecycleSignal, ...] = (
 )
 
 
+_MAX_LOGGED_VALUE_LENGTH = 200
+
+
+def _loggable(value: str) -> str:
+    """A server-supplied value cut to 200 characters, with only printable ASCII kept.
+
+    Other characters are escaped as in the TypeScript SDK, such as ``\\x1b``.
+    """
+    if len(value) > _MAX_LOGGED_VALUE_LENGTH:
+        value = value[:_MAX_LOGGED_VALUE_LENGTH] + "..."
+    return re.sub(
+        r"[^\x20-\x7e]",
+        lambda m: f"\\x{ord(m[0]):02x}" if m[0] <= "\xff" else ascii(m[0])[1:-1],
+        value,
+    )
+
+
 def log_lifecycle(event: VersionLifecycleEvent) -> None:
     """The default handler: one warning per base URL, served version and signal.
 
@@ -240,6 +259,7 @@ def log_lifecycle(event: VersionLifecycleEvent) -> None:
     reaches only a configured callback.
     """
     version = event.served_version or event.requested_version or "default"
+    links = {signal: _loggable(target) for signal, target in event.links.items()}
     for signal in event.signals:
         if signal not in _WARNED_SIGNALS:
             continue
@@ -247,17 +267,19 @@ def log_lifecycle(event: VersionLifecycleEvent) -> None:
             continue
         parts = [f"Protocol version {version} at {event.base_url} "]
         if signal == "successor-version":
-            parts[0] += f"has a successor version ({event.links[signal]})"
-            if "version-history" in event.links:
-                parts.append(f"see {event.links['version-history']}")
+            parts[0] += f"has a successor version ({links[signal]})"
+            if links.get("version-history"):
+                parts.append(f"see {links['version-history']}")
         else:
             when = event.deprecation if signal == "deprecation" else event.sunset
-            date = (when.date.isoformat() if when.date else when.raw) if when else None
+            date = None
+            if when:
+                date = when.date.isoformat() if when.date else _loggable(when.raw)
             parts[0] += (
                 "is deprecated" if signal == "deprecation" else "has a sunset date"
             ) + (f" ({date})" if date else "")
-            if signal in event.links:
-                parts.append(f"see {event.links[signal]}")
+            if links.get(signal):
+                parts.append(f"see {links[signal]}")
         logger.warning(
             "%s. Pass on_version_lifecycle to handle this, or False to silence it.",
             "; ".join(parts),

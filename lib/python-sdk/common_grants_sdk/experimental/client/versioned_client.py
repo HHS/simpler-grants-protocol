@@ -366,6 +366,7 @@ class VersionedClient(Generic[BaseT, DetailsT, VersionT]):
                 supports
             APIError: If the discovery request fails with a status other than 404,
                 or answers with a 2xx body that isn't JSON
+            ValidationError: If the response doesn't match the discovery model
         """
         discovery = self.get_versions()
         if discovery is None:
@@ -400,12 +401,9 @@ class _UnpinnedTransport(Client):
 
     @classmethod
     def borrow(cls, client: Client) -> _UnpinnedTransport:
-        """Share ``client``'s auth and httpx pool, with no version configured."""
+        """Share the config, auth and httpx pool of ``client``, which has no version."""
         transport = cls.__new__(cls)
         transport.__dict__.update(client.__dict__)
-        transport.config = copy.copy(client.config)
-        # Set after construction, so CG_API_VERSION isn't read
-        transport.config.version = None
         return transport
 
     def _check_version(

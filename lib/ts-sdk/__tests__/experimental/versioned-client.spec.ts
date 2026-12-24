@@ -934,6 +934,26 @@ describe("VersionedClient", () => {
       }
     );
 
+    it("omits base URL userinfo from the warning and its dedupe key", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const fetch = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async () =>
+          HttpResponse.json(detailsEnvelope, { headers: { "CG-Version-Served": "0.5.0" } })
+        );
+      const host = freshUrl().replace("https://", "");
+
+      for (const user of ["one:secret", "two:secret"]) {
+        const baseUrl = `https://${user}@${host}`;
+        await new VersionedClient({ baseUrl }).opportunities.get(OPP_ID);
+        expect(fetch).toHaveBeenLastCalledWith(`${baseUrl}${getUrl}`, expect.anything());
+      }
+
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toContain(` https://${host} served`);
+      expect(warn.mock.calls[0][0]).not.toContain("secret");
+    });
+
     it("does not warn on an error response", async () => {
       legacyServer();
       server.use(

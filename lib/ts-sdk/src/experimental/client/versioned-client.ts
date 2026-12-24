@@ -162,6 +162,7 @@ class VersionedClientImpl<V extends ProtocolVersionInput | null = null> {
    * @throws {VersionNegotiationError} If the API lists no top-level version the SDK supports
    * @throws {ApiError} If the discovery request fails with a status other than 404,
    *   or answers with a 2xx body that isn't JSON
+   * @throws {ZodError} If the response doesn't match the schema
    */
   async negotiate(options?: {
     signal?: AbortSignal;
