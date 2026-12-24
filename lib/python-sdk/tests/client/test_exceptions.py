@@ -5,7 +5,7 @@ import pytest
 
 from common_grants_sdk.client import Client
 from common_grants_sdk.client.config import Config
-from common_grants_sdk.client.exceptions import APIError
+from common_grants_sdk.client.exceptions import APIError, decode_json
 from common_grants_sdk.schemas.pydantic.responses import Error
 
 BASE_URL = "https://api.example.com"
@@ -49,8 +49,13 @@ class TestSuccessWithoutJson:
                 None,
                 "Expected a JSON response body",
             ),
+            (
+                b'{"name": "applicant \xed\xa0\x80"}',
+                None,
+                "Expected a JSON response body",
+            ),
         ],
-        ids=["html", "empty", "blank", "invalid-utf-8"],
+        ids=["html", "empty", "blank", "invalid-utf-8", "encoded-surrogate"],
     )
     def test_raises_api_error_without_the_body(self, call, body, content_type, message):
         """APIError carries the 2xx status and headers, but no body text."""
@@ -83,6 +88,12 @@ class TestSuccessWithoutJson:
         assert exc_info.value.status == 200
         assert exc_info.value.message == "Expected a JSON response body"
         assert isinstance(exc_info.value.__cause__, RecursionError)
+
+    @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16"])
+    def test_other_json_encodings_still_decode(self, encoding):
+        """Strict decoding keeps the encodings ``httpx`` detects."""
+        body = '{"title": "café 🎓"}'.encode(encoding)
+        assert decode_json(httpx.Response(200, content=body)) == {"title": "café 🎓"}
 
 
 class TestRaiseApiError:

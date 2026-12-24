@@ -131,6 +131,12 @@ describe("resolveConfig", () => {
     expect(() => resolveConfig({ baseUrl: "not a valid url" })).toThrow("Invalid baseUrl");
   });
 
+  it("keeps credentials out of the invalid baseUrl error", () => {
+    const resolve = () => resolveConfig({ baseUrl: "https://user:s3cret@exa mple.org" });
+    expect(resolve).toThrow("Invalid baseUrl");
+    expect(resolve).not.toThrow("s3cret");
+  });
+
   it("accepts http:// URLs", () => {
     const config = resolveConfig({ baseUrl: "http://localhost:8000" });
 

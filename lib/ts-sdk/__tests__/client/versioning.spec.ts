@@ -624,6 +624,21 @@ describe("Client version negotiation", () => {
       expect(error.sunset).toBe("2026-06-30T00:00:00Z");
     });
 
+    it("reads a null discovery as omitted, as the Python models serialize it", async () => {
+      const detail = { code: "version.unsupported", requested: "0.4.0", scope: "operation" };
+      server.use(
+        http.get("/common-grants/opportunities", () =>
+          HttpResponse.json(envelope(406, { ...detail, discovery: null }), { status: 406 })
+        )
+      );
+
+      const client = new Client({ baseUrl: BASE_URL, version: "0.4.0" });
+      const error = await client.get("/common-grants/opportunities").catch(e => e);
+
+      expect(error).toBeInstanceOf(VersionUnsupportedError);
+      expect(error.discovery).toBeUndefined();
+    });
+
     it("leaves conflict errors without requested", async () => {
       server.use(
         http.get("/common-grants/opportunities", () =>

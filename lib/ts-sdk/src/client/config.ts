@@ -134,7 +134,8 @@ export function resolveConfig(config: ClientConfig): ResolvedConfig {
   try {
     parsed = new URL(baseUrl);
   } catch {
-    throw new Error(`Invalid baseUrl: "${baseUrl}". Must be a valid URL.`);
+    // Not quoted, since it may hold credentials
+    throw new Error("Invalid baseUrl. Must be a valid URL.");
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
     throw new Error("baseUrl must use http:// or https://");

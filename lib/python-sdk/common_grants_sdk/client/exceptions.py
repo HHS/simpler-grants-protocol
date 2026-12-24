@@ -15,6 +15,7 @@
     VersionNegotiationError          client-side: negotiate() found no overlapping version
 """
 
+import json
 from typing import Any, Optional, overload
 
 import httpx
@@ -337,7 +338,10 @@ def decode_json(response: httpx.Response) -> Any:
             text, which could hold grant or applicant data.
     """
     try:
-        return response.json()
+        result = response.json()
+        # json() accepts surrogates encoded as UTF-8, which is invalid
+        response.content.decode(json.detect_encoding(response.content))
+        return result
     # JSONDecodeError and UnicodeDecodeError are both ValueErrors; a deeply nested
     # body raises RecursionError
     except (ValueError, RecursionError) as exc:
