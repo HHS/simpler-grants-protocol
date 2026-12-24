@@ -1347,7 +1347,7 @@ describe("Client version negotiation", () => {
 
       expect(warn).toHaveBeenCalledTimes(1);
       expect(warn.mock.calls[0][0]).toBe(
-        `[@common-grants/sdk] Protocol version 0.4.0 at ${baseUrl} has a successor version ` +
+        `[@common-grants/sdk] Protocol version 0.4.0 at ${baseUrl}/common-grants/opportunities has a successor version ` +
           "(https://api.example.org/common-grants/versions/0.5.0); " +
           "see https://api.example.org/common-grants/versions. " +
           "Pass onVersionLifecycle to handle this, or null to silence it."
@@ -1480,7 +1480,7 @@ describe("Client version negotiation", () => {
         "/common-grants/opportunities"
       );
 
-      const start = `[@common-grants/sdk] Protocol version default at ${baseUrl} `;
+      const start = `[@common-grants/sdk] Protocol version default at ${baseUrl}/common-grants/opportunities `;
       const end = ". Pass onVersionLifecycle to handle this, or null to silence it.";
       expect(warn.mock.calls.map(([message]) => message)).toEqual([
         `${start}is deprecated (${shown}); see ${shown}${end}`,
@@ -1521,10 +1521,10 @@ describe("Client version negotiation", () => {
       expect(events.map(e => e.baseUrl)).toEqual([reported]);
       // One unconfirmed-version warning and one lifecycle warning
       expect(warn).toHaveBeenCalledTimes(2);
-      for (const [message] of warn.mock.calls) {
-        expect(message).toContain(`${reported} `);
-        expect(message).not.toContain("secret");
-      }
+      const [unconfirmed, lifecycle] = warn.mock.calls.map(([message]) => String(message));
+      expect(unconfirmed).toContain(`${reported} `);
+      expect(lifecycle).toContain(`${reported}/common-grants/opportunities `);
+      expect(unconfirmed + lifecycle).not.toContain("secret");
       const url = `${baseUrl.replace(/\/+$/, "")}/common-grants/opportunities`;
       expect(fetch.mock.calls.map(([input]) => input)).toEqual([url, url]);
     });
@@ -1542,8 +1542,8 @@ describe("Client version negotiation", () => {
       await new Client({ baseUrl }).get("/common-grants/opportunities");
 
       expect(warn.mock.calls.map(([message]) => message.split(". Pass")[0])).toEqual([
-        `[@common-grants/sdk] Protocol version default at ${baseUrl} is deprecated`,
-        `[@common-grants/sdk] Protocol version default at ${baseUrl} has a successor version ()`,
+        `[@common-grants/sdk] Protocol version default at ${baseUrl}/common-grants/opportunities is deprecated`,
+        `[@common-grants/sdk] Protocol version default at ${baseUrl}/common-grants/opportunities has a successor version ()`,
       ]);
     });
 

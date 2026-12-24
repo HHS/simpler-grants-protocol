@@ -265,7 +265,9 @@ def log_lifecycle(event: VersionLifecycleEvent) -> None:
             continue
         if not _first_time((event.base_url, version, signal)):
             continue
-        parts = [f"Protocol version {version} at {event.base_url} "]
+        # The signal may apply to this route only, so name it
+        route = f"{event.base_url}{_loggable(event.path)}"
+        parts = [f"Protocol version {version} at {route} "]
         if signal == "successor-version":
             parts[0] += f"has a successor version ({links[signal]})"
             if links.get("version-history"):

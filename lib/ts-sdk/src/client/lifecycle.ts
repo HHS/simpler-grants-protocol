@@ -213,8 +213,9 @@ export function logLifecycle(event: VersionLifecycleEvent): void {
   for (const signal of event.signals) {
     if (!WARNED_SIGNALS.includes(signal)) continue;
     if (!firstTime(`${event.baseUrl}\u0000${version}\u0000${signal}`)) continue;
+    // The signal may apply to this route only, so name it
     console.warn(
-      `[@common-grants/sdk] Protocol version ${version} at ${event.baseUrl} ` +
+      `[@common-grants/sdk] Protocol version ${version} at ${event.baseUrl}${loggable(event.path)} ` +
         describeSignal(event, signal) +
         ". Pass onVersionLifecycle to handle this, or null to silence it."
     );

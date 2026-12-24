@@ -866,7 +866,7 @@ class TestVersionLifecycle:
             client.get("/common-grants/opportunities")
         messages = [r.getMessage() for r in caplog.records]
         assert messages == [
-            f"Protocol version 0.4.0 at {BASE_URL} has a successor version "
+            f"Protocol version 0.4.0 at {BASE_URL}/common-grants/opportunities has a successor version "
             f"({BASE_URL}/common-grants/versions/0.5.0); "
             f"see {BASE_URL}/common-grants/versions. "
             "Pass on_version_lifecycle to handle this, or False to silence it."
@@ -1275,10 +1275,10 @@ class TestVersionLifecycle:
 
         assert [event.base_url for event in events] == [reported]
         # One unconfirmed-version warning and one lifecycle warning
-        assert len(caplog.records) == 2
-        for record in caplog.records:
-            assert f"{reported} " in record.getMessage()
-            assert "secret" not in record.getMessage()
+        unconfirmed, lifecycle = caplog.messages
+        assert f"{reported} " in unconfirmed
+        assert f"{reported}/common-grants/opportunities " in lifecycle
+        assert "secret" not in unconfirmed + lifecycle
         has_userinfo = "@" in base_url
         assert all(("Authorization" in r.headers) is has_userinfo for r in seen)
 
@@ -1313,7 +1313,7 @@ class TestVersionLifecycle:
             client, _ = make_client(respond, on_version_lifecycle=events.append)
             client.get("/common-grants/opportunities")
 
-        start = f"Protocol version default at {BASE_URL} "
+        start = f"Protocol version default at {BASE_URL}/common-grants/opportunities "
         end = ". Pass on_version_lifecycle to handle this, or False to silence it."
         assert [r.getMessage() for r in caplog.records] == [
             f"{start}is deprecated ({shown}); see {shown}{end}",
@@ -1335,8 +1335,8 @@ class TestVersionLifecycle:
         with caplog.at_level(logging.WARNING, logger="common_grants_sdk.client"):
             client.get("/common-grants/opportunities")
         assert [r.getMessage().split(". Pass")[0] for r in caplog.records] == [
-            f"Protocol version default at {BASE_URL} is deprecated",
-            f"Protocol version default at {BASE_URL} has a successor version ()",
+            f"Protocol version default at {BASE_URL}/common-grants/opportunities is deprecated",
+            f"Protocol version default at {BASE_URL}/common-grants/opportunities has a successor version ()",
         ]
 
     @pytest.mark.parametrize(
