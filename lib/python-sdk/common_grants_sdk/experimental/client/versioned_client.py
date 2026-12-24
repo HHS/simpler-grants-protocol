@@ -57,7 +57,7 @@ class VersionedOpportunities(Generic[BaseT, DetailsT]):
         """Initialize the resource.
 
         Args:
-            client: The stable client, pinned to the version via ``CG-Version``
+            client: The client that sends requests, with ``CG-Version`` only when pinned
             models: The version's opportunity models
         """
         self._opportunities: Opportunities[Any, Any] = Opportunities(client)

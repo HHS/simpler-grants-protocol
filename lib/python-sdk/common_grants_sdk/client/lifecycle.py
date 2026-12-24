@@ -79,7 +79,7 @@ class VersionLifecycleEvent:
         requested_version: The version sent in ``CG-Version``, if any
         served_version: The version in ``CG-Version-Served``, if any
         signals: The signals present, in a fixed order
-        deprecation: ``Deprecation``: ``@<unix-timestamp>``, else kept raw
+        deprecation: ``Deprecation``: ``@<unix-timestamp>`` or an HTTP-date, else kept raw
         sunset: ``Sunset``: an HTTP-date
         links: Targets of the lifecycle ``Link`` relations, as sent
     """

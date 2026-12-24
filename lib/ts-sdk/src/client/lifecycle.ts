@@ -35,7 +35,7 @@ export interface VersionLifecycleEvent {
   servedVersion?: string;
   /** The signals present, in a fixed order */
   signals: VersionLifecycleSignal[];
-  /** `Deprecation`: `@<unix-timestamp>`, or another form kept as raw */
+  /** `Deprecation`: `@<unix-timestamp>` or an HTTP-date; anything else is kept raw */
   deprecation?: VersionLifecycleDate;
   /** `Sunset`: an HTTP-date */
   sunset?: VersionLifecycleDate;
