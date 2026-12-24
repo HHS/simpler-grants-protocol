@@ -26,6 +26,7 @@ import {
   LATEST_VERSION,
   VersionNegotiationError,
   type AnyVersionedClient,
+  type ProtocolVersionInput,
   type UnpinnedClient,
   type VersionedClientConfig,
 } from "@/experimental/client/index";
@@ -364,6 +365,116 @@ describe("VersionedClient", () => {
       expectTypeOf(
         new VersionedClient({ baseUrl: BASE_URL, protocolVersion: undefined }).protocolVersion
       ).toEqualTypeOf<null>();
+      expectTypeOf(
+        new VersionedClient({ baseUrl: BASE_URL, protocolVersion: null }).protocolVersion
+      ).toEqualTypeOf<null>();
+      expectTypeOf(
+        new VersionedClient<null>({ baseUrl: BASE_URL })
+      ).toEqualTypeOf<UnpinnedClient>();
+    });
+
+    it("types a version that may be missing as possibly unpinned", () => {
+      const optional = {
+        baseUrl: BASE_URL,
+      } as { baseUrl: string; protocolVersion?: "0.6.0" };
+      const maybe = new VersionedClient(optional);
+      expectTypeOf(maybe.protocolVersion).toEqualTypeOf<"0.6.0" | null>();
+      expectTypeOf(
+        maybe.opportunities.get
+      ).returns.resolves.toEqualTypeOf<V06.OpportunityDetails>();
+      expect(maybe.protocolVersion).toBeNull();
+
+      const pick = (pinned: boolean) =>
+        new VersionedClient({ baseUrl: BASE_URL, protocolVersion: pinned ? "0.5.0" : undefined });
+      expectTypeOf(pick).returns.toHaveProperty("protocolVersion").toEqualTypeOf<"0.5.0" | null>();
+      expect([pick(true).protocolVersion, pick(false).protocolVersion]).toEqual(["0.5.0", null]);
+
+      const orNull = (pinned: boolean) =>
+        new VersionedClient({ baseUrl: BASE_URL, protocolVersion: pinned ? "0.5" : null });
+      expectTypeOf(orNull)
+        .returns.toHaveProperty("protocolVersion")
+        .toEqualTypeOf<"0.5.0" | null>();
+
+      const nullish = { baseUrl: BASE_URL } as { protocolVersion?: "0.5" | null };
+      expectTypeOf(new VersionedClient(nullish).protocolVersion).toEqualTypeOf<"0.5.0" | null>();
+
+      type AnyVersion = "0.4.0" | "0.5.0" | "0.6.0" | null;
+      const input = undefined as ProtocolVersionInput | undefined;
+      const fromInput = new VersionedClient({ baseUrl: BASE_URL, protocolVersion: input });
+      expectTypeOf(fromInput.protocolVersion).toEqualTypeOf<AnyVersion>();
+      const config = { baseUrl: BASE_URL } as VersionedClientConfig<ProtocolVersionInput>;
+      expectTypeOf(new VersionedClient(config).protocolVersion).toEqualTypeOf<AnyVersion>();
+
+      // @ts-expect-error The client may be unpinned
+      const pinned: VersionedClient<"0.6.0"> = new VersionedClient(optional);
+      // @ts-expect-error A pinned type argument needs a protocolVersion that is always set
+      void new VersionedClient<"0.6.0">(optional);
+      void pinned;
+    });
+
+    it("fits annotations that name the negotiated union", () => {
+      const annotated: AnyVersionedClient | UnpinnedClient = new VersionedClient({
+        baseUrl: BASE_URL,
+      });
+      const create = (): AnyVersionedClient | UnpinnedClient =>
+        new VersionedClient({ baseUrl: BASE_URL });
+      const pinned: AnyVersionedClient | UnpinnedClient = new VersionedClient({
+        baseUrl: BASE_URL,
+        protocolVersion: "0.5.0",
+      });
+
+      expect([annotated, create(), pinned].map(c => c.protocolVersion)).toEqual([
+        null,
+        null,
+        "0.5.0",
+      ]);
+
+      // @ts-expect-error An unpinned client is not a pinned one
+      const wrong: VersionedClient<"0.6.0"> = new VersionedClient({ baseUrl: BASE_URL });
+      // @ts-expect-error An unpinned client is not one of the pinned ones
+      const wrongUnion: AnyVersionedClient = new VersionedClient({ baseUrl: BASE_URL });
+      void [wrong, wrongUnion];
+    });
+
+    it("rejects unknown options and versions", () => {
+      // @ts-expect-error Unknown option
+      void new VersionedClient({ baseUrl: BASE_URL, protocolVersions: "0.6.0" });
+      // @ts-expect-error Unknown option
+      void new VersionedClient({ baseUrl: BASE_URL, protocolVersion: "0.6.0", version: "0.6.0" });
+      // @ts-expect-error Unsupported version
+      const create = () => new VersionedClient({ baseUrl: BASE_URL, protocolVersion: "0.3.0" });
+      expect(create).toThrow(/Unsupported/);
+    });
+
+    it("is a value and a type, including instanceof and subclassing", () => {
+      class Unpinned extends VersionedClient {}
+      class Pinned extends VersionedClient<"0.5.0"> {
+        constructor() {
+          super({ baseUrl: BASE_URL, protocolVersion: "0.5.0" });
+        }
+      }
+      class Unsent extends VersionedClient<"0.5.0"> {
+        constructor() {
+          // @ts-expect-error A pinned base type needs a protocolVersion
+          super({ baseUrl: BASE_URL });
+        }
+      }
+      class Generic<V extends ProtocolVersionInput> extends VersionedClient<V> {
+        constructor(version: V) {
+          super({ baseUrl: BASE_URL, protocolVersion: version });
+        }
+      }
+
+      expectTypeOf(new Unpinned({ baseUrl: BASE_URL }).protocolVersion).toEqualTypeOf<null>();
+      expectTypeOf(new Pinned().protocolVersion).toEqualTypeOf<"0.5.0">();
+      expectTypeOf(new Generic("0.4").protocolVersion).toEqualTypeOf<"0.4.0">();
+      expect(new Pinned()).toBeInstanceOf(VersionedClient);
+      expect(new Unsent().protocolVersion).toBeNull();
+      expect(new Generic("0.4").protocolVersion).toBe("0.4.0");
+
+      const value: unknown = new Pinned();
+      if (!(value instanceof VersionedClient)) throw new Error("expected a VersionedClient");
+      expectTypeOf(value.getVersions).toEqualTypeOf<UnpinnedClient["getVersions"]>();
     });
   });
 
@@ -810,7 +921,7 @@ describe("VersionedClient", () => {
       expect(warn).toHaveBeenCalledTimes(3);
     });
 
-    it.each(["0.6.0", "0.6.3", "0.6", "0.6.0, 0.5.0"])(
+    it.each(["0.6.0", "0.6.3", "0.6", "0.6.0, 0.5.0", `0.5.${"1".repeat(29)}`])(
       "does not warn when CG-Version-Served is %s",
       async served => {
         legacyServer(served);

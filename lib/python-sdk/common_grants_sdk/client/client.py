@@ -34,7 +34,7 @@ from .exceptions import (
     version_error_for,
 )
 from .lifecycle import (
-    is_protocol_version,
+    is_served_version,
     log_lifecycle,
     logger,
     read_lifecycle,
@@ -123,9 +123,7 @@ def _check_served_version(response: httpx.Response, requested: str) -> None:
     # A missing or blank header is left to _check_confirmed_version
     if not served:
         return
-    if not is_protocol_version(served) or _major_minor(served) != _major_minor(
-        requested
-    ):
+    if not is_served_version(served) or _major_minor(served) != _major_minor(requested):
         raise VersionMismatchError(requested, served)
 
 

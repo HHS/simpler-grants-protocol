@@ -230,16 +230,21 @@ def version_error_for(
     return cls(error, detail, status, headers)
 
 
+# Longer CG-Version-Served values are malformed
+MAX_SERVED_VERSION_LENGTH = 32
+
+
 class VersionMismatchError(Exception):
     """Raised when a successful response is served at a different major or minor version.
 
     A patch difference is allowed. Also raised when ``CG-Version-Served`` is
-    malformed (not ``MAJOR.MINOR.PATCH`` with no leading zeros) or folds several
-    values into one header.
+    malformed (not ``MAJOR.MINOR.PATCH`` with no leading zeros, or longer than 32
+    characters) or folds several values into one header.
 
     Attributes:
         requested: The version the request sent
-        served: The version the API reported in ``CG-Version-Served``
+        served: The version the API reported in ``CG-Version-Served``, in full; the
+            message cuts it to 32 characters
     """
 
     def __init__(self, requested: str, served: str):
@@ -251,8 +256,11 @@ class VersionMismatchError(Exception):
         """
         self.requested = requested
         self.served = served
+        shown = served
+        if len(served) > MAX_SERVED_VERSION_LENGTH:
+            shown = served[:MAX_SERVED_VERSION_LENGTH] + "..."
         super().__init__(
-            f"Requested protocol version {requested} but the API served {served}"
+            f"Requested protocol version {requested} but the API served {shown}"
         )
 
 
@@ -325,13 +333,14 @@ def decode_json(response: httpx.Response) -> Any:
     """Decode a 2xx response body as JSON.
 
     Raises:
-        APIError: If the body isn't valid JSON. The message never includes body
+        APIError: If the body can't be decoded. The message never includes body
             text, which could hold grant or applicant data.
     """
     try:
         return response.json()
-    # JSONDecodeError and UnicodeDecodeError are both ValueErrors
-    except ValueError as exc:
+    # JSONDecodeError and UnicodeDecodeError are both ValueErrors; a deeply nested
+    # body raises RecursionError
+    except (ValueError, RecursionError) as exc:
         content_type = (response.headers.get("content-type") or "").strip()
         message = "Expected a JSON response body"
         if not response.content.strip():

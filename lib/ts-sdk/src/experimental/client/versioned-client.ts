@@ -86,39 +86,8 @@ export type AnyVersionedClient = {
  */
 export type UnpinnedClient = VersionedClient<null>;
 
-/**
- * A client that reads opportunities at one protocol version. Pinned with
- * `protocolVersion`, it sends that version as `CG-Version` and parses
- * opportunities with that version's schemas, so results are typed per version.
- * Without `protocolVersion` it is unpinned (see `UnpinnedClient`), which is also
- * what the bare type `VersionedClient` means.
- *
- * On a pinned client, version errors from the API surface as `VersionError` and
- * `VersionMismatchError` from `@common-grants/sdk/client`. A response that
- * doesn't confirm its version follows `unconfirmedVersion`, which by default
- * throws `UnconfirmedVersionError` from 0.6.0.
- *
- * `negotiate()` reads the API's discovery document and returns a client for
- * the newest top-level version both sides support, or an `UnpinnedClient` when
- * the API has no discovery document.
- *
- * @experimental May change in any minor release.
- *
- * @example
- * ```ts
- * import { VersionedClient } from "@common-grants/sdk/experimental/client";
- *
- * const client = new VersionedClient({
- *   baseUrl: "https://api.example.org",
- *   protocolVersion: "0.4.0",
- * });
- * const opp = await client.opportunities.get("ac201443-5480-4e36-9799-a39765225153");
- *
- * // Read another version through the same client
- * const latest = await client.forVersion("0.6.0").opportunities.list();
- * ```
- */
-export class VersionedClient<V extends ProtocolVersionInput | null = null> {
+/** Implements `VersionedClient`, whose construct signatures a class can't declare. */
+class VersionedClientImpl<V extends ProtocolVersionInput | null = null> {
   /** The protocol version sent as `CG-Version`, as `MAJOR.MINOR.0`, or `null` when unpinned. */
   public readonly protocolVersion: ResolvedVersion<V>;
 
@@ -135,10 +104,6 @@ export class VersionedClient<V extends ProtocolVersionInput | null = null> {
    * @throws {Error} If `protocolVersion` is not a supported version
    * @throws {Error} If the base client config is invalid
    */
-  constructor(
-    ...args: [V] extends [null] ? [config?: VersionedClientConfig<null>] : [config: never]
-  );
-  constructor(config: VersionedClientConfig<V> & { protocolVersion: V });
   constructor(config: VersionedClientConfig<ProtocolVersionInput | null> = {}) {
     const { protocolVersion, ...baseConfig } = config;
     const resolved = protocolVersion == null ? null : resolveVersion(protocolVersion);
@@ -164,8 +129,7 @@ export class VersionedClient<V extends ProtocolVersionInput | null = null> {
    * @throws {Error} If `version` is not a supported version
    */
   forVersion<W extends ProtocolVersionInput>(version: W): VersionedClient<W> {
-    const Pinned = VersionedClient as new (config: VersionedClientConfig<W>) => VersionedClient<W>;
-    return new Pinned({ ...this.baseConfig, protocolVersion: version });
+    return new VersionedClientImpl<W>({ ...this.baseConfig, protocolVersion: version });
   }
 
   /**
@@ -203,7 +167,7 @@ export class VersionedClient<V extends ProtocolVersionInput | null = null> {
     signal?: AbortSignal;
   }): Promise<AnyVersionedClient | UnpinnedClient> {
     const discovery = await this.getVersions(options);
-    if (discovery === null) return new VersionedClient<null>(this.baseConfig);
+    if (discovery === null) return new VersionedClientImpl(this.baseConfig);
     const served = new Set(discovery.versions.map(majorMinor));
     // SUPPORTED_VERSIONS is oldest first, so the last match is the newest
     const newest = [...SUPPORTED_VERSIONS].reverse().find(v => served.has(majorMinor(v)));
@@ -213,3 +177,70 @@ export class VersionedClient<V extends ProtocolVersionInput | null = null> {
     return this.forVersion(newest) as AnyVersionedClient;
   }
 }
+
+/**
+ * A client that reads opportunities at one protocol version. Pinned with
+ * `protocolVersion`, it sends that version as `CG-Version` and parses
+ * opportunities with that version's schemas, so results are typed per version.
+ * Without `protocolVersion` it is unpinned (see `UnpinnedClient`), which is also
+ * what the bare type `VersionedClient` means.
+ *
+ * On a pinned client, version errors from the API surface as `VersionError` and
+ * `VersionMismatchError` from `@common-grants/sdk/client`. A response that
+ * doesn't confirm its version follows `unconfirmedVersion`, which by default
+ * throws `UnconfirmedVersionError` from 0.6.0.
+ *
+ * `negotiate()` reads the API's discovery document and returns a client for
+ * the newest top-level version both sides support, or an `UnpinnedClient` when
+ * the API has no discovery document.
+ *
+ * @experimental May change in any minor release.
+ *
+ * @example
+ * ```ts
+ * import { VersionedClient } from "@common-grants/sdk/experimental/client";
+ *
+ * const client = new VersionedClient({
+ *   baseUrl: "https://api.example.org",
+ *   protocolVersion: "0.4.0",
+ * });
+ * const opp = await client.opportunities.get("ac201443-5480-4e36-9799-a39765225153");
+ *
+ * // Read another version through the same client
+ * const latest = await client.forVersion("0.6.0").opportunities.list();
+ * ```
+ */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- names the instance type
+export interface VersionedClient<
+  V extends ProtocolVersionInput | null = null,
+> extends VersionedClientImpl<V> {}
+
+/**
+ * The construct signatures of `VersionedClient`. `V` includes `null` whenever
+ * `protocolVersion` may be missing, so an unpinned client is never typed as pinned.
+ */
+interface VersionedClientConstructor {
+  /** Unpinned: no `protocolVersion`, or `null` or `undefined`. */
+  new (config?: VersionedClientConfig): VersionedClient;
+  /** Pinned to `protocolVersion`. */
+  new <V extends ProtocolVersionInput | null>(
+    config: VersionedClientConfig<V> & { protocolVersion: V }
+  ): VersionedClient<V>;
+  /** An explicit type argument, or a base class: `protocolVersion` is optional only if `V` allows `null`. */
+  new <V extends ProtocolVersionInput | null = null>(
+    ...args: null extends V ? [config?: VersionedClientConfig<V>] : [config: never]
+  ): VersionedClient<V>;
+  /**
+   * Possibly unpinned: a `protocolVersion` that may be missing. `Unpinned` is always
+   * inferred; needing two type arguments keeps `new VersionedClient<"0.6.0">(config)`
+   * from matching here.
+   */
+  new <V extends ProtocolVersionInput, Unpinned extends null>(
+    config: VersionedClientConfig<V | Unpinned>
+  ): VersionedClient<V | null>;
+  // `any` so that `instanceof` narrows to a client of any version, as for a generic class
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  readonly prototype: VersionedClient<any>;
+}
+
+export const VersionedClient = VersionedClientImpl as VersionedClientConstructor;

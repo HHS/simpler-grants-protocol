@@ -270,6 +270,99 @@ describe("Client version negotiation", () => {
       }
     );
 
+    it("accepts a served version of 32 characters", async () => {
+      server.use(
+        http.get("/common-grants/opportunities", () =>
+          HttpResponse.json({}, servedHeaders(`0.6.${"1".repeat(28)}`))
+        )
+      );
+
+      const client = new Client({ baseUrl: BASE_URL, version: "0.6.0" });
+
+      await expect(client.get("/common-grants/opportunities")).resolves.toBeInstanceOf(Response);
+    });
+
+    it.each([33, 5000])("rejects a served version of %s characters", async length => {
+      const served = `0.6.${"1".repeat(length - 4)}`;
+      server.use(
+        http.get("/common-grants/opportunities", () => HttpResponse.json({}, servedHeaders(served)))
+      );
+
+      const client = new Client({ baseUrl: BASE_URL, version: "0.6.0" });
+      const error = await client.get("/common-grants/opportunities").catch(e => e);
+
+      expect(error).toBeInstanceOf(VersionMismatchError);
+      expect(error.served).toBe(served);
+      expect(error.message).not.toContain(served);
+      expect(error.message.length).toBeLessThan(150);
+    });
+
+    describe("unread body of a rejected response", () => {
+      const failures = [
+        { name: "mismatched", served: "0.5.0", error: VersionMismatchError },
+        { name: "unconfirmed", served: "", error: UnconfirmedVersionError },
+      ];
+      const respond = (served: string, body: ReadableStream | null) =>
+        server.use(
+          http.get(
+            "/common-grants/opportunities",
+            () => new Response(body, { headers: { "CG-Version-Served": served } })
+          )
+        );
+      const request = () =>
+        new Client({ baseUrl: BASE_URL, version: "0.6.0" }).get("/common-grants/opportunities");
+
+      it.each(failures)("is canceled when $name", async ({ served, error }) => {
+        const cancel = vi.fn();
+        respond(served, new ReadableStream({ cancel }));
+
+        await expect(request()).rejects.toThrow(error);
+        expect(cancel).toHaveBeenCalledTimes(1);
+      });
+
+      it.each(failures)("may be missing when $name", async ({ served, error }) => {
+        respond(served, null);
+
+        await expect(request()).rejects.toThrow(error);
+      });
+
+      it.each(failures)("may fail to cancel when $name", async ({ served, error }) => {
+        const unhandled = vi.fn();
+        process.on("unhandledRejection", unhandled);
+        try {
+          const cancel = vi.fn(() => Promise.reject(new Error("cancel failed")));
+          respond(served, new ReadableStream({ cancel }));
+
+          await expect(request()).rejects.toThrow(error);
+          await new Promise(resolve => setTimeout(resolve, 0));
+
+          expect(cancel).toHaveBeenCalledTimes(1);
+          expect(unhandled).not.toHaveBeenCalled();
+        } finally {
+          process.off("unhandledRejection", unhandled);
+        }
+      });
+
+      it.each(failures)("may throw from cancel when $name", async ({ served, error }) => {
+        const body = new ReadableStream();
+        const cancel = vi.spyOn(body, "cancel").mockImplementation(() => {
+          throw new Error("cancel threw");
+        });
+        respond(served, body);
+
+        await expect(request()).rejects.toThrow(error);
+        expect(cancel).toHaveBeenCalledTimes(1);
+      });
+
+      it.each(failures)("may hang on cancel when $name", async ({ served, error }) => {
+        const cancel = vi.fn(() => new Promise<void>(() => {}));
+        respond(served, new ReadableStream({ cancel }));
+
+        await expect(request()).rejects.toThrow(error);
+        expect(cancel).toHaveBeenCalledTimes(1);
+      });
+    });
+
     it("resolves when no version is configured", async () => {
       server.use(
         http.get("/common-grants/opportunities", () =>
@@ -1272,6 +1365,42 @@ describe("Client version negotiation", () => {
       expect(warn).toHaveBeenCalledTimes(1);
       expect(warn.mock.calls[0][0]).toContain("Protocol version default");
     });
+
+    it.each([
+      { version: undefined, status: 200 },
+      { version: "0.5.0", status: 404 },
+    ])(
+      "drops an oversized CG-Version-Served when version is $version",
+      async ({ version, status }) => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const oversized = () => `0.5.${"1".repeat(29)}${++n}`;
+        server.use(
+          http.get("/common-grants/opportunities", () =>
+            HttpResponse.json(
+              {},
+              {
+                status,
+                headers: { Deprecation: "@1767225600", "CG-Version-Served": oversized() },
+              }
+            )
+          )
+        );
+        const events: VersionLifecycleEvent[] = [];
+        const baseUrl = freshUrl();
+
+        await new Client({ baseUrl, version, onVersionLifecycle: e => events.push(e) }).get(
+          "/common-grants/opportunities"
+        );
+        const client = new Client({ baseUrl, version });
+        await client.get("/common-grants/opportunities");
+        await client.get("/common-grants/opportunities");
+
+        expect(events.map(e => e.servedVersion)).toEqual([undefined]);
+        // One warning for two distinct values: neither became part of the dedupe key
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn.mock.calls[0][0]).toContain(`Protocol version ${version ?? "default"} at`);
+      }
+    );
 
     it("logs again for another base URL", async () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

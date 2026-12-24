@@ -275,17 +275,30 @@ export function createVersionError(
 // =============================================================================
 
 /**
+ * Longer `CG-Version-Served` values are malformed.
+ *
+ * @internal
+ */
+export const MAX_SERVED_VERSION_LENGTH = 32;
+
+/**
  * Thrown when a successful response was served at a different major or minor
  * protocol version than the client requested. A patch difference is allowed.
  * Also thrown when `CG-Version-Served` is malformed (not `MAJOR.MINOR.PATCH`
- * with no leading zeros) or folds several values into one header.
+ * with no leading zeros, or longer than 32 characters) or folds several values
+ * into one header. `served` holds the full value; the message cuts it to 32
+ * characters.
  */
 export class VersionMismatchError extends Error {
   constructor(
     public readonly requested: string,
     public readonly served: string
   ) {
-    super(`Requested protocol version ${requested} but the API served ${served}`);
+    const shown =
+      served.length > MAX_SERVED_VERSION_LENGTH
+        ? `${served.slice(0, MAX_SERVED_VERSION_LENGTH)}...`
+        : served;
+    super(`Requested protocol version ${requested} but the API served ${shown}`);
     this.name = "VersionMismatchError";
   }
 }

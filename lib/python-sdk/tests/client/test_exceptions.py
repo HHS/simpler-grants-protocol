@@ -71,6 +71,19 @@ class TestSuccessWithoutJson:
         assert str(err) == f"200: {message}"
         assert isinstance(err.__cause__, ValueError)
 
+    @pytest.mark.parametrize("call", CALLS, ids=["versions", "get", "list", "search"])
+    def test_deeply_nested_body_raises_api_error(self, call):
+        """A body nested past the recursion limit is one that can't be decoded."""
+        body = b"[" * 200_000 + b"]" * 200_000
+        client = make_client(httpx.Response(200, content=body))
+
+        with pytest.raises(APIError) as exc_info:
+            call(client)
+
+        assert exc_info.value.status == 200
+        assert exc_info.value.message == "Expected a JSON response body"
+        assert isinstance(exc_info.value.__cause__, RecursionError)
+
 
 class TestRaiseApiError:
     """Tests for HTTP error responses that aren't the standard error envelope."""

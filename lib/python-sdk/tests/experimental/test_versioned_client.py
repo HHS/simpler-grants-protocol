@@ -764,7 +764,9 @@ class TestNegotiateWithoutDiscovery:
         assert "secret" not in message
         assert seen[-1].headers["Authorization"].startswith("Basic ")
 
-    @pytest.mark.parametrize("served", ["0.6.0", "0.6.3", "0.6", "0.6.0, 0.5.0"])
+    @pytest.mark.parametrize(
+        "served", ["0.6.0", "0.6.3", "0.6", "0.6.0, 0.5.0", "0.5." + "1" * 29]
+    )
     def test_no_warning_without_another_version(self, make_client, caplog, served):
         """The latest major.minor, or a value naming no single version, is silent."""
         vc, _ = make_client(respond=_legacy(served))

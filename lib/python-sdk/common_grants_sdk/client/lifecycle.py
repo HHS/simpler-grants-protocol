@@ -22,6 +22,7 @@ import httpx
 from pydantic import TypeAdapter, ValidationError
 
 from ..schemas.pydantic.types import ProtocolVersion
+from .exceptions import MAX_SERVED_VERSION_LENGTH
 
 logger = logging.getLogger("common_grants_sdk.client")
 
@@ -39,6 +40,11 @@ def is_protocol_version(value: str) -> bool:
     except ValidationError:
         return False
     return True
+
+
+def is_served_version(value: str) -> bool:
+    """Whether a ``CG-Version-Served`` value is a protocol version of bounded length."""
+    return len(value) <= MAX_SERVED_VERSION_LENGTH and is_protocol_version(value)
 
 
 def reported_base_url(base_url: str) -> str:
@@ -187,7 +193,7 @@ def read_lifecycle(
         return None
     # Keep only a well-formed version: an unchecked header must not reach events or log keys
     raw_served = (headers.get("CG-Version-Served") or "").strip()
-    served = raw_served if raw_served and is_protocol_version(raw_served) else None
+    served = raw_served if is_served_version(raw_served) else None
     return VersionLifecycleEvent(
         base_url=base_url,
         path=path,

@@ -327,7 +327,7 @@ const results = await client.opportunities.search({
 
 Every resource method throws an `ApiError` when the API answers with a non-2xx status. It carries the `status`, the response `headers`, and `error`, the parsed [error body](../schemas/README.md#generic-response-schemas) when the response matched `ErrorSchema`. When `error` is present, `err.error.status` is always the HTTP status of the response, even when the body's own `status` is missing or different. A body that isn't a JSON error envelope, such as a proxy's HTML page, leaves `error` undefined and puts the raw text, or the status text, in `message`.
 
-They also throw an `ApiError` when a 2xx response's body isn't valid JSON, such as a sign-in page or an empty body. Its `status` is the 2xx status, `error` is undefined, and `message` names the status and `Content-Type` but never includes the body. A 2xx JSON body that doesn't match the schema throws a `ZodError` from `get()` and from `list()`/`search()` with `page` set; in `list()` and `search()`, individual rows that don't parse go to `errors` by default.
+They also throw an `ApiError` when a 2xx response's body isn't valid JSON, such as a sign-in page or an empty body. Its `status` is the 2xx status, `error` is undefined, and `message` names the status and `Content-Type` but never includes the body. On a client pinned to `0.6.0` or later, the version check runs first, so a 2xx page without `CG-Version-Served` throws an `UnconfirmedVersionError` instead, unless `unconfirmedVersion` is `"warn"` or `"allow"` (see [Protocol versions](#protocol-versions)). A 2xx JSON body that doesn't match the schema throws a `ZodError` from `get()` and from `list()`/`search()` with `page` set; in `list()` and `search()`, individual rows that don't parse go to `errors` by default.
 
 ```ts
 import { ApiError } from "@common-grants/sdk/client";
@@ -381,7 +381,7 @@ try {
 The client checks the `CG-Version-Served` response header on every successful response to a request that sent `CG-Version`. An error response is never checked: version errors throw a `VersionError`, and for any other error resource methods throw an `ApiError` with the real status while the low-level methods return the response.
 
 - A patch difference (`0.6.0` requested, `0.6.2` served) is accepted.
-- A different major or minor version throws a `VersionMismatchError`, as does a malformed value (one that isn't `MAJOR.MINOR.PATCH` with no leading zeros, such as `0.6.01`) or several values folded into one header (`0.6.0, 0.6.1`).
+- A different major or minor version throws a `VersionMismatchError`, as does a malformed value (one that isn't `MAJOR.MINOR.PATCH` with no leading zeros, such as `0.6.01`, or is longer than 32 characters) or several values folded into one header (`0.6.0, 0.6.1`).
 - A missing or blank header on a successful response to a `/common-grants/` route leaves the version unconfirmed. `unconfirmedVersion` decides what happens:
   - `"error"` throws `UnconfirmedVersionError`. This is the default from `0.6.0`.
   - `"warn"` logs one warning per base URL and version, then reads the response. This is the default before `0.6.0`, because APIs for those versions predate the header.

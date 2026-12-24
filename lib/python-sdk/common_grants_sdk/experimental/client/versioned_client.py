@@ -23,7 +23,7 @@ from ...client.config import Config
 from ...client.exceptions import VersionNegotiationError
 from ...client.lifecycle import (
     _first_time,
-    is_protocol_version,
+    is_served_version,
     logger,
     reported_base_url,
 )
@@ -422,7 +422,7 @@ class _UnpinnedTransport(Client):
         A missing or malformed header names no version, so it is ignored.
         """
         served = (response.headers.get(VERSION_SERVED_HEADER) or "").strip()
-        if not is_protocol_version(served):
+        if not is_served_version(served):
             return
         if _major_minor(served) == _major_minor(LATEST_VERSION):
             return

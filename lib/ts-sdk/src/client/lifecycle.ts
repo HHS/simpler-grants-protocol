@@ -4,6 +4,7 @@
  */
 
 import { ProtocolVersionSchema } from "../schemas/zod/types.js";
+import { MAX_SERVED_VERSION_LENGTH } from "./errors.js";
 
 /** A kind of lifecycle signal a response can carry. */
 export type VersionLifecycleSignal =
@@ -118,6 +119,17 @@ function parseLinks(header: string): Partial<Record<VersionLifecycleSignal, stri
 }
 
 /**
+ * Whether a `CG-Version-Served` value is a protocol version of bounded length.
+ *
+ * @internal
+ */
+export function isServedVersion(value: string): boolean {
+  return (
+    value.length <= MAX_SERVED_VERSION_LENGTH && ProtocolVersionSchema.safeParse(value).success
+  );
+}
+
+/**
  * Builds a lifecycle event from a response's headers, or returns null when it
  * carries no lifecycle signal.
  *
@@ -144,8 +156,7 @@ export function readLifecycle(
 
   // Keep only a well-formed version: an unchecked header must not reach events or log keys
   const rawServed = headers.get("CG-Version-Served")?.trim();
-  const servedVersion =
-    rawServed && ProtocolVersionSchema.safeParse(rawServed).success ? rawServed : undefined;
+  const servedVersion = rawServed && isServedVersion(rawServed) ? rawServed : undefined;
   return { ...context, servedVersion, signals, deprecation, sunset, links };
 }
 

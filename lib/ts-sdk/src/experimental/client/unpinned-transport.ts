@@ -5,8 +5,7 @@
 import type { AuthMethod } from "../../client/auth.js";
 import { Client, VERSION_SERVED_HEADER, isVersionedPath, majorMinor } from "../../client/client.js";
 import type { ClientConfig } from "../../client/config.js";
-import { firstTime } from "../../client/lifecycle.js";
-import { ProtocolVersionSchema } from "../../schemas/zod/types.js";
+import { firstTime, isServedVersion } from "../../client/lifecycle.js";
 import { LATEST_VERSION } from "./versions.js";
 
 /**
@@ -34,7 +33,7 @@ export class UnpinnedTransport extends Client {
   /** Warns once per base URL and served version; a missing or malformed header names no version. */
   private warnIfNotLatest(response: Response): void {
     const served = response.headers.get(VERSION_SERVED_HEADER)?.trim();
-    if (!served || !ProtocolVersionSchema.safeParse(served).success) return;
+    if (!served || !isServedVersion(served)) return;
     if (majorMinor(served) === majorMinor(LATEST_VERSION)) return;
     const { baseUrl } = this.getConfig();
     if (!firstTime(`${baseUrl}\u0000${served}\u0000unpinned`)) return;

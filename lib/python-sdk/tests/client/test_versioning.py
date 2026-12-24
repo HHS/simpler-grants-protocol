@@ -205,6 +205,22 @@ class TestServedVersionCheck:
             client.get("/common-grants/opportunities")
         assert exc_info.value.served == value
 
+    def test_served_version_of_32_characters_passes(self, make_client):
+        """The longest accepted CG-Version-Served is 32 characters."""
+        client, _ = make_client(_served("0.6." + "1" * 28), version="0.6.0")
+        assert client.get("/common-grants/opportunities").status_code == 200
+
+    @pytest.mark.parametrize("length", [33, 5000])
+    def test_oversized_served_version_raises(self, make_client, length):
+        """A longer value is malformed, and only ``served`` holds all of it."""
+        value = "0.6." + "1" * (length - 4)
+        client, _ = make_client(_served(value), version="0.6.0")
+        with pytest.raises(VersionMismatchError) as exc_info:
+            client.get("/common-grants/opportunities")
+        assert exc_info.value.served == value
+        assert value not in str(exc_info.value)
+        assert len(str(exc_info.value)) < 150
+
     def test_no_version_configured_passes(self, make_client):
         """Nothing is checked when no version was requested."""
         client, _ = make_client(_served("0.5.0"))
@@ -904,6 +920,35 @@ class TestVersionLifecycle:
         messages = [r.getMessage() for r in caplog.records]
         assert len(messages) == 1
         assert "Protocol version default" in messages[0]
+
+    @pytest.mark.parametrize("version, status", [(None, 200), ("0.5.0", 404)])
+    def test_oversized_served_version_is_dropped(
+        self, make_client, caplog, version, status
+    ):
+        """An oversized CG-Version-Served reaches no event, log line or dedupe key."""
+        from common_grants_sdk.client import lifecycle
+
+        oversized = "0.5." + "1" * 29
+
+        def respond(_request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                status,
+                json=_empty_page(),
+                headers={"Deprecation": "@1767225600", "CG-Version-Served": oversized},
+            )
+
+        events: list[VersionLifecycleEvent] = []
+        client, _ = make_client(
+            respond, version=version, on_version_lifecycle=events.append
+        )
+        client.get("/common-grants/opportunities")
+        with caplog.at_level(logging.WARNING, logger="common_grants_sdk.client"):
+            default, _ = make_client(respond, version=version)
+            default.get("/common-grants/opportunities")
+        assert [e.served_version for e in events] == [None]
+        assert len(caplog.records) == 1
+        assert oversized not in caplog.text
+        assert oversized not in str(lifecycle._logged)
 
     def test_dedupe_cache_is_bounded(self):
         """The process-wide dedupe evicts its oldest key past the cap."""

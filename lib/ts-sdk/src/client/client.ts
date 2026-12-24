@@ -10,7 +10,6 @@ import { EXTENSIBLE_SCHEMA_MAP } from "../extensions/types.js";
 import {
   AwardBaseSchema,
   OkSchema,
-  ProtocolVersionSchema,
   VersionDiscoverySchema,
   VersionErrorResponseSchema,
 } from "../schemas/index.js";
@@ -23,7 +22,7 @@ import {
   createVersionError,
   withHttpStatus,
 } from "./errors.js";
-import { logLifecycle, readLifecycle, warnUnconfirmed } from "./lifecycle.js";
+import { isServedVersion, logLifecycle, readLifecycle, warnUnconfirmed } from "./lifecycle.js";
 import type { Paginated, VersionDiscovery } from "../types.js";
 import type { z } from "zod";
 
@@ -57,6 +56,18 @@ function predatesServedHeader(version: string): boolean {
   if (!match) return true;
   const [major, minor] = [Number(match[1]), Number(match[2])];
   return major === 0 && minor < 6;
+}
+
+/**
+ * Cancels a body nobody will read, so it doesn't hold the connection. Not awaited,
+ * and failures are ignored: neither may delay or replace the caller's error.
+ */
+function discardBody(response: Response): void {
+  try {
+    response.body?.cancel().catch(() => {});
+  } catch {
+    // Nothing to do: the body is being dropped anyway
+  }
 }
 
 // =============================================================================
@@ -202,8 +213,13 @@ export class Client {
     if (sentVersion !== null) {
       await this.throwIfVersionError(response);
       if (response.ok) {
-        this.checkServedVersion(response, sentVersion);
-        if (versioned) this.checkConfirmedVersion(response, sentVersion);
+        try {
+          this.checkServedVersion(response, sentVersion);
+          if (versioned) this.checkConfirmedVersion(response, sentVersion);
+        } catch (error) {
+          discardBody(response);
+          throw error;
+        }
       }
     }
     // A response that failed a version check has thrown by now and isn't reported
@@ -244,10 +260,7 @@ export class Client {
     const served = response.headers.get(VERSION_SERVED_HEADER)?.trim();
     // No (or a blank) header means an unconfirmed response, not a mismatch
     if (!served) return;
-    if (
-      !ProtocolVersionSchema.safeParse(served).success ||
-      majorMinor(served) !== majorMinor(requested)
-    ) {
+    if (!isServedVersion(served) || majorMinor(served) !== majorMinor(requested)) {
       throw new VersionMismatchError(requested, served);
     }
   }
