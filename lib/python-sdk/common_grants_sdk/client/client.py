@@ -29,7 +29,7 @@ from .response import SuccessResponse
 from .exceptions import (
     UnconfirmedVersionError,
     VersionMismatchError,
-    _decode_json,
+    decode_json,
     raise_api_error,
     version_error_for,
 )
@@ -301,7 +301,7 @@ class BaseClient:
         try:
             api_response = self.get(f"{path}/{item_id}")
             api_response.raise_for_status()
-            result = SuccessResponse.model_validate(_decode_json(api_response))
+            result = SuccessResponse.model_validate(decode_json(api_response))
 
         except httpx.HTTPError as e:
             raise_api_error(e)
@@ -326,7 +326,7 @@ class BaseClient:
             if api_response.status_code == 404:
                 return None
             api_response.raise_for_status()
-            result = SuccessResponse.model_validate(_decode_json(api_response))
+            result = SuccessResponse.model_validate(decode_json(api_response))
 
         except httpx.HTTPError as e:
             raise_api_error(e)
@@ -358,7 +358,7 @@ class BaseClient:
                 request_params.update(params)
             api_response = self.get(path, params=request_params)
             api_response.raise_for_status()
-            result_dict = Paginated[dict].model_validate(_decode_json(api_response))
+            result_dict = Paginated[dict].model_validate(decode_json(api_response))
             result = cast(Paginated[ItemsT], result_dict)
 
         except httpx.HTTPError as e:
@@ -403,9 +403,7 @@ class BaseClient:
             # Validate into Filtered so the server's sortInfo/filterInfo (incl.
             # filterInfo.errors) survive instead of being dropped.
             # Filtered IS-A Paginated, so the existing cast still holds.
-            result_dict = Filtered[dict, dict].model_validate(
-                _decode_json(api_response)
-            )
+            result_dict = Filtered[dict, dict].model_validate(decode_json(api_response))
             result = cast(Paginated[ItemsT], result_dict)
 
         except httpx.HTTPError as e:

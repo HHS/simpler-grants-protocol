@@ -321,7 +321,7 @@ def _truncate(text: str) -> str:
     return text[:_MAX_MESSAGE_LENGTH] + "..."
 
 
-def _decode_json(response: httpx.Response) -> Any:
+def decode_json(response: httpx.Response) -> Any:
     """Decode a 2xx response body as JSON.
 
     Raises:
