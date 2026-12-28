@@ -501,14 +501,7 @@ class TestCustomFields:
 
     @pytest.mark.parametrize("_, module", ALL_VERSIONS)
     def test_with_custom_fields(self, _, module: ModuleType):
-        model = module.OpportunityBase.with_custom_fields(
-            custom_fields={
-                "priorityScore": CustomFieldSpec(
-                    field_type=CustomFieldType.INTEGER, value=int
-                )
-            },
-            model_name="VersionedOpportunity",
-        )
+        model = self._typed_model(module, "VersionedOpportunity")
         assert issubclass(model, module.OpportunityBase)
         opp = model.model_validate(RICH_OPPORTUNITY)
         assert opp.custom_fields.priority_score.value == 7
@@ -519,14 +512,7 @@ class TestCustomFields:
             assert "funders" in model.model_fields
 
     def test_with_custom_fields_wire_dump_omits_unset_and_null_optionals(self):
-        model = v0_5.OpportunityBase.with_custom_fields(
-            custom_fields={
-                "priorityScore": CustomFieldSpec(
-                    field_type=CustomFieldType.INTEGER, value=int
-                )
-            },
-            model_name="VersionedOpportunityWire",
-        )
+        model = self._typed_model(v0_5, "VersionedOpportunityWire")
         opp = model.model_validate(
             {
                 **MINIMAL_OPPORTUNITY,
@@ -615,14 +601,7 @@ class TestCustomFields:
     def test_with_custom_fields_accepts_custom_field_instances(
         self, _, module: ModuleType
     ):
-        model = module.OpportunityBase.with_custom_fields(
-            custom_fields={
-                "priorityScore": CustomFieldSpec(
-                    field_type=CustomFieldType.INTEGER, value=int
-                )
-            },
-            model_name="VersionedOpportunityInstances",
-        )
+        model = self._typed_model(module, "VersionedOpportunityInstances")
         opp = model.model_validate(
             {
                 **MINIMAL_OPPORTUNITY,
