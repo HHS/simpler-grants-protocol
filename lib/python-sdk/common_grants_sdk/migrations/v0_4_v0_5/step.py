@@ -171,7 +171,7 @@ def upgrade_competition(
             data["opportunity"] = {"id": ref_id}
             errors.append(
                 TransformError(
-                    f"could not resolve opportunity {opp_id!r}",
+                    "could not resolve opportunity reference",
                     code="migration.unresolved",
                     path="opportunity.title",
                     source_value=ref_id,
@@ -195,26 +195,22 @@ def downgrade_competition(
     if data is None:
         return TransformResult(result=record, errors=[])
     errors: list[TransformError] = []
-    opp = data.pop("opportunity", None)
-    if isinstance(opp, Mapping):
-        opp_id = opp.get("id")
-        if opp_id is not None:
-            existing = _pop_first(data, errors, "opportunityId", "opportunity_id")
-            if existing is not None:
-                # 0.5.0 declares no ``opportunityId``; an out-of-contract one is
-                # replaced.
-                errors.append(
-                    _dropped(
-                        "overwrote out-of-contract 0.5.0 opportunityId field",
-                        "opportunityId",
-                        existing,
-                    )
+    opp = data.get("opportunity")
+    if isinstance(opp, Mapping) and opp.get("id") is not None:
+        opp_id = opp["id"]
+        data.pop("opportunity", None)
+        existing = _pop_first(data, errors, "opportunityId", "opportunity_id")
+        if existing is not None:
+            # 0.5.0 declares no ``opportunityId``; an out-of-contract one is
+            # replaced.
+            errors.append(
+                _dropped(
+                    "overwrote out-of-contract 0.5.0 opportunityId field",
+                    "opportunityId",
+                    existing,
                 )
-            data["opportunityId"] = opp_id
-    elif opp is not None:
-        # A non-mapping value already failed input parsing; keep it on the record
-        # rather than drop it silently.
-        data["opportunity"] = opp
+            )
+        data["opportunityId"] = opp_id
     errors.extend(_rename_forms(data, "title", "name", "0.5.0"))
     return TransformResult(result=data, errors=errors)
 

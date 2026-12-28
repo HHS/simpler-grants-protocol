@@ -288,6 +288,15 @@ class TestCompetitionUpgrade:
         unresolved = [e for e in out.errors if e.code == "migration.unresolved"]
         assert [e.path for e in unresolved] == ["opportunity.title"]
         assert unresolved[0].source_value == bad_id
+        assert repr(bad_id) not in str(unresolved[0])
+
+    def test_unresolved_message_keeps_opportunity_id_out_of_message_text(self) -> None:
+        out = comp_up(V04_COMPETITION, context(lambda opp_id: None))
+        assert codes_and_paths(out.errors) == [
+            ("migration.unresolved", "opportunity.title")
+        ]
+        assert OPP_ID not in str(out.errors[0])
+        assert str(out.errors[0].source_value) == OPP_ID
 
     def test_non_string_form_key_is_reported_not_raised(self) -> None:
         record = copy.deepcopy(V04_COMPETITION)
@@ -401,6 +410,14 @@ class TestCompetitionDowngrade:
         out = comp_down(["not", "a", "competition"])
         assert out.errors
         assert out.result == ["not", "a", "competition"]
+
+    def test_opportunity_mapping_without_id_is_kept_not_discarded(self) -> None:
+        malformed = {"title": "Orphan", "identifiers": OPP_IDENTIFIERS}
+        out = comp_down({**V05_COMPETITION, "opportunity": malformed})
+        assert isinstance(out.result, dict)
+        assert out.result["opportunity"] == malformed
+        assert "opportunityId" not in out.result
+        assert any(e.path == "opportunity.id" for e in out.errors)
 
 
 # ############################################################################
