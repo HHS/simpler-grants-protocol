@@ -3,8 +3,8 @@
  *
  * Each schema types only the required fields and the fields the step
  * translates, and keeps every other property on the record, so out-of-contract
- * data survives the step. Nested schemas reused from the stable SDK keep the
- * spec's strictness. Private to the migration steps and temporary: replaced by the
+ * data survives the step. Reused SDK schemas that are strict are loosened for the
+ * same reason. Private to the migration steps and temporary: replaced by the
  * generated per-version schemas once
  * https://github.com/HHS/simpler-grants-protocol/issues/1499 lands.
  *
@@ -12,7 +12,7 @@
  */
 
 import { z } from "zod";
-import { OppRefSchema } from "../../schemas/zod/references.js";
+import { OppIdsSchema, OppRefSchema } from "../../schemas/zod/references.js";
 import { UuidSchema } from "../../schemas/zod/types.js";
 import { OrganizationV04Schema } from "../v0_3-v0_4/schemas.js";
 
@@ -86,6 +86,6 @@ export const CompetitionV04Schema = CompetitionCommonSchema.extend({
 
 /** `CompetitionBase` at `v0.5.0`, which replaces `opportunityId` with an `opportunity` reference. */
 export const CompetitionV05Schema = CompetitionCommonSchema.extend({
-  opportunity: OppRefSchema,
+  opportunity: OppRefSchema.extend({ identifiers: OppIdsSchema.loose().optional() }).loose(),
   forms: z.object({ forms: z.record(z.string(), FormV05Schema) }).loose(),
 }).loose();

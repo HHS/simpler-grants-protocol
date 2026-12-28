@@ -248,10 +248,16 @@ describe("CompetitionV05Schema", () => {
     expect(result.forms.forms.formA).toHaveProperty("unknownKey", "kept");
   });
 
-  it("rejects unknown keys inside opportunity, as the spec does", () => {
-    const opportunity = { ...(v05Competition.opportunity as object), unknownKey: "rejected" };
-    const result = CompetitionV05Schema.safeParse({ ...v05Competition, opportunity });
-    expect(result.success).toBe(false);
+  it("keeps unknown keys inside opportunity and its identifiers", () => {
+    const identifiers = { "opp:ca:ref": { id: "kept" } };
+    const opportunity = {
+      ...(v05Competition.opportunity as object),
+      identifiers,
+      unknownKey: "kept",
+    };
+    const result = CompetitionV05Schema.parse({ ...v05Competition, opportunity });
+    expect(result.opportunity).toHaveProperty("unknownKey", "kept");
+    expect(result.opportunity.identifiers).toEqual(identifiers);
   });
 });
 

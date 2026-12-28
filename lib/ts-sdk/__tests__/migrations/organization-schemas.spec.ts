@@ -115,8 +115,14 @@ describe("OrganizationV04Schema", () => {
     expect(result).toHaveProperty("unknownKey", "kept");
   });
 
-  it("rejects unknown keys inside identifiers, as the spec does", () => {
-    const identifiers = { ...(v04Example.identifiers as object), unknownKey: "rejected" };
+  it("keeps unknown keys inside identifiers", () => {
+    const identifiers = { ...(v04Example.identifiers as object), "org:ca:bn": { id: "kept" } };
+    const result = OrganizationV04Schema.parse({ ...v04Example, identifiers });
+    expect(result.identifiers).toHaveProperty(["org:ca:bn"], { id: "kept" });
+  });
+
+  it("rejects an invalid known identifier", () => {
+    const identifiers = { "org:us:ein": { id: "12-3456789" } };
     const result = OrganizationV04Schema.safeParse({ ...v04Example, identifiers });
     expect(result.success).toBe(false);
   });
