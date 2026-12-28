@@ -120,7 +120,7 @@
     "eslint": "catalog:",
     "eslint-config-prettier": "catalog:",
     "eslint-plugin-prettier": "catalog:",
-    "js-yaml": "^4.3.2",
+    "js-yaml": "^4.3.3",
     "json-schema-faker": "^0.6.4",
     "prettier": "catalog:",
     "ts-node": "catalog:",
