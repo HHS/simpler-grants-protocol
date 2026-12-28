@@ -9,10 +9,9 @@
  */
 
 import type { z } from "zod";
-import { TransformError, type TransformResult } from "../../extensions/types.js";
+import type { TransformError, TransformResult } from "../../extensions/types.js";
 import { defineMigration } from "../define-migration.js";
-import { formatPath } from "../paths.js";
-import type { MigrationCode } from "../types.js";
+import { loss } from "../loss.js";
 import { OrganizationV03Schema, OrganizationV04Schema } from "./schemas.js";
 
 type OrganizationV03 = z.infer<typeof OrganizationV03Schema>;
@@ -68,15 +67,6 @@ function upgradeOrganization(org: OrganizationV03): TransformResult<unknown> {
     );
   }
   return { result: { ...rest, identifiers }, errors };
-}
-
-function loss(
-  code: MigrationCode,
-  segments: readonly string[],
-  sourceValue: unknown,
-  message: string
-): TransformError {
-  return new TransformError(message, { code, path: formatPath(segments), sourceValue });
 }
 
 /**
