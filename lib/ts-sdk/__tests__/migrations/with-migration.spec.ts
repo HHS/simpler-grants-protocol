@@ -292,6 +292,61 @@ describe("withMigration", () => {
     });
   });
 
+  describe("plugin transforms that throw", () => {
+    const boom = new TypeError("cannot read title");
+    const unresolved = new TransformError("no title", {
+      code: "migration.unresolved",
+      path: "title",
+    });
+
+    function throwingPlugin() {
+      return definePlugin({
+        protocolVersion: "0.4.0",
+        schemas: {
+          Organization: {
+            sourceSchema: SourceOrg,
+            commonSchema: OrgV4,
+            toCommon: (): TransformResult<unknown> => {
+              throw boom;
+            },
+            fromCommon: (): TransformResult<unknown> => {
+              throw boom;
+            },
+          },
+        },
+      });
+    }
+
+    it("fromCommon keeps the migration's errors and reports the throw with its cause", () => {
+      const step = orgStep([], {
+        downgrade: (org: OrgV5Type) => ({ result: { id: org.id }, errors: [unresolved] }),
+      });
+      const wrapped = withMigration(throwingPlugin(), step);
+
+      const { result, errors } = wrapped.Organization.fromCommon({ id: "o1" });
+
+      expect(result).toEqual({});
+      expect(errors).toHaveLength(2);
+      expect(errors[0]).toBe(unresolved);
+      expect(errors[1]).toBeInstanceOf(TransformError);
+      expect(errors[1].cause).toBe(boom);
+      // The thrown message may embed source data, so it stays on `cause`.
+      expect(errors[1].message).not.toContain(boom.message);
+    });
+
+    it("toCommon reports the throw and skips the migration", () => {
+      const upgrade = vi.fn((org: OrgV4Type) => ok(org));
+      const wrapped = withMigration(throwingPlugin(), orgStep([], { upgrade }));
+
+      const { result, errors } = wrapped.Organization.toCommon({ sourceId: "o1" });
+
+      expect(result).toEqual({});
+      expect(errors).toHaveLength(1);
+      expect(errors[0].cause).toBe(boom);
+      expect(upgrade).not.toHaveBeenCalled();
+    });
+  });
+
   describe("exposed objects", () => {
     it("omits an object the plugin declares but the migration does not", () => {
       const wrapped = withMigration(orgPlugin("0.4.0", []), orgStep([]));

@@ -64,7 +64,7 @@ v0_4ToV0_5.schemas.Competition.toCommon(
 
 1. Parses the input with the source version's schema. Failures become `TransformError`s without a `code`, and the step continues on the unparsed input.
 2. Runs the author function with the optional `MigrationContext`. A thrown error becomes a `TransformError` with the error as `cause`, and `result` is the parsed input (the raw input if parsing failed); transforms never throw.
-3. Validates the output against the target version's schema, even after the step reported losses. Failures at or below a path the step already reported are left out, so a missing `opportunity.title` gets one `migration.unresolved` entry, not a second validation error. Input parse failures count as reported too.
+3. Validates the output against the target version's schema, even after the step reported losses. Failures at or below a path the step reported as `migration.unresolved` are left out, so a missing `opportunity.title` gets one entry, not a second validation error. Input parse failures and other errors without a `code` count too. `migration.dropped` and `migration.narrowed` name the source version's field, so they never hide a target failure.
 4. Returns the validated value on success, or the step's unvalidated output on failure, with no fields stripped.
 
 Error paths use the ADR 0034 format: dot notation, with keys that aren't plain identifiers in brackets, such as `identifiers["org:us:ein"].id`. Build the paths of the losses a step reports with `formatPath()` so they match validation paths; ADR 0022 `buildTransforms()` errors use `.join(".")` paths and won't suppress them.
@@ -83,7 +83,7 @@ toV0_5.schemas.Organization.fromCommon(orgV0_5); // 0.5.0 to 0.3.0
 
 Each step's `to` must be the next step's `from`; otherwise `chainMigrations()` throws `MigrationChainError` (`not-adjacent`), and with no steps it throws `empty`. A chain is a migration, so chains can be chained.
 
-Per object, `toCommon` runs the steps that declare it in order and `fromCommon` runs them in reverse, with the same context. Only the first of those steps parses the input. A step whose output fails validation still passes its result on, errors are concatenated in the order the steps ran, and a later step's validation failure at or below a path an earlier step reported is left out, except after `migration.narrowed`, where the value was kept.
+Per object, `toCommon` runs the steps that declare it in order and `fromCommon` runs them in reverse, with the same context. Only the first of those steps parses the input. A step whose output fails validation still passes its result on, errors are concatenated in the order the steps ran, and a later step's validation failure at or below a path an earlier step reported as `migration.unresolved`, or without a `code`, is left out.
 
 ## Attaching a chain to a plugin
 
@@ -101,7 +101,7 @@ const { result, errors } = orgs.Organization.toCommon(sourceRecord, context);
 | migration `from` | plugin `toCommon`, then migration `toCommon`   | migration `fromCommon`, then plugin `fromCommon` |
 | migration `to`   | plugin `toCommon`, then migration `fromCommon` | migration `toCommon`, then plugin `fromCommon`   |
 
-Both forward the optional context to the migration and concatenate errors. Only objects the plugin declares transforms for and the migration declares a step for are exposed. A plugin whose `protocolVersion` is missing or is neither end throws `MigrationChainError` (`version-mismatch`).
+Both forward the optional context to the migration and concatenate errors. If the plugin's transform throws, `result` is `{}` and the error is added as a `TransformError` with the thrown error as `cause`, after any errors the migration already reported. Only objects the plugin declares transforms for and the migration declares a step for are exposed. A plugin whose `protocolVersion` is missing or is neither end throws `MigrationChainError` (`version-mismatch`).
 
 ## First-party steps
 

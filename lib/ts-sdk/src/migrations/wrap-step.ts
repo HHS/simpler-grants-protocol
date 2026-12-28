@@ -25,9 +25,9 @@ const UNPARSED = new WeakMap<object, UnparsedTransform>();
 
 /**
  * A step transform without the input parse. `reported` holds the errors
- * earlier steps in the chain already returned: except for `migration.narrowed`
- * (the value was kept), validation failures at or below
- * their paths are left out, so one loss yields one error across the chain.
+ * earlier steps in the chain already returned: validation failures at or below
+ * the path of a `migration.unresolved` or code-less one are left out, so one
+ * missing value yields one error across the chain.
  */
 type UnparsedTransform = (
   record: unknown,
@@ -127,8 +127,9 @@ function runAndValidate(
   const validated = outputSchema.safeParse(output.result);
   if (validated.success) return { result: validated.data, errors: reported };
 
-  const carried = earlier.filter(e => e.code !== "migration.narrowed");
-  const reportedPaths = [...carried, ...reported]
+  // `dropped` and `narrowed` name source-version paths, so they can't cover a target failure.
+  const reportedPaths = [...earlier, ...reported]
+    .filter(e => e.code === undefined || e.code === "migration.unresolved")
     .map(e => e.path)
     .filter((p): p is string => p !== undefined);
   const failures = toTransformErrors(validated.error).filter(
