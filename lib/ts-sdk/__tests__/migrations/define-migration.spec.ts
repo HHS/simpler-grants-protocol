@@ -344,7 +344,10 @@ describe("defineMigration", () => {
         'a.b["k"]': { k: 1 },
         "a.b[0]": [1],
       };
-      const reported = new TransformError("narrowed", { code: "migration.narrowed", path: "a.b" });
+      const reported = new TransformError("unresolved", {
+        code: "migration.unresolved",
+        path: "a.b",
+      });
       const migration = orgStep({
         toSchema: schema,
         upgrade: () => ({ result: { a: { b: outputs[failing] } }, errors: [reported] }),
@@ -355,8 +358,28 @@ describe("defineMigration", () => {
       expect(errors).toEqual([reported]);
     });
 
+    it.each(["migration.dropped", "migration.narrowed"] as const)(
+      "keeps a validation failure at a path reported as %s",
+      code => {
+        const reported = new TransformError("lost", { code, path: "id", sourceValue: "o1" });
+        const migration = orgStep({
+          upgrade: () => ({ result: { id: 1 }, errors: [reported] }),
+        });
+
+        const { errors } = migration.schemas.Organization.toCommon({ id: "o1" });
+
+        expect(errors).toHaveLength(2);
+        expect(errors[0]).toBe(reported);
+        expect(errors[1].path).toBe("id");
+        expect(errors[1].code).toBeUndefined();
+      }
+    );
+
     it("does not suppress a failure on a sibling path that shares a prefix (a.bc)", () => {
-      const reported = new TransformError("narrowed", { code: "migration.narrowed", path: "a.b" });
+      const reported = new TransformError("unresolved", {
+        code: "migration.unresolved",
+        path: "a.b",
+      });
       const migration = orgStep({
         toSchema: z.object({ a: z.object({ b: z.string(), bc: z.string() }) }),
         upgrade: () => ({ result: { a: { b: "x", bc: 1 } }, errors: [reported] }),

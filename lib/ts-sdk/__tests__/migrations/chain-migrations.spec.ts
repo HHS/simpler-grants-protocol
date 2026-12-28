@@ -7,6 +7,7 @@ import {
   defineMigration,
   MigrationChainError,
   type Migration,
+  type MigrationCode,
   type MigrationContext,
   type MigrationObjectInput,
   type ProtocolVersion,
@@ -273,7 +274,7 @@ describe("chainMigrations", () => {
 
     describe("suppression across steps", () => {
       const Next = z.object({ id: z.string(), x: z.object({ y: z.string() }), xy: z.string() });
-      const reportAtX = (code: "migration.dropped" | "migration.narrowed") =>
+      const reportAtX = (code: MigrationCode) =>
         step("0.3.0", "0.4.0", {
           Organization: {
             toSchema: z.object({ id: z.string(), x: z.object({}) }),
@@ -288,34 +289,34 @@ describe("chainMigrations", () => {
           Organization: { fromSchema: z.object({ id: z.string() }).loose(), toSchema: Next },
         });
 
-      it("leaves out a later failure below a path an earlier step dropped, but not a sibling", () => {
+      it("leaves out a later failure below a path an earlier step left unresolved, but not a sibling", () => {
         const chain = chainMigrations(
-          reportAtX("migration.dropped"),
+          reportAtX("migration.unresolved"),
           validateNext("0.4.0", "0.5.0")
         );
 
         const { errors } = toCommonOf(chain)({ id: "o1" });
 
         expect(errors.map(e => [e.code, e.path])).toEqual([
-          ["migration.dropped", "x"],
+          ["migration.unresolved", "x"],
           [undefined, "xy"],
         ]);
       });
 
-      it("keeps a later failure below a path an earlier step only narrowed", () => {
-        const chain = chainMigrations(
-          reportAtX("migration.narrowed"),
-          validateNext("0.4.0", "0.5.0")
-        );
+      it.each(["migration.dropped", "migration.narrowed"] as const)(
+        "keeps a later failure below a path an earlier step reported as %s",
+        code => {
+          const chain = chainMigrations(reportAtX(code), validateNext("0.4.0", "0.5.0"));
 
-        const { errors } = toCommonOf(chain)({ id: "o1" });
+          const { errors } = toCommonOf(chain)({ id: "o1" });
 
-        expect(errors.map(e => e.path)).toEqual(["x", "x.y", "xy"]);
-      });
+          expect(errors.map(e => e.path)).toEqual(["x", "x.y", "xy"]);
+        }
+      );
 
       it("carries earlier errors into a nested chain", () => {
         const chain = chainMigrations(
-          reportAtX("migration.dropped"),
+          reportAtX("migration.unresolved"),
           chainMigrations(validateNext("0.4.0", "0.5.0"), step("0.5.0", "0.6.0"))
         );
 

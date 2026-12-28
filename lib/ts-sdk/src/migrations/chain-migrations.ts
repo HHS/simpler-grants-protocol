@@ -20,7 +20,7 @@ import type { AnyMigration, ChainedMigration, MigrationMeta, ProtocolVersion } f
  * its result on even after a failed validation, only the first declaring step
  * parses the input, and errors are concatenated in the order the steps ran. A
  * later step's validation failure at or below a path an earlier step reported
- * (other than `migration.narrowed`) is left out, so one loss yields one error.
+ * as `migration.unresolved`, or without a `code`, is left out.
  *
  * @throws {MigrationChainError} `empty` with no steps, or `not-adjacent` when a
  * step's `to` isn't the next step's `from`

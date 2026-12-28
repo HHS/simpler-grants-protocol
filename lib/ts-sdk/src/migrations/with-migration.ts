@@ -4,7 +4,7 @@
  * @module @common-grants/sdk/migrations
  */
 
-import type { TransformResult } from "../extensions/types.js";
+import { TransformError, type TransformResult } from "../extensions/types.js";
 import { declaredNames, getDeclaredEntry } from "./declared.js";
 import { MigrationChainError } from "./errors.js";
 import type {
@@ -29,7 +29,8 @@ type PluginTransform = (record: unknown) => TransformResult<unknown>;
  *   `toCommon` then the plugin's `fromCommon`.
  *
  * Both take an optional `MigrationContext` for the migration and concatenate
- * errors. Only objects the plugin declares transforms for and the migration
+ * errors. A plugin transform that throws becomes a `TransformError` with the
+ * error as `cause`. Only objects the plugin declares transforms for and the migration
  * declares a step for are exposed.
  *
  * @throws {MigrationChainError} `version-mismatch` when `plugin.protocolVersion`
@@ -68,19 +69,36 @@ export function withMigration<P extends MigratablePlugin, M extends AnyMigration
 
     result[name] = {
       toCommon: (record: unknown, context?: MigrationContext) =>
-        sequence(pluginToCommon(record), out => toTarget(out, context)),
+        sequence(
+          () => pluginToCommon(record),
+          out => toTarget(out, context)
+        ),
       fromCommon: (record: unknown, context?: MigrationContext) =>
-        sequence(fromTarget(record, context), pluginFromCommon),
+        sequence(() => fromTarget(record, context), pluginFromCommon),
     };
   }
   return result as MigratedTransforms<P, M>;
 }
 
-/** Runs `next` on `first`'s result and concatenates both errors. */
+/**
+ * Runs `next` on `first`'s result and concatenates both errors. If the plugin
+ * transform throws, `result` is empty and the errors reported so far are kept.
+ */
 function sequence(
-  first: TransformResult<unknown>,
+  first: () => TransformResult<unknown>,
   next: PluginTransform
 ): TransformResult<unknown> {
-  const second = next(first.result);
-  return { result: second.result, errors: [...first.errors, ...second.errors] };
+  const errors: TransformError[] = [];
+  try {
+    const out = first();
+    errors.push(...out.errors);
+    const second = next(out.result);
+    return { result: second.result, errors: [...errors, ...second.errors] };
+  } catch (cause) {
+    // Generic message: the thrown error may embed source data, so it stays on `cause`.
+    return {
+      result: {},
+      errors: [...errors, new TransformError("Plugin transform threw", { cause })],
+    };
+  }
 }

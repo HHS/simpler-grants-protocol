@@ -64,7 +64,7 @@ myV0_4ToV0_5.schemas.Competition.toCommon(
 
 1. Parses the input with the source version's schema. Failures become `TransformError`s without a `code`, and the step continues on the unparsed input.
 2. Runs the author function with the optional `MigrationContext`. A thrown error becomes a `TransformError` with the error as `cause`, and `result` is the parsed input (the raw input if parsing failed); transforms never throw.
-3. Validates the output against the target version's schema, even after the step reported losses. Failures at or below a path the step already reported are left out, so a missing `opportunity.title` gets one `migration.unresolved` entry, not a second validation error. Input parse failures count as reported too.
+3. Validates the output against the target version's schema, even after the step reported losses. Failures at or below a path the step reported as `migration.unresolved` are left out, so a missing `opportunity.title` gets one entry, not a second validation error. Input parse failures and other errors without a `code` count too. `migration.dropped` and `migration.narrowed` name the source version's field, so they never hide a target failure.
 4. Returns the validated value on success, or the step's unvalidated output on failure, with no fields stripped.
 
 Error paths use the ADR 0034 format: dot notation, with keys that aren't plain identifiers in brackets, such as `identifiers["org:us:ein"].id`. Build the paths of the losses a step reports with `formatPath()` so they match validation paths; ADR 0022 `buildTransforms()` errors use `.join(".")` paths and won't suppress them.
@@ -83,7 +83,7 @@ toV0_5.schemas.Organization.fromCommon(orgV0_5); // 0.5.0 to 0.3.0
 
 Each step's `to` must be the next step's `from`; otherwise `chainMigrations()` throws `MigrationChainError` (`not-adjacent`), and with no steps it throws `empty`. A chain is a migration, so chains can be chained.
 
-Per object, `toCommon` runs the steps that declare it in order and `fromCommon` runs them in reverse, with the same context. Only the first of those steps parses the input. A step whose output fails validation still passes its result on, errors are concatenated in the order the steps ran, and a later step's validation failure at or below a path an earlier step reported is left out, except after `migration.narrowed`, where the value was kept.
+Per object, `toCommon` runs the steps that declare it in order and `fromCommon` runs them in reverse, with the same context. Only the first of those steps parses the input. A step whose output fails validation still passes its result on, errors are concatenated in the order the steps ran, and a later step's validation failure at or below a path an earlier step reported as `migration.unresolved`, or without a `code`, is left out.
 
 ## Attaching a chain to a plugin
 
@@ -101,7 +101,7 @@ const { result, errors } = orgs.Organization.toCommon(sourceRecord, context);
 | migration `from` | plugin `toCommon`, then migration `toCommon`   | migration `fromCommon`, then plugin `fromCommon` |
 | migration `to`   | plugin `toCommon`, then migration `fromCommon` | migration `toCommon`, then plugin `fromCommon`   |
 
-Both forward the optional context to the migration and concatenate errors. Only objects the plugin declares transforms for and the migration declares a step for are exposed. A plugin whose `protocolVersion` is missing or is neither end throws `MigrationChainError` (`version-mismatch`).
+Both forward the optional context to the migration and concatenate errors. If the plugin's transform throws, `result` is `{}` and the error is added as a `TransformError` with the thrown error as `cause`, after any errors the migration already reported. Only objects the plugin declares transforms for and the migration declares a step for are exposed. A plugin whose `protocolVersion` is missing or is neither end throws `MigrationChainError` (`version-mismatch`).
 
 ## First-party steps
 
@@ -114,7 +114,9 @@ Each step has its own subpath, so you load only the pairs you use.
 
 ### `v0_3ToV0_4`
 
-Upgrade moves `ein`, `uei`, and `duns` into `identifiers` keyed `org:us:ein`, `org:us:uei`, and `org:xi:duns`, setting only each identifier's `id`. The EIN loses its dash (`12-3456789` in `0.3.0`, `123456789` in `0.4.0`). Downgrade reverses it and reports what `0.3.0` can't hold:
+Upgrade moves `ein`, `uei`, and `duns` into `identifiers` keyed `org:us:ein`, `org:us:uei`, and `org:xi:duns`, setting only each identifier's `id`. Values are converted to the `0.4.0` formats: the EIN and DUNS lose their dashes (`12-3456789` and `12-345-6789` become `123456789`) and the UEI is uppercased. A value with no safe conversion, such as the DUNS `123456789-1234`, is kept and reported by validation. A `null` field counts as unset. If the record already has an `identifiers` property, it is overwritten and reported as `migration.dropped`.
+
+Downgrade moves the values back, restoring only the EIN dash, and reports what `0.3.0` can't hold:
 
 | Input at `identifiers["org:us:ein"]` | `ein`                    | Error                           |
 | ------------------------------------ | ------------------------ | ------------------------------- |
@@ -124,7 +126,7 @@ Upgrade moves `ein`, `uei`, and `duns` into `identifiers` keyed `org:us:ein`, `o
 | `allIds` only, all archived          | unset                    | `migration.dropped` `.allIds`   |
 | `registry` set                       | unaffected               | `migration.dropped` `.registry` |
 
-UEI and DUNS behave the same. `identifiers.systemId` and `identifiers.otherIds` are reported as `migration.dropped`. Other properties, including `customFields`, pass through in both directions.
+UEI and DUNS behave the same. Every other key under `identifiers`, such as `systemId` or `otherIds`, is reported as `migration.dropped`. Other properties, including `customFields`, pass through in both directions.
 
 ### `v0_4ToV0_5`
 
