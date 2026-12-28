@@ -31,7 +31,7 @@ jobs:
       - name: Set conventional commit PR title
         if: steps.codejson.outputs.pr_url != ''
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           PR_URL: ${{ steps.codejson.outputs.pr_url }}
         run: |
           gh pr edit "$PR_URL" --title "chore(repo): update code.json"

@@ -31,6 +31,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_API_PATH: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
         run: |
+          # Keep PR_TITLE quoted and never inline an Actions expression — the title is untrusted input.
           PR_TITLE=$(gh api "$PR_API_PATH" --jq .title)
           if [[ ! "$PR_TITLE" =~ ^(feat|fix|perf|revert|docs|refactor|build|chore|ci|test)(\([a-zA-Z0-9._/-]+\))?!?:\ .+ ]]; then
             echo "::error::PR title must follow Conventional Commits: 'type(scope): description'"
