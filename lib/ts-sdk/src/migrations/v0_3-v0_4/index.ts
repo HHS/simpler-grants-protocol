@@ -28,24 +28,46 @@ const LEGACY_FIELDS = [
 type RegistryCode = (typeof LEGACY_FIELDS)[number][1];
 type IdentifierV04 = NonNullable<NonNullable<OrganizationV04["identifiers"]>[RegistryCode]>;
 
-// `v0.3.0` formats an EIN as `12-3456789` and `v0.4.0` as `123456789`.
+// `v0.4.0` dropped the EIN and DUNS dashes and requires an uppercase UEI. A DUNS
+// with no safe conversion stays as is, so output validation reports it.
 const toV04Ein = (ein: string) => ein.replace("-", "");
+const toV04Uei = (uei: string) => uei.toUpperCase();
+const toV04Duns = (duns: string) => duns.replace(/^(\d{2})-(\d{3})-(\d{4})$/, "$1$2$3");
 const toV03Ein = (ein: string) => `${ein.slice(0, 2)}-${ein.slice(2)}`;
+
+/** Converts a string. Input that failed to parse still gets here: `null` is unset, the rest is kept. */
+function convert(value: unknown, toV04: (value: string) => string): unknown {
+  return typeof value === "string" ? toV04(value) : (value ?? undefined);
+}
 
 function upgradeOrganization(org: OrganizationV03): TransformResult<unknown> {
   const { ein, uei, duns, ...rest } = org;
-  const values = { ein: ein === undefined ? undefined : toV04Ein(ein), uei, duns };
+  const values = {
+    ein: convert(ein, toV04Ein),
+    uei: convert(uei, toV04Uei),
+    duns: convert(duns, toV04Duns),
+  };
 
-  const identifiers: Partial<Record<RegistryCode, { id: string }>> = {};
+  const identifiers: Partial<Record<RegistryCode, { id: unknown }>> = {};
   for (const [field, code] of LEGACY_FIELDS) {
     const value = values[field];
     if (value !== undefined) identifiers[code] = { id: value };
   }
 
-  return {
-    result: Object.keys(identifiers).length > 0 ? { ...rest, identifiers } : rest,
-    errors: [],
-  };
+  if (Object.keys(identifiers).length === 0) return { result: rest, errors: [] };
+
+  const errors: TransformError[] = [];
+  if (rest.identifiers !== undefined) {
+    errors.push(
+      loss(
+        "migration.dropped",
+        ["identifiers"],
+        rest.identifiers,
+        "identifiers is not a v0.3.0 field and was overwritten"
+      )
+    );
+  }
+  return { result: { ...rest, identifiers }, errors };
 }
 
 function loss(
@@ -118,15 +140,15 @@ function downgradeOrganization(org: OrganizationV04): TransformResult<unknown> {
 
   for (const [field, code] of LEGACY_FIELDS) {
     const identifier = identifiers?.[code];
-    if (identifier === undefined) continue;
+    if (identifier == null) continue;
     const { value, errors: lost } = downgradeIdentifier(code, identifier);
     errors.push(...lost);
     if (value !== undefined) result[field] = field === "ein" ? toV03Ein(value) : value;
   }
 
-  for (const key of ["systemId", "otherIds"] as const) {
-    const value = identifiers?.[key];
-    if (value !== undefined) {
+  const mapped = new Set<string>(LEGACY_FIELDS.map(([, code]) => code));
+  for (const [key, value] of Object.entries(identifiers ?? {})) {
+    if (!mapped.has(key) && value !== undefined) {
       errors.push(
         loss(
           "migration.dropped",

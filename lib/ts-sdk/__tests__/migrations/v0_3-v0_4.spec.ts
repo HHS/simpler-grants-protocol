@@ -117,10 +117,66 @@ describe("v0_3ToV0_4", () => {
       expect(result.notInSpec).toBe("kept");
     });
 
-    it("overwrites an out-of-contract identifiers key with the step's identifiers", () => {
-      const { result } = upgrade({
+    it("converts a dashed DUNS and a lowercase UEI to the 0.4.0 formats", () => {
+      const { result, errors } = upgrade({
         ...v03Organization,
-        identifiers: { "org:us:ein": { id: "999999999" } },
+        uei: "ab1234567890",
+        duns: "12-345-6789",
+      });
+
+      expect(result.identifiers).toEqual({
+        "org:us:ein": { id: "123456789" },
+        "org:us:uei": { id: "AB1234567890" },
+        "org:xi:duns": { id: "123456789" },
+      });
+      expect(errors).toEqual([]);
+    });
+
+    it("keeps and reports a DUNS with no safe conversion", () => {
+      const { result, errors } = upgrade({ ...v03Organization, duns: "123456789-1234" });
+
+      expect(result.identifiers?.["org:xi:duns"]).toEqual({ id: "123456789-1234" });
+      expect(errors.map(error => error.path)).toEqual(['identifiers["org:xi:duns"].id']);
+    });
+
+    it.each([
+      ["ein", "org:us:ein"],
+      ["uei", "org:us:uei"],
+      ["duns", "org:xi:duns"],
+    ] as const)("treats a null %s as unset and still moves the others", (field, code) => {
+      const { result, errors } = upgrade({ ...v03Organization, [field]: null });
+
+      expect(result.identifiers).not.toHaveProperty([code]);
+      expect({ ...result.identifiers, [code]: v04Organization.identifiers![code] }).toEqual(
+        v04Organization.identifiers
+      );
+      expect(result).not.toHaveProperty(field);
+      // The input is still reported as invalid.
+      expect(errors.map(error => error.path)).toEqual([field]);
+    });
+
+    it.each([
+      ["ein", "org:us:ein"],
+      ["uei", "org:us:uei"],
+      ["duns", "org:xi:duns"],
+    ] as const)("carries a non-string %s as is and still moves the others", (field, code) => {
+      const { result } = upgrade({ ...v03Organization, [field]: 123456789 as never });
+
+      expect(result.identifiers).toEqual({
+        ...v04Organization.identifiers,
+        [code]: { id: 123456789 },
+      });
+    });
+
+    it("reports an out-of-contract identifiers key as dropped when overwriting it", () => {
+      const existing = { "org:us:ein": { id: "999999999" } };
+      const { result, errors } = upgrade({ ...v03Organization, identifiers: existing });
+
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toMatchObject({
+        code: "migration.dropped",
+        path: "identifiers",
+        sourceValue: existing,
       });
 
       expect(result.identifiers).toEqual({
@@ -292,6 +348,34 @@ describe("v0_3ToV0_4", () => {
         path: "identifiers.otherIds",
         sourceValue: otherIds,
       });
+    });
+
+    it("skips a null identifier and still moves the others", () => {
+      const { result, errors } = downgrade(
+        withIdentifiers({ ...v04Organization.identifiers, "org:us:ein": null as never })
+      );
+
+      expect(result).not.toHaveProperty("ein");
+      expect(result.uei).toBe("AB1234567890");
+      expect(result.duns).toBe("123456789");
+      // The input is still reported as invalid.
+      expect(errors.map(error => error.path)).toEqual(['identifiers["org:us:ein"]']);
+    });
+
+    it("reports a dropped error for an identifier the step doesn't map", () => {
+      const other = { id: "123456789RC0001" };
+      const { result, errors } = downgrade(
+        withIdentifiers({ ...v04Organization.identifiers, "org:ca:bn": other } as never)
+      );
+
+      expect(result.ein).toBe("12-3456789");
+      expect(errors.filter(error => error.code !== undefined)).toEqual([
+        expect.objectContaining({
+          code: "migration.dropped",
+          path: 'identifiers["org:ca:bn"]',
+          sourceValue: other,
+        }),
+      ]);
     });
 
     it("reports no error for an empty allIds alongside id", () => {

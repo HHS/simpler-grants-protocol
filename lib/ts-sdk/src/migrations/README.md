@@ -113,7 +113,9 @@ Each step has its own subpath, so you load only the pairs you use.
 
 ### `v0_3ToV0_4`
 
-Upgrade moves `ein`, `uei`, and `duns` into `identifiers` keyed `org:us:ein`, `org:us:uei`, and `org:xi:duns`, setting only each identifier's `id`. The EIN loses its dash (`12-3456789` in `0.3.0`, `123456789` in `0.4.0`). Downgrade reverses it and reports what `0.3.0` can't hold:
+Upgrade moves `ein`, `uei`, and `duns` into `identifiers` keyed `org:us:ein`, `org:us:uei`, and `org:xi:duns`, setting only each identifier's `id`. Values are converted to the `0.4.0` formats: the EIN and DUNS lose their dashes (`12-3456789` and `12-345-6789` become `123456789`) and the UEI is uppercased. A value with no safe conversion, such as the DUNS `123456789-1234`, is kept and reported by validation. A `null` field counts as unset. If the record already has an `identifiers` property, it is overwritten and reported as `migration.dropped`.
+
+Downgrade moves the values back, restoring only the EIN dash, and reports what `0.3.0` can't hold:
 
 | Input at `identifiers["org:us:ein"]` | `ein`                    | Error                           |
 | ------------------------------------ | ------------------------ | ------------------------------- |
@@ -123,7 +125,7 @@ Upgrade moves `ein`, `uei`, and `duns` into `identifiers` keyed `org:us:ein`, `o
 | `allIds` only, all archived          | unset                    | `migration.dropped` `.allIds`   |
 | `registry` set                       | unaffected               | `migration.dropped` `.registry` |
 
-UEI and DUNS behave the same. `identifiers.systemId` and `identifiers.otherIds` are reported as `migration.dropped`. Other properties, including `customFields`, pass through in both directions.
+UEI and DUNS behave the same. Every other key under `identifiers`, such as `systemId` or `otherIds`, is reported as `migration.dropped`. Other properties, including `customFields`, pass through in both directions.
 
 ## Errors
 
