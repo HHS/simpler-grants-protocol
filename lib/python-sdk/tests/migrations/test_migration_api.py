@@ -2757,56 +2757,41 @@ def test_custom_error_text_stays_out_of_the_message(error_type: Any) -> None:
     assert "123-45-6789" in str(error.cause)
 
 
-def test_valid_returned_models_come_back_unchanged() -> None:
-    class Share(BaseModel):
-        share: float
+class _Share(BaseModel):
+    """Its validator isn't idempotent: it changes its own output again."""
 
-        @field_validator("share")
-        @classmethod
-        def from_percent(cls, value: float) -> float:
-            return value / 100
+    share: float
 
-    class Short(BaseModel):
-        name: str
+    @field_validator("share")
+    @classmethod
+    def _from_percent(cls, value: float) -> float:
+        return value / 100
 
-    class Long(BaseModel):
-        name: str
-        note: Optional[str] = None
 
-    class Holder(BaseModel):
-        share: Share
-        item: Union[Short, Long]
-
-    share, item = Share(share=50), Long(name="x")
-    model = Holder(share=share, item=item)
-    for returned in (model, {"share": share, "item": item}):
+def test_non_idempotent_validator_runs_once_on_a_returned_dict() -> None:
+    def result(returned: Any) -> Any:
         out = _object_step(
-            OrgV3,
-            Holder,
-            lambda record, context=None, r=returned: TransformResult(r, errors=[]),
+            OrgV3, _Share, lambda record, context=None: TransformResult(returned, [])
         ).to_common({"name": "A"})
         assert out.errors == []
-        assert out.result.share.share == 0.5
-        assert type(out.result.item) is Long
+        return out.result.share
+
+    assert result({"share": 50}) == 0.5
+    # A returned model is always rebuilt, so its validator runs on its own output.
+    assert result(_Share(share=50)) == 0.005
 
 
-def test_valid_model_input_reaches_the_step_unchanged() -> None:
-    class Share(BaseModel):
-        share: float
-
-        @field_validator("share")
-        @classmethod
-        def from_percent(cls, value: float) -> float:
-            return value / 100
-
-    seen: list[Any] = []
+def test_non_idempotent_validator_runs_once_on_a_dict_input() -> None:
+    seen: list[float] = []
 
     def step(record: Any, context: MigrationContext | None = None) -> Any:
         seen.append(record.share)
         return TransformResult({"name": "A"}, errors=[])
 
-    _object_step(Share, OrgV4, step).to_common(Share(share=50))
-    assert seen == [0.5]
+    entry = _object_step(_Share, OrgV4, step)
+    entry.to_common({"share": 50})
+    entry.to_common(_Share(share=50))
+    assert seen == [0.5, 0.005]
 
 
 def test_unrelated_error_without_an_id_does_not_take_the_lookup_cause() -> None:
@@ -3042,18 +3027,52 @@ def test_changed_model_is_converted_on_both_sides(how: str, nested: bool) -> Non
         whole = record.whole if nested else record
         assert whole.part == _Part(title="t")
         assert whole.count == 5
-        assert all(isinstance(part, _Part) for part in whole.parts)
+        # An unset default changed in place isn't lost in the rebuild.
+        assert whole.parts == ([_Part(title="t")] if how == "append" else [])
 
 
-def test_unconverted_default_does_not_stop_a_model_being_kept() -> None:
+def test_unconverted_default_stays_unset_on_a_rebuilt_model() -> None:
     whole = _Whole(part=_Part(title="t"))
     out = _object_step(_Whole, _Whole, _same).to_common(whole)
     assert out.errors == []
-    assert out.result is not None
+    assert out.result == whole
+    assert out.result is not whole
     assert out.result.model_fields_set == {"part"}
 
 
-def test_kept_model_is_not_reread_as_another_union_member() -> None:
+def test_unset_defaults_changed_in_place_or_generated_keep_their_value() -> None:
+    class Holder(BaseModel):
+        id: UUID = Field(default_factory=uuid4)
+        plain: list[str] = ["a"]
+        cleared: list[str] = ["a"]
+        lifted: list[str] = Field(["a"], validation_alias=AliasPath("wire", "lifted"))
+        untouched: list[str] = ["a"]
+
+    holder = Holder()
+    holder.plain.append("b")
+    holder.cleared.clear()
+    holder.lifted.append("b")
+    out = _object_step(Holder, Holder, _same).to_common(holder)
+    assert out.errors == []
+    assert out.result == holder
+    assert out.result is not None
+    assert "untouched" not in out.result.model_fields_set
+
+
+def test_subclass_default_survives_being_read_as_its_contract_model() -> None:
+    class Base(BaseModel):
+        kind: str = "base"
+
+    class Sub(Base):
+        kind: str = "sub"
+
+    out = _object_step(Base, Base, _same).to_common(Sub())
+    assert out.errors == []
+    assert type(out.result) is Base
+    assert out.result.kind == "sub"
+
+
+def test_rebuilt_model_keeps_its_union_member() -> None:
     class First(BaseModel):
         title: str
 
@@ -3196,7 +3215,7 @@ def test_paths_name_only_fields_in_every_container(
     assert {e.path for e in out.errors} == paths
 
 
-def test_models_in_a_typed_dict_or_dataclass_are_kept() -> None:
+def test_models_in_a_typed_dict_or_dataclass_are_accepted() -> None:
     class Entry(TypedDict):
         item: _X
 
@@ -3207,7 +3226,7 @@ def test_models_in_a_typed_dict_or_dataclass_are_kept() -> None:
     record = Holder(entry={"item": _X(x=1)}, data=_Data(either=_X(x=1)))
     out = _object_step(Holder, Holder, _same).to_common(record)
     assert out.errors == []
-    assert out.result is record
+    assert out.result == record
 
 
 @pytest.mark.parametrize(
@@ -3263,7 +3282,7 @@ def test_field_read_from_inside_another_field(model: Any, wire: Any) -> None:
     record = model.model_validate(wire)
     for schema, value in (
         (model, record),
-        # A model that must be rebuilt, not just kept.
+        # A model built without validation.
         (Outer, Outer.model_construct(held=1, inner=record).model_copy()),
         (Outer, {"held": 1, "inner": record}),
     ):
@@ -3278,7 +3297,9 @@ def test_field_read_from_inside_another_does_not_change_the_input() -> None:
     out = _object_step(_LiftedFromDict, _LiftedFromDict, _same).to_common(record)
     assert out.errors == []
     assert record.part == {"title": "t"}
-    assert out.result is record
+    assert record.title == "changed"
+    # The two fields read one wire value, and the parent's wins.
+    assert out.result == _LiftedFromDict.model_validate({"part": {"title": "t"}})
 
 
 @pytest.mark.parametrize("how", ["copy", "assign"])
@@ -3358,13 +3379,15 @@ def test_value_set_on_a_model_is_normalized_like_a_dict(custom: bool) -> None:
     assert out.result.last_modified_at.isoformat() == "2025-01-01T03:00:00+00:00"
 
 
-def test_model_with_a_generic_field_is_kept() -> None:
+def test_model_with_a_generic_field_is_rebuilt_equal() -> None:
     fields = {"a": {"name": "a", "fieldType": "string", "value": "v"}}
     record = _opportunity(customFields=fields)
     assert CustomField in models_in(OpportunityBase)
     out = _object_step(OpportunityBase, OpportunityBase, _same).to_common(record)
     assert out.errors == []
-    assert out.result is record
+    assert out.result == record
+    assert isinstance(out.result, OpportunityBase)
+    assert out.result.model_fields_set == record.model_fields_set
 
 
 def test_number_set_on_a_model_is_rounded() -> None:
@@ -3408,7 +3431,7 @@ def test_generic_field_without_parameters_is_walked(name: str) -> None:
     record = schema.model_validate({name: {"readCode": "c"}})
     out = _object_step(schema, schema, _same).to_common(record)
     assert out.errors == []
-    assert out.result is record
+    assert out.result == record
 
     bad = _object_step(schema, schema, _same).to_common({name: {}})
     assert {e.path for e in bad.errors} <= {name, f"{name}.writeCode"}
@@ -3434,18 +3457,19 @@ def test_models_in_a_deque_are_checked_and_converted() -> None:
     invalid = returning(part, part.model_copy(update={"title": 5}))
     assert [e.path for e in invalid.errors] == ["parts[1].title"]
 
-    for kept in (returning(part), returning(Old(title="t"))):
-        assert kept.errors == []
-        assert kept.result == Queue(parts=deque([part]))
-        assert kept.result.parts.maxlen == 3
-    assert returning(part).result.parts[0] is part
+    for valid in (returning(part), returning(Old(title="t"))):
+        assert valid.errors == []
+        assert valid.result == Queue(parts=deque([part]))
+        assert valid.result.parts.maxlen == 3
 
     items = returning((item for item in [1]), part)
     assert [e.path for e in items.errors] == ["parts[0]"]
     assert items.result == {"parts": deque([[1], {"title": "t"}])}
 
     whole = Queue(parts=deque([part], maxlen=3))
-    assert _object_step(schema, schema, _same).to_common(whole).result is whole
+    rebuilt = _object_step(schema, schema, _same).to_common(whole).result
+    assert rebuilt == whole
+    assert rebuilt.parts.maxlen == 3
 
 
 @pytest.mark.parametrize(
@@ -3497,7 +3521,7 @@ def test_model_set_on_a_model_is_normalized_by_its_field() -> None:
 
     step = _object_step(Holder, Holder, _same)
     built = Holder(part=_Part(title="a"), parts=[_Part(title="b")])
-    assert step.to_common(built).result is built
+    assert step.to_common(built).result == built
     for update in ({"part": _Part(title="a")}, {"parts": [_Part(title="b")]}):
         out = step.to_common(built.model_copy(update=update))
         assert out.errors == []
@@ -3543,16 +3567,15 @@ def test_each_nested_model_is_checked_a_fixed_number_of_times() -> None:
 
     Node.model_rebuild(_types_namespace={"Node": Node, "Leaf": Leaf})
     depth = 20
-    # The deepest model needs converting, so every model above it is rebuilt.
     record = Node(leaf=Leaf(name="deepest")).model_copy(update={"when": "2025-01-01"})
     for level in range(depth):
         record = Node(leaf=Leaf(name=str(level)), child=record)
     checked.clear()
     out = _object_step(Node, Node, _same).to_common(record)
     assert out.errors == []
-    counts = {name: checked.count(name) for name in checked}
-    assert len(counts) == depth + 1
-    assert max(counts.values()) <= 4
+    # Once for the input and once for the output, however deep.
+    names = ["deepest", *map(str, range(depth))]
+    assert sorted(checked) == sorted(names * 2)
 
 
 @pytest.mark.parametrize("path", [["name"], ("name",), b"name", 0])
