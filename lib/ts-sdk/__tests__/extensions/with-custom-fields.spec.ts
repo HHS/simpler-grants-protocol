@@ -751,9 +751,15 @@ describe("withCustomFields", () => {
       const nullDescription: CustomFieldsInput = {
         legacyId: { name: "legacyId", fieldType: "integer", value: 1, description: null },
       };
+      const omittedName: CustomFieldsInput = { legacyId: { fieldType: "integer", value: 1 } };
       // @ts-expect-error customFields input must be a record, null or undefined
       const wrongInput: CustomFieldsInput = 12345;
-      expect([nullInput, nullDescription, wrongInput]).toHaveLength(3);
+      const wrongValue: CustomFieldsInput = {
+        // @ts-expect-error a registered value must match its value schema's input
+        legacyId: { fieldType: "integer", value: "1" },
+      };
+      expect([nullInput, nullDescription, wrongInput, wrongValue]).toHaveLength(4);
+      expect(Extended.shape.customFields.parse(omittedName)?.legacyId?.name).toBe("legacyId");
 
       const parsed = Extended.parse({
         id: "ac201443-5480-4e36-9799-a39765225153",

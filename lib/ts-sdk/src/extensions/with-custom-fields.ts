@@ -135,16 +135,15 @@ export function withCustomFields<
     : CustomFieldSchema;
 
   for (const [key, spec] of Object.entries(specs)) {
-    const descriptionSchema = useDropNull
-      ? spec.description !== undefined
-        ? z.codec(z.string().nullish().default(spec.description), z.string().optional(), {
-            decode: v => (v ?? spec.description) as never,
-            encode: v => v as never,
-          })
-        : dropNullOptional(z.string())
-      : spec.description !== undefined
-        ? z.string().nullish().default(spec.description)
-        : z.string().nullish();
+    const descriptionSchema =
+      spec.description === undefined
+        ? fieldBase.shape.description
+        : useDropNull
+          ? z.codec(z.string().nullish().default(spec.description), z.string().optional(), {
+              decode: v => (v ?? spec.description) as never,
+              encode: v => v as never,
+            })
+          : z.string().nullish().default(spec.description);
 
     typedFieldSchemas[key] = fieldBase
       .extend({
@@ -230,10 +229,7 @@ function dropNullOptional(inner: z.ZodType): z.ZodType {
 /** Returns true when a schema is a codec that accepts `null` on input and drops it on output. */
 function dropsNullOnOptional(schema: z.ZodType): boolean {
   if (!(schema instanceof z.ZodCodec)) return false;
-  const { in: inSchema, out: outSchema } = schema.def as unknown as {
-    in: z.ZodType;
-    out: z.ZodType;
-  };
+  const { in: inSchema, out: outSchema } = schema as z.ZodCodec<z.ZodType, z.ZodType>;
   return inSchema.isNullable() && !outSchema.isNullable() && outSchema.isOptional();
 }
 
@@ -417,11 +413,14 @@ type TypedCustomFields<
 
 /**
  * Input side of `TypedCustomFields` for drop-null (generated) bases: what the codec
- * accepts before decoding. `schema` and `description` accept `null`, and registered
- * values use the input type of their value schema.
+ * accepts before decoding. `schema` and `description` accept `null`, registered values
+ * use the input type of their value schema, and `name` may be omitted because registered
+ * fields default it. TypeScript can't limit that to registered keys, so an unregistered
+ * field without a `name` type-checks but fails to parse.
  */
 type TypedCustomFieldsInput<TSpecs extends Record<string, CustomFieldSpec>> = {
-  [K in keyof TSpecs]?: Omit<TypedCustomField<TSpecs[K]>, "value"> & {
+  [K in keyof TSpecs]?: Omit<TypedCustomField<TSpecs[K]>, "name" | "value"> & {
+    name?: string;
     value: InferValueInputType<TSpecs[K]>;
   };
-} & Record<string, CustomField>;
+} & Record<string, Omit<CustomField, "name"> & { name?: string }>;
