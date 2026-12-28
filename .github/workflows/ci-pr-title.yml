@@ -10,9 +10,8 @@ concurrency:
   group: pr-title-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
-# Read the live title over the API so runs approved after a bot-side rename
-# (which does not trigger a new `edited` run under GITHUB_TOKEN) check the
-# current title instead of the stale `opened` payload.
+# Read the live title over the API so approved runs check the current title
+# instead of a stale event payload.
 permissions:
   pull-requests: read
 
