@@ -13,7 +13,7 @@ const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
  *
  * ADR 0022 transforms keep their `.join(".")` formatting; only migration
  * steps use this. Step authors use it for the paths of the losses they report,
- * so a reported loss suppresses the matching validation failure.
+ * so a `migration.unresolved` one suppresses the matching validation failure.
  *
  * @returns The formatted path, or `undefined` for an empty path
  *
