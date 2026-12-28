@@ -29,7 +29,7 @@ Run `pnpm install` once from the repo root. Then run these from `lib/ts-sdk/`, o
 
 ## Versioned schemas: where to read
 
-- `src/schemas/generated/` holds the versioned Zod schemas emitted from Core by `pnpm run sdkgen`. Regenerate them; don't edit them by hand. `pnpm run check:sdkgen` fails on drift.
+- `src/schemas/generated/` holds the versioned Zod schemas generated from Core. Don't edit them by hand; run `pnpm run sdkgen`.
 - `src/experimental/schemas/v0_*/` are the experimental entry points; each re-exports one generated version.
 - `src/extensions/with-custom-fields.ts` is the hand-written bridge that lets `withCustomFields()` extend generated schemas.
 - `__tests__/experimental/` covers the versioned schemas and client.

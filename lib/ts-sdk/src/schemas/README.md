@@ -452,12 +452,12 @@ Each path is backed by generated schemas from Core (`0.3.0`–`0.6.0`) in `src/s
 How the generated schemas behave:
 
 - **`null` on optional properties** reads as unset: it parses to `undefined` and is omitted on write, as in the Python SDK. The exceptions are optional properties with a default (`page` and `pageSize` on `PaginatedBodyParams`, `isMobile` on `Phone`), which still reject `null`.
-- **Unknown keys** never fail validation. Closed models strip them. Open models keep them: `OppDefaultFilters`, `AwdDefaultFilters`, and in `v0.6` the version discovery models (`VersionDiscovery`, `OperationVersions`, `UpcomingDefault`, `VersionRetirement`) and version error details (`VersionMalformedDetail`, `VersionConflictDetail`, `VersionUnsupportedDetail`, `VersionRetiredDetail`).
+- **Unknown keys** are stripped by closed models. `OppDefaultFilters` and `AwdDefaultFilters` keep those whose value is a valid filter and reject the rest. In `v0.6`, any unknown key is kept by the version discovery models (`VersionDiscovery`, `OperationVersions`, `UpcomingDefault`, `VersionRetirement`) and version error details (`VersionMalformedDetail`, `VersionConflictDetail`, `VersionUnsupportedDetail`, `VersionRetiredDetail`).
 - **`competitions`** is stripped from `OpportunityDetails`, because Core's `sdkgen.tsp` excludes it.
 
 The hand-written experimental schemas in `0.10.0` differed:
 
-- Reference, identifier, funding, applicant-type and timeline models rejected unknown keys.
+- Reference, identifier, money, funding, applicant-type and timeline models rejected unknown keys.
 - Most optional fields kept `null`, and `identifiers`, `funders` and `awards` rejected it.
 - `OpportunityDetails` kept `competitions`, unvalidated.
 - Some exports had other names: `ISODateSchema`, `ISOTimeSchema` and `SamUeiSchema` are now `IsoDateSchema`, `IsoTimeSchema` and `SamUEISchema`, and enums end in `Schema` instead of `Enum`. `OpportunityDetailFieldsSchema` and `UTCDateTimeSchema` are gone; timestamps use inline `z.iso.datetime({ offset: true })`.
