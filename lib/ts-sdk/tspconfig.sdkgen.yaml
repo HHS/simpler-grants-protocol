@@ -6,6 +6,8 @@ options:
   "typespec-sdkgen-zod":
     versions: ["0.3.0", "0.4.0", "0.5.0", "0.6.0"]
     emitter-output-dir: "{project-root}/src/schemas/generated"
-    # Drop `null` on optional non-nullable properties across all generated schemas
-    # (including request bodies synthesized outside the `CommonGrants` namespace).
+    # Read `null` on optional, non-nullable properties as unset (ADR 0033), including in
+    # request bodies synthesized outside the `CommonGrants` namespace. The 0.1.0-alpha.0
+    # emitter skips properties with a default (`page`, `pageSize`, `isMobile`), which still
+    # reject `null`.
     null-on-optional-props: drop
