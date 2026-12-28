@@ -270,15 +270,18 @@ def _validate(record: Any, model: type[Any]) -> Any:
     """``record`` validated into ``model``, including any models it holds.
 
     Pydantic accepts an instance as is, even one that ``model_copy(update=...)``
-    made invalid, so each of ``model``'s own models is rebuilt first. If anything
-    fails, plain data is validated instead, for errors with their full paths.
+    made invalid, so each of ``model``'s own models is rebuilt first. If that fails
+    for a record holding models, plain data is validated instead, for errors with
+    their full paths.
     """
     own = models_in(model)
     try:
-        return model.model_validate(
-            _without_models(record, own, for_reading=True, rebuild=True)
-        )
+        rebuilt = _without_models(record, own, for_reading=True, rebuild=True)
+        # Validating a rebuilt instance would run its model validators again.
+        return rebuilt if type(rebuilt) is model else model.model_validate(rebuilt)
     except ValidationError:
+        if not _holds_model(record):
+            raise
         return model.model_validate(_without_models(record, own, for_reading=True))
 
 
@@ -377,7 +380,7 @@ def _field_values(
             continue
         item = value.__dict__[name]
         is_set = name in value.model_fields_set or (
-            set_only and item is not None and _default_changed(field, item)
+            set_only and item is not None and _default_changed(field, item, vars(value))
         )
         if not is_set and (set_only or item is None):
             continue
@@ -396,14 +399,17 @@ def _field_values(
     return {**values, **(value.model_extra or {})}
 
 
-def _default_changed(field: FieldInfo, item: Any) -> bool:
+def _default_changed(field: FieldInfo, item: Any, data: dict[str, Any]) -> bool:
     """Whether an unset field's value was changed in place, as by ``append``.
 
-    A ``default_factory`` isn't called to compare, since it can return a new value
-    each time (``uuid4``). Anything but an empty value from one counts as changed.
+    Any non-empty value from a ``default_factory`` counts as changed, without calling
+    the factory: it can return a new value each time (``uuid4``). An empty value counts
+    if the factory, called with the model's ``data``, returns a non-empty one.
     """
     if field.default_factory is not None:
-        return bool(item)
+        return bool(item) or bool(
+            field.get_default(call_default_factory=True, validated_data=data)
+        )
     return item is not field.default and bool(item != field.default)
 
 

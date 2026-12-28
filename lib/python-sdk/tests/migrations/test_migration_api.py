@@ -3045,17 +3045,22 @@ def test_unset_defaults_changed_in_place_or_generated_keep_their_value() -> None
         id: UUID = Field(default_factory=uuid4)
         plain: list[str] = ["a"]
         cleared: list[str] = ["a"]
+        cleared_factory: list[str] = Field(default_factory=lambda: ["a"])
+        cleared_from_data: list[str] = Field(
+            default_factory=lambda data: list(data["plain"])
+        )
         lifted: list[str] = Field(["a"], validation_alias=AliasPath("wire", "lifted"))
         untouched: list[str] = ["a"]
 
     holder = Holder()
     holder.plain.append("b")
     holder.cleared.clear()
+    holder.cleared_factory.clear()
+    holder.cleared_from_data.clear()
     holder.lifted.append("b")
     out = _object_step(Holder, Holder, _same).to_common(holder)
     assert out.errors == []
     assert out.result == holder
-    assert out.result is not None
     assert "untouched" not in out.result.model_fields_set
 
 
@@ -3576,6 +3581,74 @@ def test_each_nested_model_is_checked_a_fixed_number_of_times() -> None:
     # Once for the input and once for the output, however deep.
     names = ["deepest", *map(str, range(depth))]
     assert sorted(checked) == sorted(names * 2)
+
+
+@pytest.mark.parametrize("mode", ["after", "wrap", "revalidated"])
+def test_top_level_model_validator_runs_once_per_validation(mode: str) -> None:
+    checked: list[str] = []
+
+    class After(BaseModel):
+        name: str
+
+        @model_validator(mode="after")
+        def _count(self) -> Any:
+            checked.append(self.name)
+            return self
+
+    class Wrap(BaseModel):
+        name: str
+
+        @model_validator(mode="wrap")
+        @classmethod
+        def _count(cls, data: Any, handler: Any) -> Any:
+            checked.append("A")
+            return handler(data)
+
+    class Revalidated(BaseModel):
+        model_config = ConfigDict(revalidate_instances="always")
+        name: str
+
+        @field_validator("name")
+        @classmethod
+        def _count(cls, value: str) -> str:
+            checked.append(value)
+            return value
+
+    schemas: dict[str, Any] = {
+        "after": After,
+        "wrap": Wrap,
+        "revalidated": Revalidated,
+    }
+    schema = schemas[mode]
+    record = schema(name="A")
+    checked.clear()
+    out = _object_step(schema, schema, _same).to_common(record)
+    assert out.errors == []
+    assert out.result == record
+    # Once for the input and once for the output.
+    assert checked == ["A", "A"]
+
+
+def test_failing_dict_without_models_is_validated_once() -> None:
+    checked: list[str] = []
+
+    class Checked(BaseModel):
+        name: str
+        size: int
+
+        @field_validator("name")
+        @classmethod
+        def _count(cls, value: str) -> str:
+            checked.append(value)
+            return value
+
+    returned = {"name": "output", "size": "many"}
+    out = _object_step(
+        Checked, Checked, lambda record, context=None: TransformResult(returned, [])
+    ).to_common({"name": "input", "size": "many"})
+    # The output's failure is at the path the input already reported.
+    assert [e.path for e in out.errors] == ["size"]
+    assert checked == ["input", "output"]
 
 
 @pytest.mark.parametrize("path", [["name"], ("name",), b"name", 0])
