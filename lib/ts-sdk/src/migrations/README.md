@@ -130,7 +130,7 @@ UEI and DUNS behave the same. Every other key under `identifiers`, such as `syst
 
 ### `v0_4ToV0_5`
 
-`Competition` upgrade replaces `opportunityId` with an `opportunity` reference. Its `id` is always `opportunityId`; `title`, and `identifiers` when known, come from the `opportunity` resolver in the `MigrationContext`. Without a resolver, or when it returns `undefined` or throws, the step reports `migration.unresolved` at `opportunity.title`. Each form under `forms.forms` renames `name` to `title`. Downgrade sets `opportunityId` from `opportunity.id` and renames `title` back to `name`; the reference's `title` and `identifiers` preview the opportunity, so they aren't reported.
+`Competition` upgrade replaces `opportunityId` with an `opportunity` reference. Its `id` is always `opportunityId`; `title`, and `identifiers` when known, come from the `opportunity` resolver in the `MigrationContext`. Without a resolver, or when it returns `undefined` or throws, the step reports `migration.unresolved` at `opportunity.title`. Each form under `forms.forms` renames `name` to `title`. Downgrade sets `opportunityId` from `opportunity.id` and renames `title` back to `name`; the reference's `title` and `identifiers` preview the opportunity, so they aren't reported. Any other key on the reference is reported as `migration.dropped`.
 
 ```typescript
 v0_4ToV0_5.schemas.Competition.toCommon(competitionV0_4, {

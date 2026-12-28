@@ -439,6 +439,21 @@ describe("v0_4ToV0_5", () => {
       expect(result.forms.forms.app.formExtra).toBe("kept");
     });
 
+    it("reports out-of-contract keys on the opportunity reference as dropped", () => {
+      const { result, errors } = downgradeCompetition({
+        ...v05Competition,
+        opportunity: { ...v05Competition.opportunity, notInSpec: "lost" },
+      });
+
+      expect(result.opportunityId).toBe(oppId);
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toMatchObject({
+        code: "migration.dropped",
+        path: "opportunity.notInSpec",
+        sourceValue: "lost",
+      });
+    });
+
     it("still sets opportunityId when forms is missing", () => {
       const record = without(v05Competition, "forms");
       const { result, errors } = downgradeCompetition(record as unknown as CompetitionV05);

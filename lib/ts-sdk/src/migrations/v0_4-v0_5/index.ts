@@ -93,11 +93,23 @@ function upgradeCompetition(
 function downgradeCompetition(competition: CompetitionV05): TransformResult<unknown> {
   const errors: TransformError[] = [];
   const forms = renameFormKey(competition.forms, "title", "name", errors);
-  // The reference's `title` and `identifiers` preview the opportunity, not this
-  // competition, so leaving them out isn't a loss.
   const { opportunity, ...rest } = competition;
   if (opportunity?.id === undefined) return { result: { ...competition, forms }, errors };
 
+  // The reference's `title` and `identifiers` preview the opportunity, not this
+  // competition, so leaving them out isn't a loss.
+  const known = new Set(["id", "title", "identifiers"]);
+  for (const [key, value] of Object.entries(opportunity)) {
+    if (known.has(key) || value === undefined) continue;
+    errors.push(
+      loss(
+        "migration.dropped",
+        ["opportunity", key],
+        value,
+        `opportunity.${key} has no v0.4.0 field`
+      )
+    );
+  }
   errors.push(...overwritten(["opportunityId"], rest.opportunityId));
   return { result: { ...rest, opportunityId: opportunity.id, forms }, errors };
 }
