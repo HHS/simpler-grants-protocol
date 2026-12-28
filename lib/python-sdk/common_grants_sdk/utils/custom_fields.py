@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from functools import cache
-from typing import TYPE_CHECKING, Any, ClassVar, Optional, Type, TypeVar
+from typing import TYPE_CHECKING, Any, ClassVar, Optional, Self, Type, TypeVar
 from pydantic import (
     AnyUrl,
     BaseModel,
@@ -109,6 +109,16 @@ class _GeneratedCustomField(_GeneratedWireSchema, CustomField):
                 )
             return data.model_dump(mode="json", by_alias=True, exclude_unset=True)
         return data
+
+    @model_validator(mode="after")
+    def _keep_required_properties(self) -> Self:
+        """Count spec defaults for the properties Core requires as set.
+
+        An entry may omit them on input, but ``exclude_unset=True`` must still
+        send them, or the output (and same-version promotion) is invalid.
+        """
+        self.__pydantic_fields_set__.update(("name", "field_type", "value"))
+        return self
 
 
 _HANDWRITTEN = object()

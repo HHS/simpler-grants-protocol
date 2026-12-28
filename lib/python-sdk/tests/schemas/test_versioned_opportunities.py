@@ -592,6 +592,26 @@ class TestCustomFields:
                     )
 
     @pytest.mark.parametrize("_, module", ALL_VERSIONS)
+    @pytest.mark.parametrize(("entry", "value"), [({"value": 7}, 7), ({}, None)])
+    def test_with_custom_fields_sends_required_properties_filled_from_the_spec(
+        self, _, module: ModuleType, entry: dict[str, Any], value: Optional[int]
+    ):
+        model = self._typed_model(module, "VersionedOpportunityTerse")
+        opp = model.model_validate(
+            {**MINIMAL_OPPORTUNITY, "customFields": {"priorityScore": entry}}
+        )
+        expected = {
+            "priorityScore": {
+                "name": "priorityScore",
+                "fieldType": "integer",
+                "value": value,
+            }
+        }
+        assert wire(opp)["customFields"] == expected
+        details = module.OpportunityDetails.model_validate(opp)
+        assert wire(details)["customFields"] == expected
+
+    @pytest.mark.parametrize("_, module", ALL_VERSIONS)
     def test_with_custom_fields_accepts_custom_field_instances(
         self, _, module: ModuleType
     ):
