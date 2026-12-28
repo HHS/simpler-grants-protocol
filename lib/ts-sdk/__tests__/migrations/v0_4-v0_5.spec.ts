@@ -9,11 +9,12 @@
  * pass custom fields and out-of-contract properties through.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 
 import type { MigrationContext } from "@/migrations";
 import { v0_4ToV0_5 } from "@/migrations/v0_4-v0_5/index";
 import type { OppRef } from "@/types";
+import { without } from "../utils/openapi-examples.js";
 
 // ############################################################################
 // Organization fixtures
@@ -309,6 +310,70 @@ describe("v0_4ToV0_5", () => {
       expect(result.forms.forms.app.formExtra).toBe("kept");
     });
 
+    it("still builds the reference when forms is missing", () => {
+      const record = without(v04Competition, "forms");
+      const { result, errors } = upgradeCompetition(
+        record as unknown as CompetitionV04,
+        resolverContext
+      );
+
+      expect(result.opportunity).toEqual({ id: oppId, title: "Research Opportunity" });
+      expect(errors.map(error => error.path)).toEqual(["forms"]);
+    });
+
+    it("still renames the other forms when one is null", () => {
+      const { result, errors } = upgradeCompetition(
+        {
+          ...v04Competition,
+          forms: { forms: { ...v04Competition.forms.forms, app: null as never } },
+        },
+        resolverContext
+      );
+
+      expect(result.opportunity).toEqual({ id: oppId, title: "Research Opportunity" });
+      expect(result.forms.forms.app).toBeNull();
+      expect(result.forms.forms.budget).toMatchObject({ id: budgetFormId, title: "Budget" });
+      expect(errors.map(error => error.path)).toEqual(["forms.forms.app"]);
+    });
+
+    it("renames forms without calling the resolver when opportunityId is missing", () => {
+      const opportunity = vi.fn((id: string) => ({ id, title: "Research Opportunity" }));
+      const record = without(v04Competition, "opportunityId");
+      const { result, errors } = upgradeCompetition(record as unknown as CompetitionV04, {
+        resolvers: { opportunity },
+      });
+
+      expect(opportunity).not.toHaveBeenCalled();
+      expect(result.forms.forms.app).toMatchObject({ id: appFormId, title: "Application" });
+      expect(errors.map(error => error.path)).toEqual(["opportunityId", "opportunity"]);
+    });
+
+    it("reports existing opportunity and form title values it overwrites", () => {
+      const existing = { id: oppId, title: "Old title" };
+      const { result, errors } = upgradeCompetition(
+        {
+          ...v04Competition,
+          opportunity: existing,
+          forms: { forms: { app: { ...v04Competition.forms.forms.app, title: "Old form" } } },
+        },
+        resolverContext
+      );
+
+      expect(result.opportunity.title).toBe("Research Opportunity");
+      expect(result.forms.forms.app.title).toBe("Application");
+      expect(errors).toHaveLength(2);
+      expect(errors[0]).toMatchObject({
+        code: "migration.dropped",
+        path: "forms.forms.app.title",
+        sourceValue: "Old form",
+      });
+      expect(errors[1]).toMatchObject({
+        code: "migration.dropped",
+        path: "opportunity",
+        sourceValue: existing,
+      });
+    });
+
     it("upgrades empty forms without errors", () => {
       const { result, errors } = upgradeCompetition(
         { ...v04Competition, forms: { forms: {} } },
@@ -372,6 +437,56 @@ describe("v0_4ToV0_5", () => {
       expect(result.notInSpec).toBe("kept");
       expect(result.forms.formsExtra).toBe("kept");
       expect(result.forms.forms.app.formExtra).toBe("kept");
+    });
+
+    it("still sets opportunityId when forms is missing", () => {
+      const record = without(v05Competition, "forms");
+      const { result, errors } = downgradeCompetition(record as unknown as CompetitionV05);
+
+      expect(result.opportunityId).toBe(oppId);
+      expect(errors.map(error => error.path)).toEqual(["forms"]);
+    });
+
+    it("still renames the other forms when one is null", () => {
+      const { result, errors } = downgradeCompetition({
+        ...v05Competition,
+        forms: { forms: { ...v05Competition.forms.forms, app: null as never } },
+      });
+
+      expect(result.opportunityId).toBe(oppId);
+      expect(result.forms.forms.app).toBeNull();
+      expect(result.forms.forms.budget).toMatchObject({ id: budgetFormId, name: "Budget" });
+      expect(errors.map(error => error.path)).toEqual(["forms.forms.app"]);
+    });
+
+    it("still renames forms when opportunity is missing", () => {
+      const record = without(v05Competition, "opportunity");
+      const { result, errors } = downgradeCompetition(record as unknown as CompetitionV05);
+
+      expect(result.forms.forms.app).toMatchObject({ id: appFormId, name: "Application" });
+      expect(errors.map(error => error.path)).toEqual(["opportunity", "opportunityId"]);
+    });
+
+    it("reports existing opportunityId and form name values it overwrites", () => {
+      const { result, errors } = downgradeCompetition({
+        ...v05Competition,
+        opportunityId: "old-id",
+        forms: { forms: { app: { ...v05Competition.forms.forms.app, name: "Old form" } } },
+      });
+
+      expect(result.opportunityId).toBe(oppId);
+      expect(result.forms.forms.app.name).toBe("Application");
+      expect(errors).toHaveLength(2);
+      expect(errors[0]).toMatchObject({
+        code: "migration.dropped",
+        path: "forms.forms.app.name",
+        sourceValue: "Old form",
+      });
+      expect(errors[1]).toMatchObject({
+        code: "migration.dropped",
+        path: "opportunityId",
+        sourceValue: "old-id",
+      });
     });
 
     it("downgrades empty forms without errors", () => {

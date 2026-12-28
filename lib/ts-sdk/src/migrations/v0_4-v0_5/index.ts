@@ -45,54 +45,61 @@ function downgradeOrganization(org: OrganizationV05): TransformResult<unknown> {
   return { result, errors };
 }
 
-/** Renames one property on every nested form, keeping the rest. */
+/** Reports a value the step overwrites because the record already used the target's name. */
+function overwritten(segments: string[], value: unknown): TransformError[] {
+  if (value === undefined) return [];
+  return [loss("migration.dropped", segments, value, `${segments.at(-1)} was overwritten`)];
+}
+
+/** Renames one property on every nested form that has it, keeping the rest. */
 function renameFormKey(
-  forms: Record<string, Record<string, unknown>>,
+  forms: CompetitionV04["forms"] | CompetitionV05["forms"],
   from: string,
-  to: string
-): Record<string, Record<string, unknown>> {
-  return Object.fromEntries(
-    Object.entries(forms).map(([key, form]) => {
-      const { [from]: value, ...rest } = form;
-      return [key, { ...rest, [to]: value }];
-    })
-  );
+  to: string,
+  errors: TransformError[]
+) {
+  // Input that failed to parse still reaches the step, so any level can be missing.
+  if (!forms?.forms) return forms;
+  const renamed = Object.entries(forms.forms).map(([key, form]) => {
+    if (form?.[from] === undefined) return [key, form];
+    const { [from]: value, ...rest } = form as Record<string, unknown>;
+    errors.push(...overwritten(["forms", "forms", key, to], rest[to]));
+    return [key, { ...rest, [to]: value }];
+  });
+  return { ...forms, forms: Object.fromEntries(renamed) };
 }
 
 function upgradeCompetition(
   competition: CompetitionV04,
   context?: MigrationContext
 ): TransformResult<unknown> {
-  const { opportunityId, forms, ...rest } = competition;
+  const errors: TransformError[] = [];
+  const forms = renameFormKey(competition.forms, "name", "title", errors);
+  const { opportunityId, ...rest } = competition;
+  if (typeof opportunityId !== "string") return { result: { ...competition, forms }, errors };
+
   const ref = resolveReference(context, "opportunity", opportunityId, "opportunity.title");
+  if (ref.error) errors.push(ref.error);
+  errors.push(...overwritten(["opportunity"], rest.opportunity));
   // The record's own `opportunityId` stays authoritative; the resolver only previews the opportunity.
   const opportunity = {
     id: opportunityId,
     ...(ref.value && { title: ref.value.title }),
     ...(ref.value?.identifiers && { identifiers: ref.value.identifiers }),
   };
-  return {
-    result: {
-      ...rest,
-      opportunity,
-      forms: { ...forms, forms: renameFormKey(forms.forms, "name", "title") },
-    },
-    errors: ref.error ? [ref.error] : [],
-  };
+  return { result: { ...rest, opportunity, forms }, errors };
 }
 
 function downgradeCompetition(competition: CompetitionV05): TransformResult<unknown> {
+  const errors: TransformError[] = [];
+  const forms = renameFormKey(competition.forms, "title", "name", errors);
   // The reference's `title` and `identifiers` preview the opportunity, not this
   // competition, so leaving them out isn't a loss.
-  const { opportunity, forms, ...rest } = competition;
-  return {
-    result: {
-      ...rest,
-      opportunityId: opportunity.id,
-      forms: { ...forms, forms: renameFormKey(forms.forms, "title", "name") },
-    },
-    errors: [],
-  };
+  const { opportunity, ...rest } = competition;
+  if (opportunity?.id === undefined) return { result: { ...competition, forms }, errors };
+
+  errors.push(...overwritten(["opportunityId"], rest.opportunityId));
+  return { result: { ...rest, opportunityId: opportunity.id, forms }, errors };
 }
 
 /** Migrates `Competition` and `Organization` records between `v0.4.0` and `v0.5.0`. */

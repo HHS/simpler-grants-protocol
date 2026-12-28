@@ -133,9 +133,12 @@ UEI and DUNS behave the same. Every other key under `identifiers`, such as `syst
 `Competition` upgrade replaces `opportunityId` with an `opportunity` reference. Its `id` is always `opportunityId`; `title`, and `identifiers` when known, come from the `opportunity` resolver in the `MigrationContext`. Without a resolver, or when it returns `undefined` or throws, the step reports `migration.unresolved` at `opportunity.title`. Each form under `forms.forms` renames `name` to `title`. Downgrade sets `opportunityId` from `opportunity.id` and renames `title` back to `name`; the reference's `title` and `identifiers` preview the opportunity, so they aren't reported.
 
 ```typescript
-const context = { resolvers: { opportunity: id => opportunities.get(id) } };
-v0_4ToV0_5.schemas.Competition.toCommon(competitionV0_4, context);
+v0_4ToV0_5.schemas.Competition.toCommon(competitionV0_4, {
+  resolvers: { opportunity: id => opportunities.get(id) },
+});
 ```
+
+If part of a competition is missing, the step still translates the rest, and validation reports what's missing. If the record already uses a target name (`opportunity` or a form's `title` on upgrade, `opportunityId` or a form's `name` on downgrade), the old value is overwritten and reported as `migration.dropped`.
 
 `Organization` is unchanged on upgrade. Downgrade removes `status`, `aliases`, and `relationships` and reports each one that is set as `migration.dropped`, in that order.
 
