@@ -226,6 +226,7 @@ A plugin is any object that satisfies the `Plugin` interface:
 interface Plugin<T extends PluginSchemasInput = PluginSchemasInput> {
   schemas: PluginSchemas<T>;
   meta?: PluginMeta;
+  protocolVersion?: ProtocolVersion;
 }
 ```
 
@@ -234,6 +235,8 @@ The `Plugin` interface uses [structural typing](https://www.typescriptlang.org/d
 For the full interface definition, see [define-plugin.ts](./define-plugin.ts).
 
 ### Defining a plugin
+
+Pass `protocolVersion` (for example `"0.4.0"`) to bind the plugin to one protocol version (ADR 0033). It is set on `plugin.protocolVersion` and copied onto `plugin.meta.protocolVersion` when `meta` is supplied; without `meta`, `plugin.meta` stays `undefined`. It can also be given as `meta.protocolVersion`, and a conflicting pair throws.
 
 ```typescript
 import { z } from "zod";
@@ -705,13 +708,14 @@ for (const err of out.errors) {
 
 `TransformError` properties:
 
-| Property      | Type                  | Description                                                      |
-| ------------- | --------------------- | ---------------------------------------------------------------- |
-| `message`     | `string`              | Human-readable description of the failure.                       |
-| `path`        | `string \| undefined` | Dot-notation path to the failing field, when known.              |
-| `handler`     | `string \| undefined` | Handler name that threw, when applicable.                        |
-| `sourceValue` | `unknown`             | The full input record passed to the transform (see PII warning). |
-| `cause`       | `unknown`             | The original exception.                                          |
+| Property      | Type                  | Description                                                               |
+| ------------- | --------------------- | ------------------------------------------------------------------------- |
+| `message`     | `string`              | Human-readable description of the failure.                                |
+| `code`        | `string \| undefined` | Machine-readable code, such as `migration.dropped` from a migration step. |
+| `path`        | `string \| undefined` | Dot-notation path to the failing field, when known.                       |
+| `handler`     | `string \| undefined` | Handler name that threw, when applicable.                                 |
+| `sourceValue` | `unknown`             | The full input record passed to the transform (see PII warning).          |
+| `cause`       | `unknown`             | The original exception.                                                   |
 
 > **PII warning:** The SDK does **not** redact by default. `TransformError.sourceValue` and `cause` are plain enumerable fields and flow through `JSON.stringify(err)`, `util.inspect(err)`, `console.log(err)`, and any logger that enumerates own properties. `sourceValue` is populated with the entire input record passed to `toCommon` / `fromCommon` — not just the value at the failing field. On the Zod-validation path (when `commonSchema` is passed to `buildTransforms()`), `TransformError.message` is also data-bearing — Zod's default error map embeds the rejected value into `issue.message`. Log a redacted projection instead — e.g. `{ name: err.name, path: err.path, handler: err.handler }`.
 
@@ -955,11 +959,11 @@ The tables below list everything exported from `@common-grants/sdk/extensions`, 
 
 ### Plugin creation
 
-| Export                                      | Kind      | Description                                                                                                                                                                              | Demonstrated in                         |
-| ------------------------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| [`definePlugin()`](./define-plugin.ts)      | function  | Creates a `Plugin` from `DefinePluginOptions`. Returns an object with `.schemas` (per-object output: `.commonSchema`, `.sourceSchema`, `.toCommon`, `.fromCommon`) and optional `.meta`. | [Defining a plugin](#defining-a-plugin) |
-| [`Plugin`](./define-plugin.ts)              | interface | The object returned by `definePlugin()`.                                                                                                                                                 | [What is a plugin?](#what-is-a-plugin)  |
-| [`DefinePluginOptions`](./define-plugin.ts) | interface | Options for `definePlugin()`. `schemas` carries all per-object input (custom fields, native schema, declarative mappings, transforms); `meta` is plugin identity.                        | [Defining a plugin](#defining-a-plugin) |
+| Export                                      | Kind      | Description                                                                                                                                                                                                                   | Demonstrated in                         |
+| ------------------------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| [`definePlugin()`](./define-plugin.ts)      | function  | Creates a `Plugin` from `DefinePluginOptions`. Returns an object with `.schemas` (per-object output: `.commonSchema`, `.sourceSchema`, `.toCommon`, `.fromCommon`), optional `.meta`, and optional `.protocolVersion`.        | [Defining a plugin](#defining-a-plugin) |
+| [`Plugin`](./define-plugin.ts)              | interface | The object returned by `definePlugin()`.                                                                                                                                                                                      | [What is a plugin?](#what-is-a-plugin)  |
+| [`DefinePluginOptions`](./define-plugin.ts) | interface | Options for `definePlugin()`. `schemas` carries all per-object input (custom fields, native schema, declarative mappings, transforms); `meta` is plugin identity; `protocolVersion` binds the plugin to one protocol version. | [Defining a plugin](#defining-a-plugin) |
 
 ### Schema utilities
 
@@ -980,9 +984,9 @@ The tables below list everything exported from `@common-grants/sdk/extensions`, 
 | [`DEFAULT_HANDLERS`](../utils/transformation.ts)            | const     | `Map<string, Handler>` of built-in handlers: `const`, `field`, `match`, `numberToString`, `stringToNumber`, `switch`.                                                                                                                                            | [Built-in mapping handlers](#built-in-mapping-handlers)                 |
 | [`getFromPath()`](../utils/transformation.ts)               | function  | Walks an object via dot-notation; returns `undefined` (or a provided default) when the path is missing or traverses a non-object.                                                                                                                                |                                                                         |
 | [`TransformResult`](./types.ts)                             | interface | Unconditional return shape `{ result, errors }` for `toCommon` / `fromCommon`.                                                                                                                                                                                   | [Defining bidirectional transforms](#defining-bidirectional-transforms) |
-| [`TransformError`](./types.ts)                              | class     | Structured transformation error carrying `path`, `handler`, `sourceValue`, `cause`. Extends `Error`.                                                                                                                                                             | [Error handling](#error-handling)                                       |
+| [`TransformError`](./types.ts)                              | class     | Structured transformation error carrying `code`, `path`, `handler`, `sourceValue`, `cause`. Extends `Error`.                                                                                                                                                     | [Error handling](#error-handling)                                       |
 | [`Handler`](./types.ts)                                     | type      | Signature for mapping handler functions: `(data, arg) => unknown`.                                                                                                                                                                                               | [Custom handlers](#custom-handlers)                                     |
-| [`PluginMeta`](./types.ts)                                  | interface | Plugin identity: `name` (required), `sourceSystem` (required), optional `version` and `capabilities`.                                                                                                                                                            | [Wiring transforms into a plugin](#wiring-transforms-into-a-plugin)     |
+| [`PluginMeta`](./types.ts)                                  | interface | Plugin identity: `name` (required), `sourceSystem` (required), optional `version`, `capabilities`, and `protocolVersion`.                                                                                                                                        | [Wiring transforms into a plugin](#wiring-transforms-into-a-plugin)     |
 | [`PluginCapability`](./types.ts)                            | type      | Literal union of capability names: `"customFields" \| "customFilters" \| "transforms"`.                                                                                                                                                                          |                                                                         |
 | [`PluginSchemasInput`](./define-plugin.ts)                  | type      | Map from model name to its input: `SchemaInput` for each `ExtensibleSchemaName`, `TransformOnlySchemaInput` for each `TransformSlotName`. The shape of `DefinePluginOptions.schemas`; unknown keys are compile errors.                                           | [Wiring transforms into a plugin](#wiring-transforms-into-a-plugin)     |
 | [`TransformSlotName`](./types.ts)                           | type      | Union of transform-only slot names: `"Organization" \| "Competition"`.                                                                                                                                                                                           | [Transform-only slots](#transform-only-slots)                           |

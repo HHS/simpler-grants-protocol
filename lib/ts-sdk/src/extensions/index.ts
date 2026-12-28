@@ -9,7 +9,12 @@
  */
 
 // Plugin creation — define and compose plugins
-export type { Plugin, DefinePluginOptions, PluginSchemasInput } from "./define-plugin.js";
+export type {
+  Plugin,
+  DefinePluginOptions,
+  PluginProtocolVersion,
+  PluginSchemasInput,
+} from "./define-plugin.js";
 export type { CustomFieldSpec, HasCustomFields, ExtensibleObject } from "./types.js";
 export { definePlugin } from "./define-plugin.js";
 

@@ -11,6 +11,7 @@ import { z } from "zod";
 import type { CustomField, CustomFieldType } from "../types.js";
 import { AwdRecipientIndividualSchema } from "../schemas/zod/awards.js";
 import { OpportunityBaseSchema } from "../schemas/zod/models.js";
+import type { MigrationCode, ProtocolVersion } from "../migrations/types.js";
 
 // ############################################################################
 // Public type - CustomFieldSpec
@@ -288,6 +289,8 @@ export interface TransformResult<T> {
  * tracked under #744.
  */
 export class TransformError extends Error {
+  /** Machine-readable error code, such as a `MigrationCode` set by a migration step. */
+  code?: MigrationCode | (string & {});
   /** Dot-notation field path where the error occurred, if known. */
   path?: string;
   /** Name of the handler that raised, if applicable. */
@@ -300,6 +303,7 @@ export class TransformError extends Error {
   constructor(
     message: string,
     options?: {
+      code?: MigrationCode | (string & {});
       path?: string;
       handler?: string;
       sourceValue?: unknown;
@@ -308,6 +312,7 @@ export class TransformError extends Error {
   ) {
     super(message);
     this.name = "TransformError";
+    this.code = options?.code;
     this.path = options?.path;
     this.handler = options?.handler;
     this.sourceValue = options?.sourceValue;
@@ -520,6 +525,8 @@ export interface PluginMeta {
   sourceSystem: string;
   /** Features the plugin provides. */
   capabilities?: PluginCapability[];
+  /** Protocol version the plugin is bound to, mirrored from `Plugin.protocolVersion`. */
+  protocolVersion?: ProtocolVersion;
 }
 
 /**

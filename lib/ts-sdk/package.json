@@ -28,6 +28,10 @@
       "types": "./dist/src/extensions/index.d.ts",
       "default": "./dist/src/extensions/index.js"
     },
+    "./migrations": {
+      "types": "./dist/src/migrations/index.d.ts",
+      "default": "./dist/src/migrations/index.js"
+    },
     "./experimental/client": {
       "types": "./dist/src/experimental/client/index.d.ts",
       "default": "./dist/src/experimental/client/index.js"
