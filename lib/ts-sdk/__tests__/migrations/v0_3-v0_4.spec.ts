@@ -369,13 +369,12 @@ describe("v0_3ToV0_4", () => {
       );
 
       expect(result.ein).toBe("12-3456789");
-      expect(errors.filter(error => error.code !== undefined)).toEqual([
-        expect.objectContaining({
-          code: "migration.dropped",
-          path: 'identifiers["org:ca:bn"]',
-          sourceValue: other,
-        }),
-      ]);
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toMatchObject({
+        code: "migration.dropped",
+        path: 'identifiers["org:ca:bn"]',
+        sourceValue: other,
+      });
     });
 
     it("reports no error for an empty allIds alongside id", () => {
