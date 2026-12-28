@@ -404,12 +404,19 @@ def _default_changed(field: FieldInfo, item: Any, data: dict[str, Any]) -> bool:
 
     Any non-empty value from a ``default_factory`` counts as changed, without calling
     the factory: it can return a new value each time (``uuid4``). An empty value counts
-    if the factory, called with the model's ``data``, returns a non-empty one.
+    if the factory, called with the model's ``data``, returns a non-empty one. That
+    data isn't validated yet, so a factory that raises on it also counts: the empty
+    value is kept, and validation converts or reports the field the factory read.
     """
     if field.default_factory is not None:
-        return bool(item) or bool(
-            field.get_default(call_default_factory=True, validated_data=data)
-        )
+        if bool(item):
+            return True
+        try:
+            return bool(
+                field.get_default(call_default_factory=True, validated_data=data)
+            )
+        except Exception:
+            return True
     return item is not field.default and bool(item != field.default)
 
 

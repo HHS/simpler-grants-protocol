@@ -3064,6 +3064,35 @@ def test_unset_defaults_changed_in_place_or_generated_keep_their_value() -> None
     assert "untouched" not in out.result.model_fields_set
 
 
+@pytest.mark.parametrize(
+    ("given", "paths"),
+    [({"when": "2025-01-01"}, []), ({"when": "never"}, ["when"]), ({}, ["when"])],
+    ids=["coercible", "invalid", "omitted"],
+)
+def test_default_factory_that_raises_on_unvalidated_data(
+    given: dict[str, Any], paths: list[str]
+) -> None:
+    class Dated(BaseModel):
+        when: datetime
+        years: list[int] = Field(default_factory=lambda data: [data["when"].year])
+
+    record = Dated.model_construct(_fields_set=set(given), years=[], **given)
+    seen: list[Any] = []
+
+    def step(value: Any, context: MigrationContext | None = None) -> Any:
+        seen.append(value)
+        return TransformResult(record, errors=[])
+
+    out = _object_step(Dated, Dated, step).to_common(record)
+    assert [e.path for e in out.errors] == paths
+    if paths:
+        assert out.result == {**given, "years": []}
+    else:
+        expected = Dated(when=datetime(2025, 1, 1), years=[])
+        assert seen == [expected]
+        assert out.result == expected
+
+
 def test_subclass_default_survives_being_read_as_its_contract_model() -> None:
     class Base(BaseModel):
         kind: str = "base"
