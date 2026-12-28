@@ -3,13 +3,13 @@ name: "CD - Release"
 on:
   push:
     branches: [main]
-  # Manual run: either a full release, or a republish of an existing tag. npm
-  # trusted publishing checks the filename of the workflow that ran
-  # `pnpm publish`, so both live here.
+  # Manual run: either a full release, or a retry of a failed publish for an
+  # existing tag. npm trusted publishing checks the filename of the workflow
+  # that ran `pnpm publish`, so both live here.
   workflow_dispatch:
     inputs:
       package:
-        description: "Package to republish, or release-please to refresh release PRs and publish merged ones"
+        description: "Package whose failed publish to retry, or release-please to refresh release PRs and publish merged ones"
         required: true
         type: choice
         options:
@@ -19,7 +19,7 @@ on:
           - "common-grants-sdk"
           - "release-please"
       release_tag:
-        description: "Existing release tag to republish (e.g. @common-grants/core@0.4.0). Leave empty for release-please"
+        description: "Existing release tag whose failed publish to retry (e.g. @common-grants/core@0.4.0). Leave empty for release-please"
         required: false
         type: string
 
@@ -72,7 +72,7 @@ jobs:
         run: |
           if [[ "$PACKAGE" != "release-please" ]]; then
             if [[ -z "$RELEASE_TAG" ]]; then
-              echo "::error::Republishing $PACKAGE needs release_tag. To cut a release, choose release-please as the package."
+              echo "::error::Retrying a failed publish of $PACKAGE needs release_tag. To cut a release, choose release-please as the package."
               exit 1
             fi
           elif [[ -n "$RELEASE_TAG" ]]; then
@@ -83,7 +83,7 @@ jobs:
             exit 1
           fi
 
-      # A republish skips this step and goes straight to selecting its package.
+      # A publish retry skips this step and goes straight to selecting its package.
       - name: Run release-please
         if: github.event_name == 'push' || inputs.package == 'release-please'
         id: release
@@ -94,7 +94,7 @@ jobs:
           config-file: release-please-config.json
 
       # Decide what publishes in this run. After release-please: every package it
-      # just released. On republish: the selected package and tag. npm packages
+      # just released. On a publish retry: the selected package and tag. npm packages
       # become the matrix for `publish-npm`; the Python SDK gets its own tag.
       - name: Select packages to publish
         id: plan
