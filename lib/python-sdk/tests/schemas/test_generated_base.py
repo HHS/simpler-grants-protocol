@@ -10,7 +10,7 @@ import common_grants_sdk.schemas as stable_schemas
 import common_grants_sdk.schemas.pydantic as stable_pydantic
 from common_grants_sdk.extensions.specs import CustomFieldSpec
 from common_grants_sdk.schemas.generated import v0_5_0, v0_6_0
-from common_grants_sdk.schemas.generated.registry import ROUTES, SCHEMAS
+from common_grants_sdk.schemas.generated.registry import ROUTES, SCHEMAS, Version
 from common_grants_sdk.schemas.pydantic import (
     CustomField as HandwrittenCustomField,
     CustomFieldType,
@@ -86,6 +86,28 @@ def test_same_version_promotion_keeps_unset_fields_unset():
     details = v0_6_0.OpportunityDetails.model_validate(base)
     assert details.model_fields_set == base.model_fields_set
     assert "awards" not in details.model_dump(mode="json", by_alias=True)
+
+
+@pytest.mark.parametrize("version", SCHEMAS)
+def test_null_on_an_optional_property_reads_as_omitted(version: Version):
+    opp = SCHEMAS[version].OpportunityBase.model_validate(
+        {**OPPORTUNITY, "source": None, "keyDates": None}
+    )
+    assert not {"source", "key_dates"} & opp.model_fields_set
+    assert not {"source", "keyDates"} & opp.model_dump(mode="json").keys()
+
+
+def test_null_on_an_optional_route_body_property_reads_as_omitted():
+    body = ROUTES["0.6.0"]["opportunities"]["search"].body
+    assert body is not None
+    assert body.model_validate({"search": None}).model_fields_set == set()
+
+
+def test_null_custom_field_value_is_kept():
+    field = v0_6_0.CustomField.model_validate(
+        {"name": "legacyId", "fieldType": "integer", "value": None}
+    )
+    assert field.model_dump(mode="json")["value"] is None
 
 
 def test_rejects_a_time_with_an_offset():

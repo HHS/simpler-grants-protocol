@@ -177,9 +177,7 @@ class GeneratedCommonGrantsBase(CommonGrantsBaseModel):
                 is_allowed_custom_field = cls.__name__ == "CustomField" and isinstance(
                     data, _HandwrittenCustomField
                 )
-                if (source_ver is not None and target_ver != source_ver) or (
-                    source_ver is None and not is_allowed_custom_field
-                ):
+                if source_ver != target_ver and not is_allowed_custom_field:
                     raise ValueError(
                         f"Cannot validate {type(data).__module__}.{type(data).__qualname__} "
                         f"as {cls.__module__}.{cls.__qualname__}. "
