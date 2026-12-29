@@ -451,7 +451,7 @@ Each path is backed by generated schemas from Core (`0.3.0`–`0.6.0`) in `src/s
 
 How the generated schemas behave:
 
-- **`null` on optional properties** reads as unset: it parses to `undefined` and is omitted on write, as in the Python SDK. The exceptions are optional properties with a default (`page` and `pageSize` on `PaginatedBodyParams`, `isMobile` on `Phone`), which still reject `null`.
+- **`null` on optional properties** reads as unset: it parses to `undefined` and is omitted on write (per [ADR 0033](https://commongrants.org/governance/adr/0033-sdk-versioning/)). The exceptions are optional properties with a default (`page` and `pageSize` on `PaginatedBodyParams`, `isMobile` on `Phone`), which still reject `null`.
 - **Unknown keys** are stripped by closed models. `OppDefaultFilters` and `AwdDefaultFilters` keep those whose value is a valid filter and reject the rest. In `v0.6`, any unknown key is kept by the version discovery models (`VersionDiscovery`, `OperationVersions`, `UpcomingDefault`, `VersionRetirement`) and version error details (`VersionMalformedDetail`, `VersionConflictDetail`, `VersionUnsupportedDetail`, `VersionRetiredDetail`).
 - **`competitions`** is stripped from `OpportunityDetails`, because Core's `sdkgen.tsp` excludes it.
 
