@@ -1,6 +1,17 @@
-"""Exception classes for the CommonGrants API client."""
+"""Exception classes for the CommonGrants API client.
 
-from typing import Optional
+::
+
+    APIError                         status, message, headers, error (optional)
+    └── VersionError                 supported, default_version, discovery (optional)
+        ├── VersionMalformedError    400 version.malformed; adds requested
+        ├── VersionConflictError     400 version.conflict
+        └── VersionUnsupportedError  406 version.unsupported; adds requested, scope
+            └── VersionRetiredError  406 version.retired; adds sunset
+    VersionMismatchError             client-side: served major.minor differs
+"""
+
+from typing import Optional, overload
 
 import httpx
 from pydantic import ValidationError
@@ -19,34 +30,90 @@ class APIError(Exception):
     """Exception raised when an API request fails.
 
     Attributes:
-        error: Instance of pydantic Error class
+        status: The HTTP status code, or 0 when no response was received
+        message: A human-readable description: the error envelope's message, the
+            response body text or HTTP reason phrase when the body isn't an
+            envelope, or the transport error when no response was received
+        headers: The response headers, or None when no response was received
+        error: The parsed ``Error`` body when the response matched the CommonGrants
+            error envelope, otherwise None (such as a proxy's HTML page, an empty
+            body, or a network failure)
     """
 
-    def __init__(self, error: Error):
+    @overload
+    def __init__(
+        self,
+        error: Error,
+        headers: Optional[httpx.Headers] = None,
+        *,
+        status: Optional[int] = None,
+        message: Optional[str] = None,
+    ) -> None: ...
+
+    @overload
+    def __init__(
+        self,
+        error: None = None,
+        headers: Optional[httpx.Headers] = None,
+        *,
+        status: int,
+        message: str,
+    ) -> None: ...
+
+    def __init__(
+        self,
+        error: Optional[Error] = None,
+        headers: Optional[httpx.Headers] = None,
+        *,
+        status: Optional[int] = None,
+        message: Optional[str] = None,
+    ) -> None:
         """Initialize class instance.
 
         Args:
-            error: Instance of pydantic Error class
+            error: The parsed ``Error`` body, or None when the response wasn't an
+                error envelope or no response was received
+            headers: The response headers, when a response was received
+            status: The HTTP status code; defaults to ``error.status``. Required
+                when ``error`` is None
+            message: The error message; defaults to ``error.message``. Required
+                when ``error`` is None
+
+        Raises:
+            ValueError: If ``error`` is None and ``status`` or ``message`` is missing
         """
-        self.error = error
-        super().__init__(error.message)
+        if error is None:
+            if status is None or message is None:
+                raise ValueError("status and message are required when error is None")
+            resolved_status = status
+            resolved_message = message
+        else:
+            resolved_status = error.status if status is None else status
+            resolved_message = error.message if message is None else message
+        self.error: Optional[Error] = error
+        self.status: int = resolved_status
+        self.message: str = resolved_message
+        self.headers: Optional[httpx.Headers] = headers
+        super().__init__(resolved_message)
 
     def __str__(self) -> str:
-        return f"{self.error.status}: {self.error.message}"
+        return f"{self.status}: {self.message}"
 
 
 class VersionError(APIError):
     """Raised when the API rejects the requested protocol version (ADR 0032).
 
-    Branch on ``code``; retry with a version from ``supported``. Treat
-    ``version.retired`` and ``version.unsupported`` the same way.
+    Branch on the subclass or ``code``; retry with a version from ``supported``.
+    ``VersionRetiredError`` subclasses ``VersionUnsupportedError``, so one check
+    covers both.
 
     Attributes:
-        error: The full error response
+        error: The full error response; never None on a version error
         detail: The version error detail that describes the rejection
         code: ``version.malformed``, ``version.conflict``, ``version.unsupported``,
             or ``version.retired``
         status: The HTTP status code (400 or 406)
+        message: The version rejection description (``detail.message``)
         supported: The versions the route serves
         default_version: The version the route serves when none is requested
         requested: The version requested, when the error reports it
@@ -55,18 +122,27 @@ class VersionError(APIError):
         discovery: URL of the API's version discovery route, if it publishes one
     """
 
-    def __init__(self, error: Error, detail: VersionErrorDetail, status: int):
+    error: Error
+
+    def __init__(
+        self,
+        error: Error,
+        detail: VersionErrorDetail,
+        status: int,
+        headers: Optional[httpx.Headers] = None,
+    ):
         """Initialize class instance.
 
         Args:
             error: The full error response
             detail: The version error detail that describes the rejection
             status: The HTTP status code of the response
+            headers: The response headers
         """
-        super().__init__(error)
+        super().__init__(error, headers, status=status, message=detail.message)
+        self.error = error
         self.detail = detail
         self.code: str = detail.code
-        self.status = status
         self.supported: list[str] = detail.supported
         self.default_version: str = detail.default_version
         self.discovery: Optional[str] = detail.discovery
@@ -85,7 +161,64 @@ class VersionError(APIError):
             self.sunset = detail.sunset
 
     def __str__(self) -> str:
-        return f"{self.status} {self.code}: {self.detail.message}"
+        return f"{self.status} {self.code}: {self.message}"
+
+
+class VersionMalformedError(VersionError):
+    """``CG-Version`` wasn't a ``MAJOR.MINOR.PATCH`` version (400 ``version.malformed``).
+
+    Attributes:
+        requested: The raw header value the server received
+    """
+
+    requested: str
+
+
+class VersionConflictError(VersionError):
+    """The request carried more than one ``CG-Version`` value (400 ``version.conflict``)."""
+
+
+class VersionUnsupportedError(VersionError):
+    """The requested version isn't served (406 ``version.unsupported``).
+
+    Also the base of ``VersionRetiredError``: ADR 0032 handles both the same way.
+
+    Attributes:
+        requested: The version requested
+        scope: ``deployment`` or ``operation``
+    """
+
+    requested: str
+    scope: VersionErrorScope
+
+
+class VersionRetiredError(VersionUnsupportedError):
+    """The requested version has been retired (406 ``version.retired``).
+
+    Attributes:
+        sunset: When the version was retired, as the raw RFC 3339 string
+    """
+
+    sunset: str
+
+
+_VERSION_ERROR_CLASSES: dict[str, type[VersionError]] = {
+    "version.malformed": VersionMalformedError,
+    "version.conflict": VersionConflictError,
+    "version.unsupported": VersionUnsupportedError,
+    "version.retired": VersionRetiredError,
+}
+
+
+def version_error_for(
+    error: Error,
+    detail: VersionErrorDetail,
+    status: int,
+    headers: Optional[httpx.Headers] = None,
+) -> VersionError:
+    """Build the ``VersionError`` subclass matching ``detail.code``."""
+    cls = _VERSION_ERROR_CLASSES[detail.code]
+    return cls(error, detail, status, headers)
 
 
 class VersionMismatchError(Exception):
@@ -138,19 +271,19 @@ def raise_api_error(httpx_error: httpx.HTTPError) -> None:
             error = Error.model_validate_json(response.text)
         except ValidationError:
             # Not an error envelope (e.g. a gateway's HTML page): use the raw text
-            error = Error(
-                message=_truncate(response.text) or response.reason_phrase,
-                errors=[],
+            message = (
+                _truncate(response.text.strip())
+                or response.reason_phrase
+                or f"HTTP {response.status_code}"
             )
+            raise APIError(
+                None, response.headers, status=response.status_code, message=message
+            ) from httpx_error
         # The HTTP status is what failed; a body status can be missing or stale
         error.status = response.status_code
-        raise APIError(error) from httpx_error
+        raise APIError(error, response.headers) from httpx_error
 
     # Handle errors that do not contain HTTP responses (e.g. network errors etc.)
     raise APIError(
-        Error(
-            status=0,
-            message=str(httpx_error),
-            errors=[],
-        )
+        None, status=0, message=str(httpx_error) or type(httpx_error).__name__
     )

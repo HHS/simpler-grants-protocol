@@ -1,5 +1,21 @@
 # @common-grants/sdk
 
+## [0.10.0](https://github.com/HHS/simpler-grants-protocol/compare/@common-grants/sdk@0.9.1...@common-grants/sdk@0.10.0) (2026-12-22)
+
+
+### Features
+
+* **sdk:** add experimental VersionedClient, may change in any minor release ([#1491](https://github.com/HHS/simpler-grants-protocol/issues/1491)) ([c7de1e7](https://github.com/HHS/simpler-grants-protocol/commit/c7de1e77ebe0f27a525c54c59cb664ded6e3e34e))
+* **sdk:** add structured client errors ([#1532](https://github.com/HHS/simpler-grants-protocol/issues/1532)) ([3421317](https://github.com/HHS/simpler-grants-protocol/commit/3421317851be2eb4b159edefd4d090c90e819b6f))
+* **sdk:** add version negotiation to both SDK clients ([#1483](https://github.com/HHS/simpler-grants-protocol/issues/1483)) ([20ad700](https://github.com/HHS/simpler-grants-protocol/commit/20ad7009d189b4a72dd8913b7676fdda9035b123))
+* **ts-sdk:** add experimental versioned opportunity schemas ([#1484](https://github.com/HHS/simpler-grants-protocol/issues/1484)) ([bb5719c](https://github.com/HHS/simpler-grants-protocol/commit/bb5719cc7c084cb0bf2841759bbba3b77180ef8b))
+* **ts-sdk:** add Zod schemas for the version discovery models ([#1478](https://github.com/HHS/simpler-grants-protocol/issues/1478)) ([455a642](https://github.com/HHS/simpler-grants-protocol/commit/455a6425510aaec3226279908137e3cb2a090af9))
+
+
+### Bug Fixes
+
+* **sdk:** accept award `page` and `pageSize` values above the int32 range ([#1427](https://github.com/HHS/simpler-grants-protocol/issues/1427)) ([40834fe](https://github.com/HHS/simpler-grants-protocol/commit/40834fe18ff120eed2fd3a8462188c49569724bb))
+
 ## [0.9.1](https://github.com/HHS/simpler-grants-protocol/compare/@common-grants/sdk@0.9.0...@common-grants/sdk@0.9.1) (2026-10-27)
 
 

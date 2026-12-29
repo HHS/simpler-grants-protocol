@@ -1,7 +1,16 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
 import { ZodError } from "zod";
 import { http, HttpResponse, setupServer } from "../utils/mock-fetch.js";
-import { Client, VersionError, VersionMismatchError } from "../../src/client/index.js";
+import {
+  ApiError,
+  Client,
+  VersionConflictError,
+  VersionError,
+  VersionMalformedError,
+  VersionMismatchError,
+  VersionRetiredError,
+  VersionUnsupportedError,
+} from "../../src/client/index.js";
 
 // =============================================================================
 // Mock server and constants
@@ -325,41 +334,100 @@ describe("Client version negotiation", () => {
         code: "version.malformed",
         status: 400,
         extra: { requested: "0.4.0" },
+        type: VersionMalformedError,
+        name: "VersionMalformedError",
       },
-      { code: "version.conflict", status: 400, extra: {} },
+      {
+        code: "version.conflict",
+        status: 400,
+        extra: {} as Record<string, string>,
+        type: VersionConflictError,
+        name: "VersionConflictError",
+      },
       {
         code: "version.unsupported",
         status: 406,
         extra: { requested: "0.4.0", scope: "operation" },
+        type: VersionUnsupportedError,
+        name: "VersionUnsupportedError",
       },
       {
         code: "version.retired",
         status: 406,
         extra: { requested: "0.4.0", scope: "operation", sunset: "2026-06-30T00:00:00Z" },
+        type: VersionRetiredError,
+        name: "VersionRetiredError",
       },
     ];
 
-    it.each(cases)("rejects with VersionError for $code", async ({ code, status, extra }) => {
+    it.each(cases)(
+      "rejects with $name for $code, carrying status, headers, and body",
+      async ({ code, status, extra, type, name }) => {
+        const body = envelope(status, { code, ...extra });
+        server.use(
+          http.get("/common-grants/opportunities", () =>
+            HttpResponse.json(body, { status, headers: { "X-Request-Id": "req-9" } })
+          )
+        );
+
+        const client = new Client({ baseUrl: BASE_URL, version: "0.4.0" });
+        const error = await client.get("/common-grants/opportunities").catch(e => e);
+
+        expect(error).toBeInstanceOf(type);
+        expect(error).toBeInstanceOf(VersionError);
+        expect(error).toBeInstanceOf(ApiError);
+        expect(error).toBeInstanceOf(Error);
+        expect(error.name).toBe(name);
+        expect(error.code).toBe(code);
+        expect(error.status).toBe(status);
+        expect(error.headers.get("X-Request-Id")).toBe("req-9");
+        expect(error.error).toEqual(body);
+        expect(error.detail).toEqual(body.errors[0]);
+        expect(error.supported).toEqual(["0.5.0", "0.6.0"]);
+        expect(error.defaultVersion).toBe("0.6.0");
+        expect(error.discovery).toBe("https://api.example.org/common-grants/versions");
+        expect(error.message).toContain("Version 0.4.0 is not supported");
+        expect(error.requested).toBe(extra.requested);
+        expect(error.scope).toBe(extra.scope);
+        expect(error.sunset).toBe(extra.sunset);
+      }
+    );
+
+    it("makes VersionRetiredError a VersionUnsupportedError", async () => {
       server.use(
         http.get("/common-grants/opportunities", () =>
-          HttpResponse.json(envelope(status, { code, ...extra }), { status })
+          HttpResponse.json(
+            envelope(406, {
+              code: "version.retired",
+              requested: "0.4.0",
+              scope: "deployment",
+              sunset: "2026-06-30T00:00:00Z",
+            }),
+            { status: 406 }
+          )
         )
       );
 
       const client = new Client({ baseUrl: BASE_URL, version: "0.4.0" });
       const error = await client.get("/common-grants/opportunities").catch(e => e);
 
-      expect(error).toBeInstanceOf(VersionError);
-      expect(error).toBeInstanceOf(Error);
-      expect(error.code).toBe(code);
-      expect(error.status).toBe(status);
-      expect(error.supported).toEqual(["0.5.0", "0.6.0"]);
-      expect(error.defaultVersion).toBe("0.6.0");
-      expect(error.discovery).toBe("https://api.example.org/common-grants/versions");
-      expect(error.message).toContain("Version 0.4.0 is not supported");
-      expect(error.requested).toBe(extra.requested);
-      expect(error.scope).toBe(extra.scope);
-      expect(error.sunset).toBe(extra.sunset);
+      expect(error).toBeInstanceOf(VersionUnsupportedError);
+      expect(error.scope).toBe("deployment");
+      expect(error.sunset).toBe("2026-06-30T00:00:00Z");
+    });
+
+    it("leaves conflict errors without requested", async () => {
+      server.use(
+        http.get("/common-grants/opportunities", () =>
+          HttpResponse.json(envelope(400, { code: "version.conflict" }), { status: 400 })
+        )
+      );
+
+      const client = new Client({ baseUrl: BASE_URL, version: "0.4.0" });
+      const error = await client.get("/common-grants/opportunities").catch(e => e);
+
+      expect(error).toBeInstanceOf(VersionConflictError);
+      expect("requested" in error).toBe(false);
     });
 
     it("does not throw on an unrecognized 400 body", async () => {
@@ -376,6 +444,25 @@ describe("Client version negotiation", () => {
       const response = await client.get("/common-grants/opportunities");
 
       expect(response.status).toBe(400);
+    });
+
+    it("preserves the error body on a non-version 400 through a resource call", async () => {
+      const oppId = "ac201443-5480-4e36-9799-a39765225153";
+      const body = { status: 400, message: "Bad request", errors: [{ field: "id" }] };
+      server.use(
+        http.get(`/common-grants/opportunities/${oppId}`, () =>
+          HttpResponse.json(body, { status: 400 })
+        )
+      );
+
+      const client = new Client({ baseUrl: BASE_URL, version: "0.4.0" });
+      const error = await client.opportunities.get(oppId).catch(e => e);
+
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error).not.toBeInstanceOf(VersionError);
+      expect(error.status).toBe(400);
+      expect(error.error).toEqual(body);
+      expect(error.message).toBe(`Failed to get opportunity ${oppId}: 400 Bad request`);
     });
 
     it("does not throw a VersionError on a non-JSON 406 body", async () => {
@@ -560,7 +647,7 @@ describe("Client version negotiation", () => {
       await expect(client.getVersions()).rejects.toThrow("Failed to get versions: 500");
     });
 
-    it("rejects with a plain Error, not a VersionError, on a version-error body", async () => {
+    it("rejects with an ApiError, not a VersionError, on a version-error body", async () => {
       server.use(
         http.get("/common-grants/versions", () =>
           HttpResponse.json(
@@ -586,6 +673,8 @@ describe("Client version negotiation", () => {
       const error = await client.getVersions().catch(e => e);
 
       expect(error).not.toBeInstanceOf(VersionError);
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error.status).toBe(400);
       expect(error.message).toContain("Failed to get versions: 400");
     });
 
