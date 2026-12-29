@@ -65,7 +65,7 @@ Once the PR is merged into `main`, the `cd-release.yml` workflow updates (or ope
 
 Nothing is published at this point. Merges can stack in the Release PR until the team is ready to ship.
 
-Merges into a [hold branch](#hold-branches) don't trigger this. Release Please only runs on pushes to `main`.
+Merges into a [hold branch](#hold-branches) don't trigger this. Release Please runs on pushes to `main`, or when `cd-release.yml` is dispatched from `main` with `release-please` as the package.
 
 ### Step 4: Merge the Release PR to publish
 
@@ -78,7 +78,7 @@ Merging a package's Release PR:
 ### Re-running a failed publish
 
 - **Publish retry (npm or PyPI):** Dispatch `cd-release.yml` with the package and its existing tag. This publishes only; it does not create a release.
-- **Release Please retry:** Re-run the failed Action or merge another commit to `main`.
+- **Release Please retry:** Re-run the failed Action or merge another commit to `main`. If the dependency audit is what failed, read its results, then dispatch `cd-release.yml` from `main` with `release-please` as the package and no tag.
 
 ---
 
