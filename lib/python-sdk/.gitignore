@@ -15,5 +15,5 @@ __pycache__/
 .venv/
 venv/
 
-#Generated Schema objects
-generated/
+#Generated Schema objects (legacy root-level dir only; keep schemas/generated tracked)
+/generated/
