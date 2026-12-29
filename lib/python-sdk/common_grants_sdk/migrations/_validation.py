@@ -15,6 +15,7 @@ from typing import Any
 from uuid import UUID
 
 from pydantic import AliasChoices, AliasPath, BaseModel, RootModel, ValidationError
+from pydantic.fields import FieldInfo
 
 from ..extensions.types import TransformError, TransformResult
 from ._paths import format_validation_path, is_covered_by, models_in
@@ -266,27 +267,32 @@ def _parse_errors(exc: ValidationError, model: type[Any]) -> list[TransformError
 
 
 def _validate(record: Any, model: type[Any]) -> Any:
-    """``record`` validated into ``model``, including any models it holds.
+    """Validate ``record`` into ``model``, re-validating any models it is or holds.
 
-    Pydantic accepts an instance as is, even one that ``model_copy(update=...)``
-    made invalid. So the first pass checks the contents of ``model``'s own models,
-    and the second keeps the instances that need no conversion: rebuilding them would
-    run their validators twice, could pick another union member, and would mark unset
-    fields as set.
+    By default, Pydantic trusts existing model instances as-is, even after
+    ``model_copy(update=...)`` or direct attribute mutation makes them invalid.
+    Rebuild exact instances of ``model``'s own classes bottom-up first; if that
+    raises ``ValidationError`` on a record containing models, retry from plain
+    data so Pydantic reports full nested error paths.
     """
     own = models_in(model)
-    parsed = model.model_validate(_without_models(record, own, for_reading=True))
-    if not _holds_model(record):
-        return parsed
-    return model.model_validate(_without_models(record, own, for_reading=True, kept={}))
+    try:
+        rebuilt = _without_models(record, own, for_reading=True, rebuild=True)
+        # Validating a rebuilt instance would run its model validators again.
+        return rebuilt if type(rebuilt) is model else model.model_validate(rebuilt)
+    except ValidationError:
+        if not _holds_model(record):
+            raise
+        return model.model_validate(_without_models(record, own, for_reading=True))
 
 
 def _listed(value: Any) -> Any:
-    """``value`` with each generator or other iterator in it read into a list.
+    """Materialize generators and other iterators inside ``value`` into lists.
 
-    An iterator can be read only once, and validating can take two passes. The value
-    itself comes back if it has none. A model's own ``Iterable`` field is left alone:
-    Pydantic reads that lazily.
+    Iterators can only be consumed once, and a record that fails validation is
+    walked again to retry from plain data and build the partial result. Returns
+    ``value`` unchanged when it contains no iterators. Leaves Pydantic's lazy
+    ``ValidatorIterator`` values alone.
     """
     if isinstance(value, Iterator):
         if type(value).__name__ == "ValidatorIterator":
@@ -321,103 +327,34 @@ def _holds_model(value: Any) -> bool:
     return type(value) in _ARRAYS and any(_holds_model(item) for item in value)
 
 
-def _can_keep(
-    value: Any, own: tuple[type[BaseModel], ...], kept: dict[int, bool]
-) -> bool:
-    """Whether validating ``value``'s models again would leave them as they are.
-
-    False if one isn't exactly an ``own`` class, or holds a value its field would
-    convert or normalize, such as a ``dict`` set with ``model_copy(update=...)``. If
-    each validation changes the values again (a validator that divides by 100), the
-    model is kept, since it can't be told from one that was already validated.
-    ``kept`` holds the answer for each model by ``id``, so that a model nested deeply
-    isn't checked again for every model above it.
-    """
-    if isinstance(value, dict):
-        return all(_can_keep(item, own, kept) for item in value.values())
-    if type(value) in _ARRAYS:
-        return all(_can_keep(item, own, kept) for item in value)
-    if not isinstance(value, BaseModel):
-        return True
-    if id(value) not in kept:
-        contents = {**value.__dict__, **(value.model_extra or {})}
-        kept[id(value)] = (
-            type(value) in own
-            and _can_keep(contents, own, kept)
-            and _is_settled(value, contents)
-        )
-    return kept[id(value)]
-
-
-def _is_settled(value: BaseModel, contents: dict[str, Any]) -> bool:
-    """Whether validating ``value``'s own fields again would change nothing."""
-    try:
-        given = _set_values(value)
-        checked = type(value).model_validate(given)
-        # Validation can unset a field: contract models read ``None`` as omitted.
-        if not value.model_fields_set <= checked.model_fields_set or not _same(
-            contents, {**checked.__dict__, **(checked.model_extra or {})}, type
-        ):
-            return False
-        once = _set_values(checked)
-        if _same(given, once, repr):
-            return True
-        twice = _set_values(type(value).model_validate(once))
-        return not _same(once, twice, repr)
-    except Exception:
-        return False
-
-
-def _set_values(value: BaseModel) -> Any:
-    # Without the unset fields: Pydantic doesn't convert a default.
-    return _field_values(value, for_reading=True, set_only=True)
-
-
-def _same(left: Any, right: Any, by: Callable[[Any], Any]) -> bool:
-    """Whether two values match when everything in them is compared ``by``.
-
-    ``repr`` tells apart values that are equal but written differently, such as one
-    time in two time zones.
-    """
-    if type(left) is not type(right):
-        return False
-    if isinstance(left, dict):
-        return left.keys() == right.keys() and all(
-            _same(item, right[key], by) for key, item in left.items()
-        )
-    if type(left) in _SEQUENCES:
-        return len(left) == len(right) and all(
-            _same(a, b, by) for a, b in zip(left, right)
-        )
-    if type(left) in (set, frozenset):
-        return set(map(by, left)) == set(map(by, right))
-    return left is right or by(left) == by(right)
-
-
 def _without_models(
     value: Any,
     own: tuple[type[BaseModel], ...] | None,
     *,
     for_reading: bool = False,
-    kept: dict[int, bool] | None = None,
+    rebuild: bool = False,
 ) -> Any:
-    """``value`` with each model, at any depth, replaced by plain data.
+    """Replace Pydantic models inside ``value`` with plain data (or rebuilt models).
 
-    An ``own`` model becomes its field values and any other its wire form. With
-    ``own`` ``None``, all become their field values. With ``kept``, a model stays in
-    place if ``_can_keep`` allows it. A set of models becomes a list, since plain data
-    can't be in a set.
+    - Instances (or subclasses) of ``own`` become their field values (via
+      ``_field_values``); other models become their wire form (via ``_wire_form``).
+      When ``own`` is ``None``, all models become their field values.
+    - When ``rebuild=True``, exact ``own`` model instances are rebuilt into fresh
+      instances instead of plain data (forcing ``for_reading=True``) so unset
+      defaults stay unset and union fields keep their original member type.
+    - Sets and ``frozenset``s containing models always become lists (even with
+      ``rebuild=True``), because converted values may not be hashable.
     """
 
     def plain(item: Any) -> Any:
-        return _without_models(item, own, for_reading=for_reading, kept=kept)
+        return _without_models(item, own, for_reading=for_reading, rebuild=rebuild)
 
     if isinstance(value, BaseModel):
-        if own is not None:
-            if not isinstance(value, own):
-                return _wire_form(value)
-            if kept is not None and _can_keep(value, own, kept):
-                return value
+        if own is not None and not isinstance(value, own):
+            return _wire_form(value)
+        if rebuild and own is not None and type(value) in own:
+            given = _field_values(value, for_reading=True, set_only=True)
+            return type(value).model_validate(plain(given))
         return plain(_field_values(value, for_reading=for_reading))
     if isinstance(value, dict):
         return {key: plain(item) for key, item in value.items()}
@@ -431,13 +368,15 @@ def _without_models(
 def _field_values(
     value: BaseModel, *, for_reading: bool = False, set_only: bool = False
 ) -> Any:
-    """A model's own field values, with any models in them left alone.
+    """Extract a model's own field values without converting nested models.
 
-    They are keyed by wire name, or with ``for_reading`` by the alias the model
-    reads, which can differ. Unlike ``model_dump``, they keep excluded fields, leave
-    out computed ones and ignore custom serializers, so a valid model stays valid when
-    read back. Unset ``None`` values are left out, as in ``_wire_form``, and with
-    ``set_only`` so is every other unset field.
+    Returns ``value.root`` for a ``RootModel``. Keys use serialization aliases
+    by default, or the field's read alias/path when ``for_reading=True`` (field
+    names if ``validate_by_alias=False``). Unlike ``model_dump()``, this keeps
+    excluded fields, skips computed fields, and bypasses custom serializers so a
+    valid model stays valid when read back. Unset ``None`` fields are omitted
+    (matching ``_wire_form``); with ``set_only=True``, other unset defaults are
+    omitted unless ``_default_changed`` returns ``True``.
     """
     if isinstance(value, RootModel):
         return value.root
@@ -447,7 +386,9 @@ def _field_values(
         if name not in value.__dict__:
             continue
         item = value.__dict__[name]
-        is_set = name in value.model_fields_set
+        is_set = name in value.model_fields_set or (
+            set_only and item is not None and _default_changed(field, item, vars(value))
+        )
         if not is_set and (set_only or item is None):
             continue
         path: list[str | int] = (
@@ -463,6 +404,31 @@ def _field_values(
         if is_set or path[0] not in values:
             _add_at(values, path, item)
     return {**values, **(value.model_extra or {})}
+
+
+def _default_changed(field: FieldInfo, item: Any, data: dict[str, Any]) -> bool:
+    """Return True if an unset default changed in place (e.g., ``list.append``)
+    or is a truthy ``default_factory`` value.
+
+    For ``default_factory`` fields:
+    - Truthy values count as changed without calling the factory, so factories
+      like ``uuid4`` are not invoked again.
+    - Falsy values call the factory with ``data`` to check whether the default
+      was truthy (for example, a default list that was cleared in place).
+    - Because ``data`` is not validated yet, a factory that raises also counts
+      as changed so the falsy value is kept and validation converts or reports
+      the field the factory read.
+    """
+    if field.default_factory is not None:
+        if bool(item):
+            return True
+        try:
+            return bool(
+                field.get_default(call_default_factory=True, validated_data=data)
+            )
+        except Exception:
+            return True
+    return item is not field.default and bool(item != field.default)
 
 
 def _add_at(target: dict[Any, Any], path: list[str | int], item: Any) -> None:

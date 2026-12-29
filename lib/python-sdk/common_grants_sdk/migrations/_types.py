@@ -73,13 +73,15 @@ class MigrationTransform(Protocol[InT, OutT]):
 
 @dataclass(frozen=True)
 class MigrationObjectInput(Generic[FromT, ToT]):
-    """One object a step declares: the schema on each side and both directions.
+    """One object a step migrates: its schema on each side and both transforms.
 
-    A model given to or returned by a step has its contents validated again, since it
-    may have been changed after it was built. So a schema's validators must accept
-    their own output. If one can't (it decodes a string, say, or has a ``TypedDict``
-    with aliases), pass and return a ``dict`` instead. Models inside a dataclass or
-    named tuple aren't validated again.
+    Models passed to or returned by a step are always rebuilt and re-validated,
+    since an instance can be mutated after creation. If a schema has a
+    non-idempotent validator (such as dividing a percentage by 100 or decoding
+    a string) or a ``TypedDict`` with field aliases, return a ``dict`` of the
+    input values the schema expects — not a model or its ``model_dump()``.
+    Callers should pass input the same way. Models inside a dataclass or named
+    tuple are not re-validated.
     """
 
     from_schema: type[FromT]
