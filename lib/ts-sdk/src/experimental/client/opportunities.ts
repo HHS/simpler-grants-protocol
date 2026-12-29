@@ -14,6 +14,7 @@ import {
 } from "../../schemas/index.js";
 import { classifyFilters } from "../../extensions/custom-filters.js";
 import type { OppSearchRequest } from "../../types.js";
+import { ApiError } from "../../client/errors.js";
 
 const BASE_PATH = "/common-grants/opportunities";
 
@@ -59,12 +60,13 @@ export class VersionedOpportunities<TBase, TDetails> {
   /**
    * Get an opportunity by ID, parsed with the version's details schema.
    *
-   * @throws {Error} If the request fails or the response does not parse
+   * @throws {ApiError} If the API answers with a non-2xx status
+   * @throws {ZodError} If the response does not parse
    */
   async get(id: string, options?: { signal?: AbortSignal }): Promise<TDetails> {
     const response = await this.client.get(`${BASE_PATH}/${encodeURIComponent(id)}`, options);
     if (!response.ok) {
-      throw new Error(`Failed to get opportunity ${id}: ${response.status} ${response.statusText}`);
+      throw await ApiError.fromResponse(response, `Failed to get opportunity ${id}`);
     }
     return OkSchema(this.detailsSchema).parse(await response.json()).data as TDetails;
   }
@@ -72,7 +74,7 @@ export class VersionedOpportunities<TBase, TDetails> {
   /**
    * List opportunities, auto-paginating unless `page` is set.
    *
-   * @throws {Error} If the request fails
+   * @throws {ApiError} If the API answers with a non-2xx status
    */
   async list(options?: VersionedListOptions): Promise<ListResult<TBase>> {
     if (options?.page === undefined) {
@@ -83,7 +85,7 @@ export class VersionedOpportunities<TBase, TDetails> {
     if (options.pageSize) params.pageSize = options.pageSize;
     const response = await this.client.get(BASE_PATH, { params, signal: options.signal });
     if (!response.ok) {
-      throw new Error(`Failed to list opportunities: ${response.status} ${response.statusText}`);
+      throw await ApiError.fromResponse(response, `Failed to list opportunities`);
     }
     const envelope = PaginatedSchema(z.unknown()).parse(await response.json());
     const { items, errors } = parseBatch(this.baseSchema, envelope.items, options.onParseError);
@@ -94,7 +96,7 @@ export class VersionedOpportunities<TBase, TDetails> {
    * Search opportunities, auto-paginating unless `page` is set.
    *
    * @throws {FilterError} If a filter value is invalid (before any request)
-   * @throws {Error} If the request fails
+   * @throws {ApiError} If the API answers with a non-2xx status
    */
   async search(options?: VersionedSearchOptions): Promise<SearchResult<TBase>> {
     const { query, filters, ...fetchOptions } = options ?? {};
@@ -119,7 +121,7 @@ export class VersionedOpportunities<TBase, TDetails> {
       { signal }
     );
     if (!response.ok) {
-      throw new Error(`Failed to search opportunities: ${response.status} ${response.statusText}`);
+      throw await ApiError.fromResponse(response, `Failed to search opportunities`);
     }
     const envelope = FilteredSchema(z.unknown(), OppFiltersSchema).parse(await response.json());
     const { items, errors } = parseBatch(this.baseSchema, envelope.items, onParseError);

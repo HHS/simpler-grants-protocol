@@ -10,11 +10,16 @@ from common_grants_sdk.client import (
     APIError,
     Client,
     Config,
+    VersionConflictError,
     VersionError,
+    VersionMalformedError,
     VersionMismatchError,
+    VersionRetiredError,
+    VersionUnsupportedError,
 )
 
 from common_grants_sdk.schemas import VersionDiscovery
+from common_grants_sdk.schemas.pydantic.responses import Error
 
 from tests.schemas.discovery_fixtures import FULL_EXAMPLE, OPERATIONS_EXAMPLE
 
@@ -295,6 +300,20 @@ class TestVersionErrors:
         assert exc_info.value.status == 406
         assert "406" in str(exc_info.value)
 
+    def test_error_status_is_synced_from_the_http_response(self, make_client):
+        """A body without status still reports the HTTP status on error.status."""
+        body = _version_error_body(
+            "version.unsupported", 406, requested="0.4.0", scope="deployment"
+        )
+        del body["status"]
+        client, _ = make_client(
+            lambda r: httpx.Response(406, json=body), version="0.4.0"
+        )
+        with pytest.raises(VersionUnsupportedError) as exc_info:
+            client.get("/common-grants/opportunities")
+        assert exc_info.value.status == 406
+        assert exc_info.value.error.status == 406
+
     def test_unrecognized_400_returns_response(self, make_client):
         """A non-version 400 body is returned, not raised."""
         body = {"status": 400, "message": "Bad", "errors": [{"field": "title"}]}
@@ -318,9 +337,9 @@ class TestVersionErrors:
         client, _ = make_client(
             lambda r: httpx.Response(406, json=body), version="0.4.0"
         )
-        with pytest.raises(VersionError) as exc_info:
+        with pytest.raises(VersionUnsupportedError) as exc_info:
             client.opportunities.list(page=1)
-        assert type(exc_info.value) is VersionError
+        assert exc_info.value.code == "version.unsupported"
 
     def test_not_raised_when_no_version_sent(self, make_client):
         """Without a CG-Version header, a version.conflict body is returned."""
@@ -426,6 +445,9 @@ class TestGetVersions:
         client, _ = make_client(lambda r: httpx.Response(500, json=body))
         with pytest.raises(APIError) as exc_info:
             client.get_versions()
+        assert exc_info.value.status == 500
+        assert exc_info.value.message == "Boom"
+        assert exc_info.value.error is not None
         assert exc_info.value.error.status == 500
 
     def test_invalid_payload_raises_validation_error(self, make_client):
@@ -434,3 +456,100 @@ class TestGetVersions:
         client, _ = make_client(_discovery_response(data))
         with pytest.raises(ValidationError):
             client.get_versions()
+
+
+class TestVersionErrorSubclasses:
+    """Each version.* code raises its own VersionError subclass."""
+
+    @pytest.mark.parametrize(
+        "code,status,extra,cls",
+        [
+            ("version.malformed", 400, {"requested": "v1"}, VersionMalformedError),
+            ("version.conflict", 400, {}, VersionConflictError),
+            (
+                "version.unsupported",
+                406,
+                {"requested": "0.4.0", "scope": "operation"},
+                VersionUnsupportedError,
+            ),
+            (
+                "version.retired",
+                406,
+                {
+                    "requested": "0.4.0",
+                    "scope": "deployment",
+                    "sunset": "2026-06-30T00:00:00Z",
+                },
+                VersionRetiredError,
+            ),
+        ],
+    )
+    def test_dispatches_on_code(self, make_client, code, status, extra, cls):
+        """The raised class matches the code and carries headers."""
+        body = _version_error_body(code, status, **extra)
+        client, _ = make_client(
+            lambda r: httpx.Response(
+                status, json=body, headers={"X-Request-Id": "req-9"}
+            ),
+            version="0.4.0",
+        )
+        with pytest.raises(cls) as exc_info:
+            client.get("/common-grants/opportunities")
+        err = exc_info.value
+        assert type(err) is cls
+        assert isinstance(err, VersionError)
+        assert isinstance(err, APIError)
+        assert err.status == status
+        assert err.headers is not None
+        assert err.headers["X-Request-Id"] == "req-9"
+        assert isinstance(err.error, Error)
+        assert err.error.status == status
+        assert err.message == "Version 0.4.0 is not supported"
+        assert err.error.message == "Version error"
+
+    def test_retired_is_unsupported(self, make_client):
+        """VersionRetiredError is caught by ``except VersionUnsupportedError``."""
+        body = _version_error_body(
+            "version.retired",
+            406,
+            requested="0.4.0",
+            scope="deployment",
+            sunset="2026-06-30T00:00:00Z",
+        )
+        client, _ = make_client(
+            lambda r: httpx.Response(406, json=body), version="0.4.0"
+        )
+        with pytest.raises(VersionUnsupportedError) as exc_info:
+            client.get("/common-grants/opportunities")
+        assert exc_info.value.sunset == "2026-06-30T00:00:00Z"
+        assert exc_info.value.scope == "deployment"
+
+
+class TestUnauthenticatedDiscovery:
+    """Discovery works without an API key."""
+
+    def test_get_versions_without_api_key(self, monkeypatch):
+        """Client(config=Config(base_url=...)).get_versions() sends no credentials."""
+        monkeypatch.delenv("CG_API_KEY", raising=False)
+        seen: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return httpx.Response(
+                200,
+                json={
+                    "status": 200,
+                    "message": "Success",
+                    "data": {"versions": ["0.6.0"], "defaultVersion": "0.6.0"},
+                },
+            )
+
+        client = Client(config=Config(base_url=BASE_URL))
+        client.http = httpx.Client(transport=httpx.MockTransport(handler))
+        discovery = client.get_versions()
+
+        assert discovery is not None
+        assert discovery.versions == ["0.6.0"]
+        assert "X-API-Key" not in seen[0].headers
+        assert "Authorization" not in seen[0].headers
+        assert seen[0].headers["Accept"] == "application/json"

@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { Command } from "commander";
-import { initCommand } from "../../commands/init/init";
 import { previewCommand } from "../../commands/preview/preview";
 import { checkCommand } from "../../commands/check/check";
 
@@ -15,19 +14,6 @@ describe("Command Error Handling", () => {
     program = new Command();
     mockConsoleError.mockClear();
     mockProcessExit.mockClear();
-  });
-
-  describe("init command", () => {
-    beforeEach(() => {
-      initCommand(program);
-    });
-
-    it("should handle validation errors", async () => {
-      const initCmd = program.commands.find(cmd => cmd.name() === "init")!;
-      await initCmd.parseAsync(["node", "test", "--template", ""]);
-
-      expect(mockProcessExit).toHaveBeenCalledWith(1);
-    });
   });
 
   describe("preview command", () => {

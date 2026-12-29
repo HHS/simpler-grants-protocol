@@ -613,7 +613,8 @@ class TestClientList:
 
             with pytest.raises(APIError) as exc_info:
                 client.list("/test-path", page=1)
-            assert exc_info.value.error.status == 404
+            assert exc_info.value.status == 404
+            assert exc_info.value.error is not None
 
     def test_list_handles_network_error(self):
         """Test that list() raises APIError on network errors."""
@@ -625,8 +626,10 @@ class TestClientList:
 
             with pytest.raises(APIError) as exc_info:
                 client.list("/test-path", page=1)
-            assert exc_info.value.error.status == 0
-            assert "Connection error" in exc_info.value.error.message
+            assert exc_info.value.status == 0
+            assert exc_info.value.headers is None
+            assert exc_info.value.error is None
+            assert "Connection error" in exc_info.value.message
 
 
 class TestClientListSomeItems:
@@ -870,7 +873,8 @@ class TestClientListAllItems:
 
             with pytest.raises(APIError) as exc_info:
                 client.list("/test-path")
-            assert exc_info.value.error.status == 500
+            assert exc_info.value.status == 500
+            assert exc_info.value.error is not None
 
     def test_list_all_handles_error_on_subsequent_page(self, sample_item_data):
         """Test list(path) error handling on subsequent page."""
@@ -914,7 +918,8 @@ class TestClientListAllItems:
 
             with pytest.raises(APIError) as exc_info:
                 client.list("/test-path")
-            assert exc_info.value.error.status == 500
+            assert exc_info.value.status == 500
+            assert exc_info.value.error is not None
 
 
 class TestClientGetItem:
@@ -1006,7 +1011,8 @@ class TestClientGetItem:
 
             with pytest.raises(APIError) as exc_info:
                 client.get_item("/test-path", item_id)
-            assert exc_info.value.error.status == 404
+            assert exc_info.value.status == 404
+            assert exc_info.value.error is not None
 
     def test_get_item_handles_network_error(self):
         """Test that get_item() raises APIError on network errors."""
@@ -1019,8 +1025,10 @@ class TestClientGetItem:
 
             with pytest.raises(APIError) as exc_info:
                 client.get_item("/test-path", item_id)
-            assert exc_info.value.error.status == 0
-            assert "Connection error" in exc_info.value.error.message
+            assert exc_info.value.status == 0
+            assert exc_info.value.headers is None
+            assert exc_info.value.error is None
+            assert "Connection error" in exc_info.value.message
 
     def test_get_item_constructs_correct_url(self, sample_get_response):
         """Test that get_item() constructs the correct path."""
@@ -1148,7 +1156,8 @@ class TestClientSearch:
 
             with pytest.raises(APIError) as exc_info:
                 client.search("/test-path", request_data=search_request, page=1)
-            assert exc_info.value.error.status == 404
+            assert exc_info.value.status == 404
+            assert exc_info.value.error is not None
 
     def test_search_handles_network_error(self, search_request):
         """Test that search() raises APIError on network errors."""
@@ -1160,8 +1169,10 @@ class TestClientSearch:
 
             with pytest.raises(APIError) as exc_info:
                 client.search("/test-path", request_data=search_request, page=1)
-            assert exc_info.value.error.status == 0
-            assert "Connection error" in exc_info.value.error.message
+            assert exc_info.value.status == 0
+            assert exc_info.value.headers is None
+            assert exc_info.value.error is None
+            assert "Connection error" in exc_info.value.message
 
 
 class TestClientSearchSomeItems:
@@ -1451,7 +1462,8 @@ class TestClientSearchAllItems:
 
             with pytest.raises(APIError) as exc_info:
                 client.search("/test-path", search_request)
-            assert exc_info.value.error.status == 500
+            assert exc_info.value.status == 500
+            assert exc_info.value.error is not None
 
     def test_search_all_handles_error_on_subsequent_page(
         self, search_request, sample_item_data
@@ -1504,7 +1516,8 @@ class TestClientSearchAllItems:
 
             with pytest.raises(APIError) as exc_info:
                 client.search("/test-path", search_request)
-            assert exc_info.value.error.status == 500
+            assert exc_info.value.status == 500
+            assert exc_info.value.error is not None
 
 
 class TestSearchBodyPagination:

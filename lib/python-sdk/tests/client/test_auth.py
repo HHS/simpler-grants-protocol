@@ -40,3 +40,7 @@ class TestAuth:
             "Custom-Header": "custom-value",
             "Accept": "application/json",
         }
+
+    def test_none_auth_sends_no_credentials(self):
+        """Auth.none() sends only the Accept header."""
+        assert Auth.none().get_headers() == {"Accept": "application/json"}
