@@ -26,7 +26,7 @@ import type { CustomFieldSpec, HasCustomFields } from "./types.js";
  *
  * The result is that `z.infer<WithCustomFieldsResult<...>>` produces a type where:
  * - All base schema properties remain unchanged
- * - `customFields` is optional (via `ZodOptional`)
+ * - `customFields` is optional (a drop-null `ZodCodec` when the base's `customFields` is one, else `ZodOptional`)
  * - Registered custom fields have strongly-typed `value` properties
  * - Unregistered fields pass through with base `CustomField` type
  *
@@ -45,7 +45,24 @@ export type WithCustomFieldsResult<
   TSpecs extends Record<string, CustomFieldSpec>,
 > = z.ZodObject<
   Omit<TSchema["shape"], "customFields"> & {
-    customFields: z.ZodOptional<z.ZodType<TypedCustomFields<TSpecs>>>;
+    customFields: IsDropNullCodec<TSchema["shape"]["customFields"]> extends true
+      ? z.ZodCodec<
+          z.ZodOptional<
+            z.ZodNullable<
+              z.ZodType<
+                TypedCustomFields<TSpecs, DropNullCustomField>,
+                TypedCustomFieldsInput<TSpecs>
+              >
+            >
+          >,
+          z.ZodOptional<
+            z.ZodType<
+              TypedCustomFields<TSpecs, DropNullCustomField>,
+              TypedCustomFields<TSpecs, DropNullCustomField>
+            >
+          >
+        >
+      : z.ZodOptional<z.ZodType<TypedCustomFields<TSpecs>>>;
   }
 >;
 
@@ -108,30 +125,61 @@ export function withCustomFields<
 
   // Build typed schema for each spec; record key is the field name
   const typedFieldSchemas: Record<string, z.ZodType> = {};
+  const baseCustomFields = schemaShape.customFields;
+  const useDropNull = dropsNullOnOptional(baseCustomFields);
+  const fieldBase = useDropNull
+    ? CustomFieldSchema.extend({
+        schema: dropNullOptional(z.url()),
+        description: dropNullOptional(z.string()),
+      })
+    : CustomFieldSchema;
 
   for (const [key, spec] of Object.entries(specs)) {
-    typedFieldSchemas[key] = CustomFieldSchema.extend({
-      fieldType: z.literal(spec.fieldType),
-      value: getValueSchema(spec),
-      name: z.string().default(spec.name ?? key),
-      description:
-        spec.description !== undefined
-          ? z.string().nullish().default(spec.description)
-          : z.string().nullish(),
-    }).optional();
+    const descriptionSchema =
+      spec.description === undefined
+        ? fieldBase.shape.description
+        : useDropNull
+          ? z.codec(z.string().nullish().default(spec.description), z.string().optional(), {
+              decode: v => (v ?? spec.description) as never,
+              encode: v => v as never,
+            })
+          : z.string().nullish().default(spec.description);
+
+    typedFieldSchemas[key] = fieldBase
+      .extend({
+        fieldType: z.literal(spec.fieldType),
+        value: getValueSchema(spec),
+        name: z.string().default(spec.name ?? key),
+        description: descriptionSchema,
+      })
+      .optional();
   }
 
   // Keep unregistered fields extensible, but validate them with the same
   // CustomField contract as the base record rather than accepting arbitrary
-  // values. Preserve the base schema's null/undefined policy: Opportunity's
-  // customFields is nullish, while AwdRecipientIndividual's is optional only.
-  let customFieldsSchema: z.ZodType = z.object(typedFieldSchemas).catchall(CustomFieldSchema);
+  // values. Preserve the base schema's null/undefined policy: generated schemas
+  // use a drop-null codec (`null` on read -> `undefined`, omitted on write),
+  // while hand-written schemas keep plain `.optional()` or `.nullish()`.
+  let customFieldsSchema: z.ZodType = z.object(typedFieldSchemas).catchall(fieldBase);
 
-  if (schemaShape.customFields.isNullable()) {
-    customFieldsSchema = customFieldsSchema.nullable();
-  }
-  if (schemaShape.customFields.isOptional()) {
-    customFieldsSchema = customFieldsSchema.optional();
+  if (useDropNull) {
+    // Only the output side runs the typed record, so caller value schemas run once
+    // per decode or encode; the input side just admits a record, `null` or nothing.
+    customFieldsSchema = z.codec(
+      z.record(z.string(), z.unknown()).nullable().optional(),
+      customFieldsSchema.optional(),
+      {
+        decode: v => (v ?? undefined) as never,
+        encode: v => v as never,
+      }
+    );
+  } else {
+    if (baseCustomFields.isNullable()) {
+      customFieldsSchema = customFieldsSchema.nullable();
+    }
+    if (baseCustomFields.isOptional()) {
+      customFieldsSchema = customFieldsSchema.optional();
+    }
   }
 
   // Extend base schema with new customFields
@@ -165,6 +213,24 @@ const DEFAULT_VALUE_SCHEMAS: Record<CustomFieldType, z.ZodType> = {
  */
 function getValueSchema(spec: CustomFieldSpec): z.ZodType {
   return spec.value ?? DEFAULT_VALUE_SCHEMAS[spec.fieldType];
+}
+
+/**
+ * Wraps a schema so optional `null` inputs decode to `undefined` and omit on write.
+ * Temporary bridge for generated bases; removed once the default schemas are generated (#1499).
+ */
+function dropNullOptional(inner: z.ZodType): z.ZodType {
+  return z.codec(inner.nullable().optional(), inner.optional(), {
+    decode: v => (v ?? undefined) as never,
+    encode: v => v as never,
+  });
+}
+
+/** Returns true when a schema is a codec that accepts `null` on input and drops it on output. */
+function dropsNullOnOptional(schema: z.ZodType): boolean {
+  if (!(schema instanceof z.ZodCodec)) return false;
+  const { in: inSchema, out: outSchema } = schema as z.ZodCodec<z.ZodType, z.ZodType>;
+  return inSchema.isNullable() && !outSchema.isNullable() && outSchema.isOptional();
 }
 
 // ############################################################################
@@ -246,6 +312,31 @@ type InferValueType<T extends CustomFieldSpec> = T["value"] extends z.ZodType
   ? InferFromValueSchema<T>
   : DefaultValueType<T>;
 
+/** Input-side counterpart of `InferValueType`: `z.input` of an explicit value schema. */
+type InferValueInputType<T extends CustomFieldSpec> = T["value"] extends z.ZodType
+  ? z.input<T["value"]>
+  : DefaultValueType<T>;
+
+type DropNullCustomField = Omit<CustomField, "schema" | "description"> & {
+  schema?: string;
+  description?: string;
+};
+
+/**
+ * Type-level mirror of the runtime `dropsNullOnOptional()` check: `true` when `T` is a
+ * codec whose input accepts `null` and whose output is optional but not nullable.
+ */
+type IsDropNullCodec<T> =
+  T extends z.ZodCodec<infer TIn, infer TOut>
+    ? null extends z.output<TIn>
+      ? undefined extends z.output<TOut>
+        ? null extends z.output<TOut>
+          ? false
+          : true
+        : false
+      : false
+    : false;
+
 /**
  * Builds the complete TypeScript type for a single custom field object.
  *
@@ -254,8 +345,8 @@ type InferValueType<T extends CustomFieldSpec> = T["value"] extends z.ZodType
  *   name: string;
  *   fieldType: "string" | "number" | ... (literal type from spec);
  *   value: <inferred from value schema or DefaultFieldTypeMap>;
- *   schema?: string | null;
- *   description?: string | null;
+ *   schema?: string | null;       // `string` when base schema drops null on optionals
+ *   description?: string | null;  // `string` when base schema drops null on optionals
  * }
  *
  * @example
@@ -273,12 +364,12 @@ type InferValueType<T extends CustomFieldSpec> = T["value"] extends z.ZodType
  * // }
  * ```
  */
-type TypedCustomField<T extends CustomFieldSpec> = {
+type TypedCustomField<T extends CustomFieldSpec, TBaseField extends CustomField = CustomField> = {
   name: string;
   fieldType: T["fieldType"];
   value: InferValueType<T>;
-  schema?: string | null;
-  description?: string | null;
+  schema?: Exclude<TBaseField["schema"], undefined>;
+  description?: Exclude<TBaseField["description"], undefined>;
 };
 
 /**
@@ -313,6 +404,23 @@ type TypedCustomField<T extends CustomFieldSpec> = {
  *   - `fields.category?.value` → typed as `string` ✅
  *   - `fields.unknownField?.value` → typed as `unknown` (passthrough)
  */
-type TypedCustomFields<TSpecs extends Record<string, CustomFieldSpec>> = {
-  [K in keyof TSpecs]?: TypedCustomField<TSpecs[K]>;
-} & Record<string, CustomField>;
+type TypedCustomFields<
+  TSpecs extends Record<string, CustomFieldSpec>,
+  TBaseField extends CustomField = CustomField,
+> = {
+  [K in keyof TSpecs]?: TypedCustomField<TSpecs[K], TBaseField>;
+} & Record<string, TBaseField>;
+
+/**
+ * Input side of `TypedCustomFields` for drop-null (generated) bases: what the codec
+ * accepts before decoding. `schema` and `description` accept `null`, registered values
+ * use the input type of their value schema, and `name` may be omitted because registered
+ * fields default it. TypeScript can't limit that to registered keys, so an unregistered
+ * field without a `name` type-checks but fails to parse.
+ */
+type TypedCustomFieldsInput<TSpecs extends Record<string, CustomFieldSpec>> = {
+  [K in keyof TSpecs]?: Omit<TypedCustomField<TSpecs[K]>, "name" | "value"> & {
+    name?: string;
+    value: InferValueInputType<TSpecs[K]>;
+  };
+} & Record<string, Omit<CustomField, "name"> & { name?: string }>;

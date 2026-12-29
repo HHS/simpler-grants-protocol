@@ -442,18 +442,30 @@ The unversioned `@common-grants/sdk/schemas` track the latest protocol version. 
 
 | Import path                                    | Protocol version |
 | ---------------------------------------------- | ---------------- |
+| `@common-grants/sdk/experimental/schemas/v0.3` | `0.3.0`          |
 | `@common-grants/sdk/experimental/schemas/v0.4` | `0.4.0`          |
 | `@common-grants/sdk/experimental/schemas/v0.5` | `0.5.0`          |
 | `@common-grants/sdk/experimental/schemas/v0.6` | `0.6.0`          |
 
-Each path exports `OpportunityBaseSchema`, `OpportunityDetailsSchema`, `OppRefSchema`, the field and reference schemas they use, and an inferred type for each. Version boundaries follow the protocol: `v0.4` has no opportunity `identifiers`, `funders`, or `awards`, and its `OppRef` rejects `identifiers`; `v0.5` adds them; `v0.6` made no opportunity model changes and re-exports `v0.5`.
+Each path is backed by generated schemas from Core (`0.3.0`–`0.6.0`) in `src/schemas/generated/` and exports `OpportunityBaseSchema`, `OpportunityDetailsSchema`, `OppRefSchema`, the field and reference schemas they use, and an inferred type for each. Version boundaries follow the protocol: `v0.3` and `v0.4` have no opportunity `identifiers`, `funders`, or `awards`, and drop unknown properties (including `identifiers` on `OppRef`); `v0.5` adds them; `v0.6` adds version discovery models while keeping the same opportunity shapes.
 
-The `v0.5` additions (`identifiers`, `funders`, `awards`, and `OppRef.identifiers`) are optional but not nullable, matching the published spec, so an explicit `null` fails validation. The Python SDK's versioned models read `null` on these fields as omitted; aligning the two SDKs is tracked in [#1192](https://github.com/HHS/simpler-grants-protocol/issues/1192).
+How the generated schemas behave:
+
+- **`null` on optional properties** reads as unset: it parses to `undefined` and is omitted on write (per [ADR 0033](https://commongrants.org/governance/adr/0033-sdk-versioning/)). The exceptions are optional properties with a default (`page` and `pageSize` on `PaginatedBodyParams`, `isMobile` on `Phone`), which still reject `null`.
+- **Unknown keys** are stripped by closed models. `OppDefaultFilters` and `AwdDefaultFilters` keep those whose value is a valid filter and reject the rest. In `v0.6`, any unknown key is kept by the version discovery models (`VersionDiscovery`, `OperationVersions`, `UpcomingDefault`, `VersionRetirement`) and version error details (`VersionMalformedDetail`, `VersionConflictDetail`, `VersionUnsupportedDetail`, `VersionRetiredDetail`).
+- **`competitions`** is stripped from `OpportunityDetails`, because Core's `sdkgen.tsp` excludes it.
+
+The hand-written experimental schemas in `0.10.0` differed:
+
+- Reference, identifier, money, funding, applicant-type and timeline models rejected unknown keys.
+- Most optional fields kept `null`, and `identifiers`, `funders` and `awards` rejected it.
+- `OpportunityDetails` kept `competitions`, unvalidated.
+- Some exports had other names: `ISODateSchema`, `ISOTimeSchema` and `SamUeiSchema` are now `IsoDateSchema`, `IsoTimeSchema` and `SamUEISchema`, and enums end in `Schema` instead of `Enum`. `OpportunityDetailFieldsSchema` and `UTCDateTimeSchema` are gone; timestamps use inline `z.iso.datetime({ offset: true })`.
 
 Unlike the unversioned schemas, the versioned schemas keep dates and times as validated ISO 8601 strings instead of `Date` objects, so parsed values stay plain JSON:
 
 - dates (`YYYY-MM-DD`) use `z.iso.date()`
-- times are plain clock times (`HH:MM:SS`, no UTC offset) and use `z.iso.time()`
+- times are plain clock times (`HH:MM[:SS[.fff]]`, no UTC offset) and use `z.iso.time()`
 - timestamps must carry an offset (`Z` or `+05:00`) and use `z.iso.datetime({ offset: true })`, preserving the input offset verbatim rather than normalizing to `Z` (parse as instants when comparing or sorting)
 
 ```ts
