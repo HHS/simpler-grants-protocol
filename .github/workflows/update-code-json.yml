@@ -19,9 +19,19 @@ jobs:
           fetch-depth: 0
 
       - name: Update code.json
+        id: codejson
         uses: DSACMS/automated-codejson-generator@main
         with:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BRANCH: "main"
           # TODO(widal001): Set this to true after testing
           SKIP_PR: "false"
+
+      # DSACMS/automated-codejson-generator hardcodes "Update code.json" with no title input.
+      - name: Set conventional commit PR title
+        if: steps.codejson.outputs.pr_url != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ steps.codejson.outputs.pr_url }}
+        run: |
+          gh pr edit "$PR_URL" --title "chore(repo): update code.json"

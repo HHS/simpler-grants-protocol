@@ -10,8 +10,10 @@ concurrency:
   group: pr-title-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
-# Reads the title from the event payload, so no token scopes are needed.
-permissions: {}
+# Read the live title over the API so approved runs check the current title
+# instead of a stale event payload.
+permissions:
+  pull-requests: read
 
 jobs:
   lint-pr-title:
@@ -25,9 +27,11 @@ jobs:
       # Keep this list and changelog-sections in sync.
       - name: Validate conventional-commit PR title
         env:
-          # Via env, never inlined into the script — the title is untrusted input.
-          PR_TITLE: ${{ github.event.pull_request.title }}
+          GH_TOKEN: ${{ github.token }}
+          PR_API_PATH: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
         run: |
+          # Keep PR_TITLE quoted and never inline an Actions expression — the title is untrusted input.
+          PR_TITLE=$(gh api "$PR_API_PATH" --jq .title)
           if [[ ! "$PR_TITLE" =~ ^(feat|fix|perf|revert|docs|refactor|build|chore|ci|test)(\([a-zA-Z0-9._/-]+\))?!?:\ .+ ]]; then
             echo "::error::PR title must follow Conventional Commits: 'type(scope): description'"
             echo "Allowed types: feat, fix, perf, revert, docs, refactor, build, chore, ci, test"
