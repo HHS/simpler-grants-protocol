@@ -19,6 +19,7 @@ export default defineConfig({
         "node_modules/**",
         "dist/**",
         "examples/**",
+        "src/schemas/generated/**",
         "__tests__/**",
         "**/*.test.ts",
         "**/*.spec.ts",
