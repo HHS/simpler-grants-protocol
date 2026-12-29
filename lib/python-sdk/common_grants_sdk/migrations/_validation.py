@@ -267,12 +267,13 @@ def _parse_errors(exc: ValidationError, model: type[Any]) -> list[TransformError
 
 
 def _validate(record: Any, model: type[Any]) -> Any:
-    """``record`` validated into ``model``, including any models it holds.
+    """Validate ``record`` into ``model``, re-validating any models it is or holds.
 
-    Pydantic accepts an instance as is, even one that ``model_copy(update=...)``
-    made invalid, so each of ``model``'s own models is rebuilt first. If that fails
-    for a record holding models, plain data is validated instead, for errors with
-    their full paths.
+    By default, Pydantic trusts existing model instances as-is, even after
+    ``model_copy(update=...)`` or direct attribute mutation makes them invalid.
+    Rebuild exact instances of ``model``'s own classes bottom-up first; if that
+    raises ``ValidationError`` on a record containing models, retry from plain
+    data so Pydantic reports full nested error paths.
     """
     own = models_in(model)
     try:
@@ -286,11 +287,12 @@ def _validate(record: Any, model: type[Any]) -> Any:
 
 
 def _listed(value: Any) -> Any:
-    """``value`` with each generator or other iterator in it read into a list.
+    """Materialize generators and other iterators inside ``value`` into lists.
 
-    An iterator can be read only once, and a value that fails validation is read again
-    for its errors and the partial result. The value itself comes back if it has none.
-    A model's own ``Iterable`` field is left alone: Pydantic reads that lazily.
+    Iterators can only be consumed once, and a record that fails validation is
+    walked again to retry from plain data and build the partial result. Returns
+    ``value`` unchanged when it contains no iterators. Leaves Pydantic's lazy
+    ``ValidatorIterator`` values alone.
     """
     if isinstance(value, Iterator):
         if type(value).__name__ == "ValidatorIterator":
@@ -332,13 +334,16 @@ def _without_models(
     for_reading: bool = False,
     rebuild: bool = False,
 ) -> Any:
-    """``value`` with each model, at any depth, replaced by plain data.
+    """Replace Pydantic models inside ``value`` with plain data (or rebuilt models).
 
-    An ``own`` model becomes its field values and any other its wire form. With
-    ``own`` ``None``, all become their field values. With ``rebuild``, a
-    model of exactly an ``own`` class is instead validated into a new instance, so
-    that unset defaults stay unset and a union keeps its member. A set of models
-    becomes a list, since plain data can't be in a set.
+    - Instances (or subclasses) of ``own`` become their field values (via
+      ``_field_values``); other models become their wire form (via ``_wire_form``).
+      When ``own`` is ``None``, all models become their field values.
+    - When ``rebuild=True``, exact ``own`` model instances are rebuilt into fresh
+      instances instead of plain data (forcing ``for_reading=True``) so unset
+      defaults stay unset and union fields keep their original member type.
+    - Sets and ``frozenset``s containing models always become lists (even with
+      ``rebuild=True``), because converted values may not be hashable.
     """
 
     def plain(item: Any) -> Any:
@@ -363,13 +368,15 @@ def _without_models(
 def _field_values(
     value: BaseModel, *, for_reading: bool = False, set_only: bool = False
 ) -> Any:
-    """A model's own field values, with any models in them left alone.
+    """Extract a model's own field values without converting nested models.
 
-    They are keyed by wire name, or with ``for_reading`` by the alias the model
-    reads, which can differ. Unlike ``model_dump``, they keep excluded fields, leave
-    out computed ones and ignore custom serializers, so a valid model stays valid when
-    read back. Unset ``None`` values are left out, as in ``_wire_form``, and with
-    ``set_only`` so is every other unset field still at its default.
+    Returns ``value.root`` for a ``RootModel``. Keys use serialization aliases
+    by default, or the field's read alias/path when ``for_reading=True`` (field
+    names if ``validate_by_alias=False``). Unlike ``model_dump()``, this keeps
+    excluded fields, skips computed fields, and bypasses custom serializers so a
+    valid model stays valid when read back. Unset ``None`` fields are omitted
+    (matching ``_wire_form``); with ``set_only=True``, other unset defaults are
+    omitted unless ``_default_changed`` returns ``True``.
     """
     if isinstance(value, RootModel):
         return value.root
@@ -400,13 +407,17 @@ def _field_values(
 
 
 def _default_changed(field: FieldInfo, item: Any, data: dict[str, Any]) -> bool:
-    """Whether an unset field's value was changed in place, as by ``append``.
+    """Return True if an unset default changed in place (e.g., ``list.append``)
+    or is a truthy ``default_factory`` value.
 
-    Any non-empty value from a ``default_factory`` counts as changed, without calling
-    the factory: it can return a new value each time (``uuid4``). An empty value counts
-    if the factory, called with the model's ``data``, returns a non-empty one. That
-    data isn't validated yet, so a factory that raises on it also counts: the empty
-    value is kept, and validation converts or reports the field the factory read.
+    For ``default_factory`` fields:
+    - Truthy values count as changed without calling the factory, so factories
+      like ``uuid4`` are not invoked again.
+    - Falsy values call the factory with ``data`` to check whether the default
+      was truthy (for example, a default list that was cleared in place).
+    - Because ``data`` is not validated yet, a factory that raises also counts
+      as changed so the falsy value is kept and validation converts or reports
+      the field the factory read.
     """
     if field.default_factory is not None:
         if bool(item):

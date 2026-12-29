@@ -2758,7 +2758,7 @@ def test_custom_error_text_stays_out_of_the_message(error_type: Any) -> None:
 
 
 class _Share(BaseModel):
-    """Its validator isn't idempotent: it changes its own output again."""
+    """Test model with a non-idempotent validator that scales its input on every run."""
 
     share: float
 
@@ -2777,7 +2777,7 @@ def test_non_idempotent_validator_runs_once_on_a_returned_dict() -> None:
         return out.result.share
 
     assert result({"share": 50}) == 0.5
-    # A returned model is always rebuilt, so its validator runs on its own output.
+    # A returned model is always rebuilt, so its validator runs a second time.
     assert result(_Share(share=50)) == 0.005
 
 
@@ -3027,7 +3027,7 @@ def test_changed_model_is_converted_on_both_sides(how: str, nested: bool) -> Non
         whole = record.whole if nested else record
         assert whole.part == _Part(title="t")
         assert whole.count == 5
-        # An unset default changed in place isn't lost in the rebuild.
+        # Items appended in place to an unset default list survive the rebuild.
         assert whole.parts == ([_Part(title="t")] if how == "append" else [])
 
 
@@ -3316,7 +3316,6 @@ def test_field_read_from_inside_another_field(model: Any, wire: Any) -> None:
     record = model.model_validate(wire)
     for schema, value in (
         (model, record),
-        # A model built without validation.
         (Outer, Outer.model_construct(held=1, inner=record).model_copy()),
         (Outer, {"held": 1, "inner": record}),
     ):
@@ -3332,7 +3331,7 @@ def test_field_read_from_inside_another_does_not_change_the_input() -> None:
     assert out.errors == []
     assert record.part == {"title": "t"}
     assert record.title == "changed"
-    # The two fields read one wire value, and the parent's wins.
+    # title reads from inside part, so part's value takes precedence.
     assert out.result == _LiftedFromDict.model_validate({"part": {"title": "t"}})
 
 
@@ -3607,7 +3606,7 @@ def test_each_nested_model_is_checked_a_fixed_number_of_times() -> None:
     checked.clear()
     out = _object_step(Node, Node, _same).to_common(record)
     assert out.errors == []
-    # Once for the input and once for the output, however deep.
+    # Each nested model validates once on input and once on output, regardless of depth.
     names = ["deepest", *map(str, range(depth))]
     assert sorted(checked) == sorted(names * 2)
 
@@ -3654,7 +3653,7 @@ def test_top_level_model_validator_runs_once_per_validation(mode: str) -> None:
     out = _object_step(schema, schema, _same).to_common(record)
     assert out.errors == []
     assert out.result == record
-    # Once for the input and once for the output.
+    # Once on input and once on output.
     assert checked == ["A", "A"]
 
 
@@ -3675,7 +3674,7 @@ def test_failing_dict_without_models_is_validated_once() -> None:
     out = _object_step(
         Checked, Checked, lambda record, context=None: TransformResult(returned, [])
     ).to_common({"name": "input", "size": "many"})
-    # The output's failure is at the path the input already reported.
+    # Output validation error at "size" is deduplicated against the input error.
     assert [e.path for e in out.errors] == ["size"]
     assert checked == ["input", "output"]
 
