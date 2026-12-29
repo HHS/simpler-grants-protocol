@@ -215,6 +215,20 @@ describe("UTCDateTime Schema", () => {
     expect(parsedMs.getUTCDate()).toBe(1);
   });
 
+  it("should accept every RFC 3339 form and normalize it to UTC", () => {
+    const expected = new Date("2025-01-01T00:00:00Z");
+    expect(UTCDateTimeSchema.parse("2025-01-01T00:00:00+00:00")).toEqual(expected);
+    expect(UTCDateTimeSchema.parse("2025-01-01T05:30:00+05:30")).toEqual(expected);
+    expect(UTCDateTimeSchema.parse("2024-12-31T19:00:00-05:00")).toEqual(expected);
+    expect(UTCDateTimeSchema.parse("2025-01-01t00:00:00z")).toEqual(expected);
+    expect(UTCDateTimeSchema.parse("2025-01-01 00:00:00Z")).toEqual(expected);
+  });
+
+  it("should reject a datetime without an offset", () => {
+    expect(() => UTCDateTimeSchema.parse("2025-01-01T00:00:00")).toThrow();
+    expect(() => UTCDateTimeSchema.parse("2025-01-01 00:00:00")).toThrow();
+  });
+
   it("should raise an error for an invalid UTCDateTime", () => {
     // Invalid datetime format
     expect(() => UTCDateTimeSchema.parse("not-a-date")).toThrow();

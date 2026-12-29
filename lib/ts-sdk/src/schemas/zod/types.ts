@@ -86,10 +86,21 @@ class PlainDate extends Date {
   }
 }
 
-/** Schema for UTC datetime fields (accepts an ISO string or a `Date`; outputs a `Date`) */
+/**
+ * Rewrite the RFC 3339 forms Zod's ISO validator rejects (lowercase `t`/`z`,
+ * a space separator) into the uppercase `T` form, so it accepts what the
+ * protocol's `format: date-time` does.
+ */
+const normalizeRfc3339 = (val: unknown) =>
+  typeof val === "string" ? val.toUpperCase().replace(/^(\d{4}-\d{2}-\d{2}) /, "$1T") : val;
+
+/**
+ * Schema for UTC datetime fields (accepts an RFC 3339 string with any offset,
+ * or a `Date`; outputs a `Date` in UTC)
+ */
 export const UTCDateTimeSchema = z.preprocess(
-  acceptDate(d => d.toISOString()),
-  z.iso.datetime().transform(ensureUTC)
+  val => normalizeRfc3339(acceptDate(d => d.toISOString())(val)),
+  z.iso.datetime({ offset: true }).transform(ensureUTC)
 );
 
 /** Schema for ISO date format: YYYY-MM-DD (accepts a YYYY-MM-DD string or a `Date`; outputs a `Date`) */
