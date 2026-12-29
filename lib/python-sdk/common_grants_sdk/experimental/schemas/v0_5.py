@@ -1,28 +1,15 @@
 """Opportunity schemas for CommonGrants protocol version ``0.5.0``.
 
 Experimental: these schemas may change in any minor release.
-
-The unversioned ``common_grants_sdk.schemas.pydantic`` opportunity models already
-match Core ``0.5.0``, so this module re-exports them, along with the identifier
-and reference models ``0.5.0`` added:
-
-- ``OppRef`` accepts optional ``identifiers``.
-- ``OpportunityBase`` adds optional ``identifiers`` and ``funders``.
-- ``OpportunityDetails`` adds optional ``awards`` (``competitions`` is still
-  ignored like any other unknown property).
-
-Dates stay native Python types: ``date``, offset-free ``time`` and UTC-aware
-``datetime``.
+Backed by the TypeSpec-generated ``common_grants_sdk.schemas.generated.v0_5_0`` models.
 """
 
-from common_grants_sdk.schemas.pydantic import (
+from common_grants_sdk.schemas.generated.v0_5_0 import (
     ApplicantType,
     ApplicantTypeOptions,
     AwdIdFain,
     AwdIds,
     AwdRef,
-    CustomField,
-    CustomFieldType,
     DateRangeEvent,
     DecimalString,
     Duns,
@@ -32,22 +19,21 @@ from common_grants_sdk.schemas.pydantic import (
     EventType,
     Identifier,
     IdentifierCollection,
-    IdentifierRegistry,
     IdentifierStatus,
-    IdentifierValue,
-    ISODate,
-    ISOTime,
+    IdentifierTAllIdsItem as IdentifierValue,
+    IdentifierTRegistry as IdentifierRegistry,
+    IsoDate as ISODate,
     Money,
     OppFunding,
     OppIdAln,
     OppIdFon,
     OppIds,
+    OpportunityBase,
+    OpportunityDetails,
     OppRef,
     OppStatus,
     OppStatusOptions,
     OppTimeline,
-    OpportunityBase,
-    OpportunityDetails,
     OrgIdDuns,
     OrgIdEin,
     OrgIdUei,
@@ -59,8 +45,12 @@ from common_grants_sdk.schemas.pydantic import (
     SingleDateEvent,
     SystemId,
     SystemMetadata,
-    UTCDateTime,
 )
+from common_grants_sdk.schemas.pydantic.fields.custom import (
+    CustomField,
+    CustomFieldType,
+)
+from common_grants_sdk.schemas.pydantic.types import ISOTime, UTCDateTime
 
 __all__ = [
     # Opportunity and reference models

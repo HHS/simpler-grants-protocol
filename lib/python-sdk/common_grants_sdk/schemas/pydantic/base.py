@@ -174,8 +174,12 @@ class GeneratedCommonGrantsBase(CommonGrantsBaseModel):
                 )
 
                 source_ver = _generated_version(type(data))
-                is_allowed_custom_field = cls.__name__ == "CustomField" and isinstance(
-                    data, _HandwrittenCustomField
+                # A with_custom_fields() entry subclasses the hand-written
+                # CustomField but carries its generated version.
+                is_allowed_custom_field = (
+                    cls.__name__ == "CustomField"
+                    and isinstance(data, _HandwrittenCustomField)
+                    and getattr(type(data), "_cg_version", None) in (None, target_ver)
                 )
                 if source_ver != target_ver and not is_allowed_custom_field:
                     raise ValueError(

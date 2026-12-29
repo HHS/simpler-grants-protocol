@@ -1,10 +1,28 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Optional, Any, Type, TypeVar
-from pydantic import BaseModel, Field, create_model, ConfigDict
+from functools import cache
+from typing import TYPE_CHECKING, Any, ClassVar, Optional, Self, Type, TypeVar
+from pydantic import (
+    AnyUrl,
+    BaseModel,
+    ConfigDict,
+    Field,
+    GetJsonSchemaHandler,
+    create_model,
+    model_validator,
+)
+from pydantic.json_schema import JsonSchemaValue
+from pydantic_core import CoreSchema
+from ..schemas.generated._base import _remove_null
+from ..schemas.generated._helpers import is_none
 from ..schemas.pydantic.fields import CustomField, CustomFieldType
 from ..schemas.pydantic._contract import NonNullOptionals
-from ..schemas.pydantic.base import CommonGrantsBaseModel
+from ..schemas.pydantic.base import (
+    _CROSS_VERSION_ERROR,
+    CommonGrantsBaseModel,
+    GeneratedCommonGrantsBase,
+    _generated_version,
+)
 from common_grants_sdk.utils.json import snake
 
 if TYPE_CHECKING:
@@ -24,6 +42,185 @@ FIELD_TYPE_MAP: dict[CustomFieldType, type] = {
 }
 
 
+class _GeneratedWireSchema(BaseModel):
+    """Leaves `null` out of the serialization JSON schema where it is never sent.
+
+    Mirrors the generated models' rule for fields with ``exclude_if=is_none``.
+    """
+
+    @classmethod
+    def __get_pydantic_json_schema__(
+        cls, core_schema: CoreSchema, handler: GetJsonSchemaHandler
+    ) -> JsonSchemaValue:
+        json_schema = super().__get_pydantic_json_schema__(core_schema, handler)
+        if handler.mode != "serialization":
+            return json_schema
+        properties = handler.resolve_ref_schema(json_schema).get("properties", {})
+        for attr, field in cls.model_fields.items():
+            if field.exclude_if is is_none:
+                prop = properties.get(field.serialization_alias or field.alias or attr)
+                if prop is not None:
+                    _remove_null(prop)
+        return json_schema
+
+
+class _GeneratedCustomField(_GeneratedWireSchema, CustomField):
+    """CustomField variant matching generated models' wire serialization rules.
+
+    Each protocol version gets its own subclass (``_generated_custom_field_for``)
+    so an entry from another version is rejected like the generated models do.
+    """
+
+    model_config = ConfigDict(
+        populate_by_name=True,
+        serialize_by_alias=True,
+        extra="ignore",
+    )
+
+    _cg_version: ClassVar[str | None] = None
+    """The generated version tag (e.g. ``"v0_5_0"``) of the model it extends."""
+
+    schema_url: Optional[AnyUrl] = Field(
+        default=None,
+        validation_alias="schema",
+        serialization_alias="schema",
+        exclude_if=is_none,
+    )
+    description: Optional[str] = Field(
+        default=None,
+        exclude_if=is_none,
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _from_custom_field_instance(cls, data: Any) -> Any:
+        """Read a same-version or hand-written CustomField instance by its wire form.
+
+        Attribute lookup would read pydantic's ``BaseModel.schema`` method for
+        the ``schema`` alias instead of ``schema_url``, so no other model is
+        read through ``from_attributes``.
+        """
+        if isinstance(data, BaseModel) and not isinstance(data, cls):
+            if _custom_field_version(data) not in (_HANDWRITTEN, cls._cg_version):
+                raise ValueError(
+                    f"Cannot validate {type(data).__module__}."
+                    f"{type(data).__qualname__} as a {cls._cg_version} custom "
+                    f"field. {_CROSS_VERSION_ERROR}"
+                )
+            return data.model_dump(mode="json", by_alias=True, exclude_unset=True)
+        return data
+
+    @model_validator(mode="after")
+    def _keep_required_properties(self) -> Self:
+        """Count spec defaults for the properties Core requires as set.
+
+        An entry may omit them on input, but ``exclude_unset=True`` must still
+        send them, or the output (and same-version promotion) is invalid.
+        """
+        self.__pydantic_fields_set__.update(("name", "field_type", "value"))
+        return self
+
+
+_HANDWRITTEN = object()
+"""Marks a hand-written CustomField, which converts into any version."""
+
+
+def _custom_field_version(data: BaseModel) -> object:
+    """Return the version an entry instance belongs to, or None for a foreign model."""
+    if isinstance(data, _GeneratedCustomField):
+        return data._cg_version
+    if isinstance(data, CustomField):
+        return _HANDWRITTEN
+    if isinstance(data, GeneratedCommonGrantsBase) and type(data).__name__ == (
+        "CustomField"
+    ):
+        return _generated_version(type(data))
+    return None
+
+
+class _CustomFieldsBase(NonNullOptionals, CommonGrantsBaseModel):
+    """Unregistered entries are kept in model_extra, validated as CustomField.
+
+    A registered entry's null reads as omitted.
+    """
+
+    model_config = ConfigDict(
+        populate_by_name=True,
+        extra="allow",
+    )
+
+    __pydantic_extra__: dict[str, CustomField] = Field(init=False)
+
+
+class _GeneratedCustomFieldsBase(
+    _GeneratedWireSchema, NonNullOptionals, CommonGrantsBaseModel
+):
+    """Unregistered entries are kept in model_extra, serialized by wire alias.
+
+    Each protocol version gets its own subclass (``_generated_container_for``).
+    """
+
+    model_config = ConfigDict(
+        populate_by_name=True,
+        serialize_by_alias=True,
+        extra="allow",
+    )
+
+    __pydantic_extra__: dict[str, _GeneratedCustomField] = Field(init=False)
+
+    _cg_version: ClassVar[str | None] = None
+    """The generated version tag (e.g. ``"v0_5_0"``) of the model it extends."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _from_container_instance(cls, data: Any) -> Any:
+        """Read a same-version container by its wire form; reject other models.
+
+        Attribute lookup would drop unregistered entries kept in ``model_extra``.
+        """
+        if isinstance(data, BaseModel) and not isinstance(data, cls):
+            if (
+                not isinstance(data, _GeneratedCustomFieldsBase)
+                or data._cg_version != cls._cg_version
+            ):
+                raise ValueError(
+                    f"Cannot validate {type(data).__module__}."
+                    f"{type(data).__qualname__} as {cls._cg_version} custom "
+                    f"fields. {_CROSS_VERSION_ERROR}"
+                )
+            return data.model_dump(mode="json", by_alias=True, exclude_unset=True)
+        return data
+
+
+@cache
+def _generated_custom_field_for(version: str | None) -> type[_GeneratedCustomField]:
+    entry = type(
+        f"CustomField_{version}",
+        (_GeneratedCustomField,),
+        {"__module__": __name__},
+    )
+    entry._cg_version = version
+    return entry
+
+
+@cache
+def _generated_container_for(
+    version: str | None,
+) -> type[_GeneratedCustomFieldsBase]:
+    entry = _generated_custom_field_for(version)
+    container = type(
+        f"CustomFields_{version}",
+        (_GeneratedCustomFieldsBase,),
+        {
+            "__module__": __name__,
+            "__annotations__": {"__pydantic_extra__": dict[str, entry]},
+            "__pydantic_extra__": Field(init=False),
+        },
+    )
+    container._cg_version = version
+    return container
+
+
 def add_custom_fields(
     cls: Type[T], model_name: str, fields: dict[str, CustomFieldSpec]
 ) -> Type[T]:
@@ -38,26 +235,23 @@ def add_custom_fields(
         A new model class extending cls with the custom field
     """
     name = model_name or f"{cls.__name__}WithCustomFields"
+    is_generated = issubclass(cls, GeneratedCommonGrantsBase)
+    version = _generated_version(cls) if is_generated else None
 
-    # Accumulate all field definitions
-    field_defs: dict[str, Any] = create_custom_field_schema(name=name, fields=fields)
+    field_defs: dict[str, Any] = create_custom_field_schema(
+        name=name, fields=fields, generated_version=version
+    )
 
-    class _CustomFieldsBase(NonNullOptionals, CommonGrantsBaseModel):
-        """Unregistered entries are kept in model_extra, validated as CustomField.
-
-        A registered entry's null reads as omitted.
-        """
-
-        model_config = ConfigDict(populate_by_name=True, extra="allow")
-
-        __pydantic_extra__: dict[str, CustomField] = Field(init=False)
+    container_base: type[CommonGrantsBaseModel] = (
+        _generated_container_for(version) if is_generated else _CustomFieldsBase
+    )
 
     # Create container with ALL accumulated field definitions,
     # this will be used when we recreate the base pydantic model with the
     # newly added custom fields in the return statement of this function
     CustomFieldsContainer = create_model(
         f"{name}CustomFields",
-        __base__=_CustomFieldsBase,
+        __base__=container_base,
         **field_defs,
     )
 
@@ -70,19 +264,26 @@ def add_custom_fields(
         __base__=cls,
         custom_fields=(
             custom_fields_type,
-            Field(default=None),
+            Field(default=None, exclude_if=is_none if is_generated else None),
         ),
     )
 
 
 def create_custom_field_schema(
-    name: str, fields: dict[str, CustomFieldSpec]
+    name: str,
+    fields: dict[str, CustomFieldSpec],
+    *,
+    generated_version: str | None = None,
 ) -> dict[str, Any]:
     """Generates the needed pydantic classes from a dict of their specs that will get added to a new container.
 
     Args:
         name: The base pydantic class that will have custom fields added to it
         fields: Dict mapping field keys to CustomFieldSpec objects containing the shapes(schemas) of the custom fields to be added
+        generated_version: Build entries for the TypeSpec-generated models of this
+            version tag (e.g. ``"v0_5_0"``): they serialize by wire alias, omit
+            ``None`` optionals, ignore unknown keys and reject other versions'
+            instances. ``None`` builds hand-written entries.
 
 
     For each entry in the received dict the function loops through and performs the following operations
@@ -136,6 +337,11 @@ def create_custom_field_schema(
         and ultimately attached to a base model via `add_custom_fields`.
     """
     field_defs: dict[str, Any] = {}
+    generated = generated_version is not None
+    exclude_if = is_none if generated else None
+    field_base: type[CustomField] = (
+        _generated_custom_field_for(generated_version) if generated else CustomField
+    )
     for key, field in fields.items():
         py_attr = snake(key)
 
@@ -150,7 +356,7 @@ def create_custom_field_schema(
 
         CustomFieldForAttr = create_model(
             _create_model_name(name=name, key=key),
-            __base__=CustomField,
+            __base__=field_base,
             # pin expected type
             field_type=(
                 CustomFieldType,
@@ -158,7 +364,10 @@ def create_custom_field_schema(
             ),
             # pin name and description from spec
             name=(str, Field(default=field.name or key)),
-            description=(Optional[str], Field(default=field.description or None)),
+            description=(
+                Optional[str],
+                Field(default=field.description or None, exclude_if=exclude_if),
+            ),
             # typed value (Optional[...] to allow missing)
             value=(optional_value_type, None),
         )
@@ -166,7 +375,7 @@ def create_custom_field_schema(
         # Add this field's definition to the accumulator
         field_defs[py_attr] = (
             Optional[CustomFieldForAttr],
-            Field(default=None, alias=key),
+            Field(default=None, alias=key, exclude_if=exclude_if),
         )
 
     return field_defs
