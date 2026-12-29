@@ -14,8 +14,10 @@ import type {
   PluginMeta,
   PluginRoutes,
   TransformResult,
+  TransformSlotName,
+  TransformOnlySchemaInput,
 } from "./types.js";
-import { EXTENSIBLE_SCHEMA_MAP, TransformError } from "./types.js";
+import { EXTENSIBLE_SCHEMA_MAP, TRANSFORM_SLOT_NAMES, TransformError } from "./types.js";
 import { withCustomFields, type WithCustomFieldsResult } from "./with-custom-fields.js";
 import { buildTransforms } from "./transforms.js";
 import { validateRoutes } from "./custom-filters.js";
@@ -23,19 +25,31 @@ import { buildClientForPlugin } from "../client/resources/builder.js";
 import type { BuiltClient } from "../client/resources/builder.js";
 import type { ClientConfig } from "../client/config.js";
 import type { AuthMethod } from "../client/auth.js";
+import type { ProtocolVersion } from "../migrations/types.js";
 
 // ############################################################################
 // Public types - PluginSchemasInput, DefinePluginOptions, Plugin
 // ############################################################################
 
 /**
- * Per-object schemas input keyed by extensible model name.
+ * Per-object schemas input keyed by model name.
  *
- * Plugin authors populate this with hand-written or `buildTransforms()`-generated
- * `toCommon` / `fromCommon` callables, an optional `sourceSchema`, and optional
- * `customFields` specs. Passed as `DefinePluginOptions.schemas`.
+ * Extensible models (`ExtensibleSchemaName`) take hand-written or
+ * `buildTransforms()`-generated `toCommon` / `fromCommon` callables, an optional
+ * `sourceSchema`, and optional `customFields` specs. Transform-only slots
+ * (`TransformSlotName`) take a `TransformOnlySchemaInput`. Passed as
+ * `DefinePluginOptions.schemas`.
  */
-export type PluginSchemasInput = Partial<Record<ExtensibleSchemaName, SchemaInput>>;
+export type PluginSchemasInput = Partial<Record<ExtensibleSchemaName, SchemaInput>> &
+  Partial<Record<TransformSlotName, TransformOnlySchemaInput>>;
+
+/**
+ * Maps any key of `T` outside the known slot names to `never`, rejecting it at
+ * compile time. Index-signature inputs pass through so wide records still compile.
+ */
+type NoUnknownSlots<T> = string extends keyof T
+  ? T
+  : T & Record<Exclude<keyof T, keyof PluginSchemasInput>, never>;
 
 /**
  * Options for `definePlugin()`.
@@ -52,8 +66,16 @@ export interface DefinePluginOptions<T extends PluginSchemasInput = PluginSchema
   /** Optional plugin identity and capability declaration. */
   meta?: PluginMeta;
   /**
+   * Protocol version the plugin is bound to (ADR 0033). Mirrored onto
+   * `meta.protocolVersion` when `meta` is supplied; `meta` is never created
+   * for it. May instead be given as `meta.protocolVersion`.
+   */
+  protocolVersion?: ProtocolVersion;
+  /**
    * Per-object input — `sourceSchema`, `customFields` specs, declarative
    * `mappings`, and `toCommon` / `fromCommon` callables — for each extensible model.
+   * Transform-only slots (`Organization`, `Competition`) instead take a
+   * `TransformOnlySchemaInput` with an author-supplied `commonSchema`.
    *
    * `definePlugin()` compiles this into runtime schemas: `commonSchema` is built via
    * `withCustomFields()` when `customFields` are declared; `toCommon` / `fromCommon`
@@ -93,8 +115,10 @@ export interface DefinePluginOptions<T extends PluginSchemasInput = PluginSchema
  * Configuration object returned by `definePlugin()`.
  *
  * - `schemas` — per-object compiled output: `commonSchema` (extended Zod schema),
- *   `sourceSchema`, `toCommon`, and `fromCommon` for each extensible model
+ *   `sourceSchema`, `toCommon`, and `fromCommon` for each extensible model, plus
+ *   each declared transform-only slot (`Organization`, `Competition`)
  * - `meta` — plugin identity passed through from options
+ * - `protocolVersion`: the protocol version the plugin is bound to, if declared
  * - `routes` — route-keyed custom filter declarations; when defined `as const`, the
  *   literal `filterType` values are preserved so that `TypedConsumerFilters`
  *   can narrow call-site filter keys, operators, and value shapes.
@@ -109,6 +133,8 @@ export interface Plugin<
 > {
   schemas: PluginSchemas<T>;
   meta?: PluginMeta;
+  /** Protocol version the plugin is bound to, if declared. */
+  protocolVersion?: ProtocolVersion;
   /** Route-keyed custom filter declarations, passed through unchanged from `DefinePluginOptions.routes`. */
   routes?: TRoutes;
   /**
@@ -118,6 +144,17 @@ export interface Plugin<
    */
   getClient(config?: ClientConfig & { auth?: AuthMethod }): BuiltClient<T, TRoutes>;
 }
+
+/**
+ * Narrows `protocolVersion` on a `definePlugin()` result to the literal version
+ * passed in, so `withMigration()` can tell which end of a step the plugin is at.
+ * Adds nothing when no version is passed, since one may still come from `meta`.
+ */
+export type PluginProtocolVersion<V extends ProtocolVersion | undefined> = [V] extends [
+  ProtocolVersion,
+]
+  ? { protocolVersion: V }
+  : unknown;
 
 // ############################################################################
 // Internal helper - wrapWithSchemaValidation
@@ -164,9 +201,11 @@ function wrapWithSchemaValidation<TIn, TOut>(
  * `withCustomFields()` to produce a typed `commonSchema`; otherwise the base
  * schema passes through unchanged. The per-object result is wrapped under
  * `.commonSchema` alongside any `sourceSchema`, `toCommon`, and `fromCommon` provided.
+ * Declared transform-only slots are then compiled from their author-supplied
+ * `commonSchema` and `sourceSchema`, with both transform outputs validated.
  *
- * @param options - Options containing `schemas` (per-object input) and optional `meta`
- * @returns A `Plugin` with `.schemas` and optional `.meta`
+ * @param options - Options containing `schemas` (per-object input), optional `meta`, and optional `protocolVersion`
+ * @returns A `Plugin` with `.schemas`, optional `.meta`, and optional `.protocolVersion` (typed as the literal version passed in)
  *
  * @example
  * ```typescript
@@ -192,8 +231,27 @@ function wrapWithSchemaValidation<TIn, TOut>(
 export function definePlugin<
   const T extends PluginSchemasInput,
   const TRoutes extends PluginRoutes = PluginRoutes,
->(options: DefinePluginOptions<T> & { routes?: TRoutes }): Plugin<T, TRoutes> {
+  const V extends ProtocolVersion | undefined = undefined,
+>(
+  options: Omit<DefinePluginOptions<T>, "protocolVersion"> & {
+    schemas?: NoUnknownSlots<T>;
+    routes?: TRoutes;
+    protocolVersion?: V;
+  }
+): Plugin<T, TRoutes> & PluginProtocolVersion<V> {
   const { meta, schemas: schemasInput, routes } = options;
+
+  if (
+    options.protocolVersion !== undefined &&
+    meta?.protocolVersion !== undefined &&
+    options.protocolVersion !== meta.protocolVersion
+  ) {
+    throw new Error(
+      `definePlugin: protocolVersion "${options.protocolVersion}" conflicts with ` +
+        `meta.protocolVersion "${meta.protocolVersion}".`
+    );
+  }
+  const protocolVersion = options.protocolVersion ?? meta?.protocolVersion;
 
   // Runtime backstop for plain-JS authors: a misspelled route or an invalid
   // filter registration throws here, at the definition site.
@@ -285,18 +343,50 @@ export function definePlugin<
     };
   }
 
+  // Transform-only slots have no base schema, so only declared entries are compiled.
+  for (const name of TRANSFORM_SLOT_NAMES) {
+    const entry = schemasInput?.[name];
+    if (entry === undefined) continue;
+    // Runtime backstop for plain-JS authors; the input type already enforces this shape.
+    if (
+      entry.customFields !== undefined ||
+      entry.mappings !== undefined ||
+      entry.sourceSchema === undefined ||
+      entry.commonSchema === undefined ||
+      typeof entry.toCommon !== "function" ||
+      typeof entry.fromCommon !== "function"
+    ) {
+      throw new Error(
+        `definePlugin: ${name} is a transform-only slot. ` +
+          `Provide sourceSchema, commonSchema, toCommon, and fromCommon, without customFields or mappings.`
+      );
+    }
+    const { sourceSchema, commonSchema } = entry;
+    schemas[name] = {
+      commonSchema,
+      sourceSchema,
+      toCommon: wrapWithSchemaValidation(entry.toCommon, commonSchema),
+      fromCommon: wrapWithSchemaValidation(entry.fromCommon, sourceSchema),
+    };
+  }
+
   // Cast is safe — the runtime loop mirrors the PluginSchemas<T> mapped type,
   // but TypeScript can't verify that from the dynamic Object.entries() iteration.
   // The second generic TRoutes preserves the literal routes type from `as const` calls.
   const plugin = {
     schemas,
-    meta,
+    // Copy rather than mutate so the caller's meta object stays unchanged.
+    meta:
+      meta && protocolVersion !== undefined && meta.protocolVersion === undefined
+        ? { ...meta, protocolVersion }
+        : meta,
+    protocolVersion,
     routes,
     getClient(config?: ClientConfig & { auth?: AuthMethod }) {
       return buildClientForPlugin(plugin, config);
     },
   } as Plugin<T, TRoutes>;
-  return plugin;
+  return plugin as Plugin<T, TRoutes> & PluginProtocolVersion<V>;
 }
 
 // ############################################################################
@@ -361,6 +451,30 @@ type ExtractSourceType<
     : unknown
   : unknown;
 
+/** Compiled `plugin.schemas`: every extensible model plus each declared transform-only slot. */
+type PluginSchemas<T extends PluginSchemasInput> = ExtensibleSchemas<T> & TransformSlotSchemas<T>;
+
+/** Reads the output type of the Zod schema stored at `T[K][P]`, or `unknown`. */
+type SlotSchemaType<T, K extends keyof T, P extends "sourceSchema" | "commonSchema"> =
+  NonNullable<T[K]> extends { [Q in P]: z.ZodType<infer O> } ? O : unknown;
+
+/**
+ * Maps each declared transform-only slot to its compiled output. Key remapping
+ * over `keyof T` keeps undeclared slots off the type entirely.
+ */
+type TransformSlotSchemas<T extends PluginSchemasInput> = {
+  [K in keyof T as K extends TransformSlotName ? K : never]: {
+    commonSchema: NonNullable<T[K]> extends { commonSchema: infer S } ? S : never;
+    sourceSchema: NonNullable<T[K]> extends { sourceSchema: infer S } ? S : never;
+    toCommon: (
+      source: SlotSchemaType<T, K, "sourceSchema">
+    ) => TransformResult<SlotSchemaType<T, K, "commonSchema">>;
+    fromCommon: (
+      common: SlotSchemaType<T, K, "commonSchema">
+    ) => TransformResult<SlotSchemaType<T, K, "sourceSchema">>;
+  };
+};
+
 /**
  * Maps each extensible model to its compiled per-object output.
  *
@@ -369,7 +483,7 @@ type ExtractSourceType<
  * (no transforms configured) they are absent. `customFields` and `mappings`
  * are kept for consumer inspection regardless of which path was used.
  */
-type PluginSchemas<T extends PluginSchemasInput> = {
+type ExtensibleSchemas<T extends PluginSchemasInput> = {
   [K in ExtensibleSchemaName]: EntryHasTransforms<K, T> extends true
     ? {
         commonSchema: ResolveCommonSchema<K, T>;

@@ -3,7 +3,15 @@
 from .auth import Auth
 from .client import BaseClient, Client
 from .config import Config
-from .exceptions import APIError, VersionError, VersionMismatchError
+from .exceptions import (
+    APIError,
+    VersionConflictError,
+    VersionError,
+    VersionMalformedError,
+    VersionMismatchError,
+    VersionRetiredError,
+    VersionUnsupportedError,
+)
 from .results import ListResult, ParseFailure, SearchResult, parse_batch
 
 __all__ = [
@@ -15,7 +23,11 @@ __all__ = [
     "ListResult",
     "ParseFailure",
     "SearchResult",
+    "VersionConflictError",
     "VersionError",
+    "VersionMalformedError",
     "VersionMismatchError",
+    "VersionRetiredError",
+    "VersionUnsupportedError",
     "parse_batch",
 ]
