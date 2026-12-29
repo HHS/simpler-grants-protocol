@@ -52,7 +52,7 @@ type ShortVersion = SupportedVersion extends `${infer Short}.0` ? Short : never;
 export const SUPPORTED_VERSIONS = Object.keys(VERSION_SCHEMAS) as readonly SupportedVersion[];
 
 /**
- * The newest supported version, used when none is given.
+ * The newest supported version, whose schemas an unpinned client reads responses with.
  *
  * @experimental May change in any minor release.
  */
@@ -60,30 +60,39 @@ export const LATEST_VERSION = "0.6.0" satisfies SupportedVersion;
 
 /**
  * The supported version an input resolves to, e.g. `"0.5"` or `"0.5.3"` to `"0.5.0"`.
+ * `null`, for an unpinned client, stays `null`.
  *
  * @experimental May change in any minor release.
  */
-export type ResolvedVersion<V extends ProtocolVersionInput> =
-  V extends `${infer Major}.${infer Minor}.${string}` ? `${Major}.${Minor}.0` : `${V}.0`;
+export type ResolvedVersion<V extends ProtocolVersionInput | null> = V extends string
+  ? V extends `${infer Major}.${infer Minor}.${string}`
+    ? `${Major}.${Minor}.0`
+    : `${V}.0`
+  : null;
 
-type SchemasFor<V extends ProtocolVersionInput> = (typeof VERSION_SCHEMAS)[ResolvedVersion<V> &
+/** The schemas for version `V`; an unpinned client (`null`) reads with the latest. */
+type SchemasFor<V extends ProtocolVersionInput | null> = (typeof VERSION_SCHEMAS)[(V extends null
+  ? typeof LATEST_VERSION
+  : ResolvedVersion<V>) &
   SupportedVersion];
 
 /**
- * The opportunity type returned by `list()` and `search()` at version `V`.
+ * The opportunity type returned by `list()` and `search()` at version `V`, or at
+ * the latest version when `V` is `null`.
  *
  * @experimental May change in any minor release.
  */
-export type OpportunityBaseFor<V extends ProtocolVersionInput> = z.infer<
+export type OpportunityBaseFor<V extends ProtocolVersionInput | null> = z.infer<
   SchemasFor<V>["OpportunityBaseSchema"]
 >;
 
 /**
- * The opportunity type returned by `get()` at version `V`.
+ * The opportunity type returned by `get()` at version `V`, or at the latest
+ * version when `V` is `null`.
  *
  * @experimental May change in any minor release.
  */
-export type OpportunityDetailsFor<V extends ProtocolVersionInput> = z.infer<
+export type OpportunityDetailsFor<V extends ProtocolVersionInput | null> = z.infer<
   SchemasFor<V>["OpportunityDetailsSchema"]
 >;
 

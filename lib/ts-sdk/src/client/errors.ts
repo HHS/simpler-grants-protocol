@@ -8,7 +8,11 @@
  *     ├── VersionConflictError     400 version.conflict
  *     └── VersionUnsupportedError  406 version.unsupported; adds requested, scope
  *         └── VersionRetiredError  406 version.retired; adds sunset
- * VersionMismatchError             client-side: served major.minor differs
+ * VersionMismatchError             client-side: served major.minor differs on a 2xx
+ *                                  response, or the CG-Version-Served value is
+ *                                  malformed or folded
+ * UnconfirmedVersionError          client-side: no CG-Version-Served on a 2xx response
+ * VersionNegotiationError          client-side: negotiate() found no overlapping version
  * ```
  */
 
@@ -38,12 +42,17 @@ export function withHttpStatus(body: unknown, status: number): unknown {
 // =============================================================================
 
 /**
- * Thrown when the API answers with a non-2xx status.
+ * Thrown when the API answers with a non-2xx status, or with a 2xx status and a
+ * body that isn't valid JSON.
  *
  * Branch on `status`; read `error` for the parsed `ErrorSchema` body when the
  * response carried one. A body that isn't a JSON error envelope, such as a
  * proxy's HTML page, leaves `error` undefined and puts the raw text (or the
  * status text) in `message`.
+ *
+ * For a 2xx response whose body isn't valid JSON, `status` is that 2xx status,
+ * `error` is undefined, and `message` names the status and `Content-Type` but
+ * never quotes the body, which could hold grant or applicant data.
  *
  * @example
  * ```ts
@@ -95,6 +104,30 @@ export class ApiError extends Error {
     const statusLine = detail ? `${response.status} ${detail}` : `${response.status}`;
     const message = context ? `${context}: ${statusLine}` : statusLine;
     return new ApiError(response.status, response.headers, error, message);
+  }
+}
+
+/**
+ * Parses a 2xx response body as JSON, throwing an `ApiError` when it isn't. The
+ * message never includes body text, which could hold grant or applicant data.
+ *
+ * @param response - The successful response; its body is consumed
+ * @param context - Message prefix, e.g. `"Failed to get opportunity 123"`
+ *
+ * @internal
+ */
+export async function parseJson(response: Response, context: string): Promise<unknown> {
+  // Read outside the try, so a failed read isn't reported as invalid JSON
+  const bytes = await response.arrayBuffer();
+  try {
+    // Strict decoding, so invalid UTF-8 fails instead of parsing with replacement characters
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  } catch {
+    const contentType = response.headers.get("content-type")?.trim();
+    const received = `HTTP ${response.status}${contentType ? `, Content-Type: ${contentType}` : ""}`;
+    const suffix = new TextDecoder().decode(bytes).trim() ? "" : ", got empty body";
+    const message = `${context}: expected JSON response (${received})${suffix}`;
+    throw new ApiError(response.status, response.headers, undefined, message);
   }
 }
 
@@ -242,15 +275,66 @@ export function createVersionError(
 // =============================================================================
 
 /**
- * Thrown when the API reports serving a different major or minor protocol version
- * than the client requested. A patch difference is allowed.
+ * Longer `CG-Version-Served` values are malformed.
+ *
+ * @internal
+ */
+export const MAX_SERVED_VERSION_LENGTH = 32;
+
+/**
+ * Thrown when a successful response was served at a different major or minor
+ * protocol version than the client requested. A patch difference is allowed.
+ * Also thrown when `CG-Version-Served` is malformed (not `MAJOR.MINOR.PATCH`
+ * with no leading zeros, or longer than 32 characters) or folds several values
+ * into one header. `served` holds the full value; the message cuts it to 32
+ * characters.
  */
 export class VersionMismatchError extends Error {
   constructor(
     public readonly requested: string,
     public readonly served: string
   ) {
-    super(`Requested protocol version ${requested} but the API served ${served}`);
+    const shown =
+      served.length > MAX_SERVED_VERSION_LENGTH
+        ? `${served.slice(0, MAX_SERVED_VERSION_LENGTH)}...`
+        : served;
+    super(`Requested protocol version ${requested} but the API served ${shown}`);
     this.name = "VersionMismatchError";
+  }
+}
+
+/**
+ * Thrown when a successful protocol response doesn't confirm the requested
+ * version with `CG-Version-Served` and `unconfirmedVersion` resolves to `"error"`.
+ */
+export class UnconfirmedVersionError extends Error {
+  constructor(public readonly requested: string) {
+    super(
+      `Requested protocol version ${requested} but the response has no CG-Version-Served ` +
+        `header, so the version it was served at is unconfirmed. Either the server predates ` +
+        `version negotiation, or this is a cross-origin response whose ` +
+        `Access-Control-Expose-Headers doesn't include CG-Version-Served. Request an earlier ` +
+        `version, or set unconfirmedVersion to "warn" or "allow" to read it anyway.`
+    );
+    this.name = "UnconfirmedVersionError";
+  }
+}
+
+/**
+ * Thrown by `negotiate()` when the API's discovery document lists no top-level
+ * version the SDK supports.
+ */
+export class VersionNegotiationError extends Error {
+  constructor(
+    /** The top-level versions the API lists */
+    public readonly serverVersions: readonly string[],
+    /** The versions the SDK supports */
+    public readonly supportedVersions: readonly string[]
+  ) {
+    super(
+      `Cannot negotiate a protocol version: the API lists ${serverVersions.join(", ")} ` +
+        `and the SDK supports ${supportedVersions.join(", ")}.`
+    );
+    this.name = "VersionNegotiationError";
   }
 }

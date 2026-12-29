@@ -12,6 +12,9 @@ rows).
 
 from __future__ import annotations
 
+import inspect
+import re
+
 import httpx
 from typing import Any, Generic, Optional, cast
 from uuid import UUID
@@ -23,7 +26,21 @@ from .auth import Auth
 from .awards import Awards
 from .config import Config
 from .response import SuccessResponse
-from .exceptions import VersionMismatchError, raise_api_error, version_error_for
+from .exceptions import (
+    UnconfirmedVersionError,
+    VersionMismatchError,
+    decode_json,
+    raise_api_error,
+    version_error_for,
+)
+from .lifecycle import (
+    is_served_version,
+    log_lifecycle,
+    logger,
+    read_lifecycle,
+    reported_base_url,
+    warn_unconfirmed,
+)
 from .opportunities import Opportunities
 from .pagination import pagination
 from .types import ItemsT
@@ -58,14 +75,27 @@ DISCOVERY_PATH = "/common-grants/versions"
 _VERSION_ERROR_DETAIL: TypeAdapter[VersionErrorDetail] = TypeAdapter(VersionErrorDetail)
 
 
+def _pathname(path: str) -> str:
+    return "/" + path.split("?")[0].strip("/")
+
+
 def _is_versioned_path(path: str) -> bool:
     """Whether ``CG-Version`` applies: protocol routes except discovery."""
-    pathname = "/" + path.split("?")[0].strip("/")
+    pathname = _pathname(path)
     return pathname.startswith(PROTOCOL_PREFIX) and pathname != DISCOVERY_PATH
 
 
 def _major_minor(version: str) -> str:
     return ".".join(version.strip().split(".")[:2])
+
+
+def _predates_served_header(version: str) -> bool:
+    """Whether ``version`` is before ``0.6.0``, the first to require ``CG-Version-Served``."""
+    match = re.match(r"\s*(\d+)\.(\d+)", version)
+    # An unparseable version can't be compared; treat it as legacy and warn
+    if not match:
+        return True
+    return int(match.group(1)) == 0 and int(match.group(2)) < 6
 
 
 def _raise_for_version_error(response: httpx.Response) -> None:
@@ -87,13 +117,13 @@ def _raise_for_version_error(response: httpx.Response) -> None:
 
 
 def _check_served_version(response: httpx.Response, requested: str) -> None:
-    """Raise when the served version's major or minor differs from the one sent."""
-    served = response.headers.get(VERSION_SERVED_HEADER)
-    # No header means an API older than v0.6.0 or an unconfirmed response;
-    # a blank one is treated the same, matching the TypeScript client
-    if served is None or not served.strip():
+    """Raise when ``CG-Version-Served`` isn't a single ``MAJOR.MINOR.PATCH`` or differs in major/minor."""
+    raw = response.headers.get(VERSION_SERVED_HEADER)
+    served = raw.strip() if raw is not None else ""
+    # A missing or blank header is left to _check_confirmed_version
+    if not served:
         return
-    if _major_minor(served) != _major_minor(requested):
+    if not is_served_version(served) or _major_minor(served) != _major_minor(requested):
         raise VersionMismatchError(requested, served)
 
 
@@ -154,24 +184,30 @@ class BaseClient:
 
         Raises:
             VersionError: If the API rejects the requested protocol version
-            VersionMismatchError: If the API serves a different major or minor
-                version than the one sent
+            VersionMismatchError: If a successful response is served at a different
+                major or minor version than the one sent
+            UnconfirmedVersionError: If a successful protocol response omits
+                ``CG-Version-Served`` and ``unconfirmed_version`` resolves to
+                ``"error"``
         """
         headers = self._headers(path, kwargs.pop("headers", None))
         response = self.http.post(self.url(path), headers=headers, **kwargs)
-        return self._check_version(response, headers)
+        return self._check_version(path, response, headers)
 
     def get(self, path: str, **kwargs) -> httpx.Response:
         """Wrapper around ``self.http.get`` that adds auth and version headers.
 
         Raises:
             VersionError: If the API rejects the requested protocol version
-            VersionMismatchError: If the API serves a different major or minor
-                version than the one sent
+            VersionMismatchError: If a successful response is served at a different
+                major or minor version than the one sent
+            UnconfirmedVersionError: If a successful protocol response omits
+                ``CG-Version-Served`` and ``unconfirmed_version`` resolves to
+                ``"error"``
         """
         headers = self._headers(path, kwargs.pop("headers", None))
         response = self.http.get(self.url(path), headers=headers, **kwargs)
-        return self._check_version(response, headers)
+        return self._check_version(path, response, headers)
 
     def _headers(self, path: str, extra: Any = None) -> httpx.Headers:
         """Auth headers, plus ``CG-Version`` on protocol routes when a version is set.
@@ -185,18 +221,70 @@ class BaseClient:
         return headers
 
     def _check_version(
-        self, response: httpx.Response, headers: httpx.Headers
+        self, path: str, response: httpx.Response, headers: httpx.Headers
     ) -> httpx.Response:
         """Apply version checks when the request carried ``CG-Version``.
 
-        Every other error response is returned unchanged.
+        ``CG-Version-Served`` is checked only on successful responses. An error
+        response that isn't a version error is returned unchanged. Then reports
+        lifecycle headers on protocol routes, unless a check raised.
         """
         sent_version = headers.get(VERSION_HEADER)
+        versioned = _is_versioned_path(path)
         # Only a request that named a version can be rejected for it
         if sent_version is not None:
             _raise_for_version_error(response)
-            _check_served_version(response, sent_version)
+            if response.is_success:
+                _check_served_version(response, sent_version)
+                if versioned:
+                    self._check_confirmed_version(response, sent_version)
+        # A response that failed a version check has raised by now and isn't reported
+        if versioned:
+            self._report_lifecycle(path, response, sent_version)
         return response
+
+    def _check_confirmed_version(
+        self, response: httpx.Response, requested: str
+    ) -> None:
+        """Apply ``unconfirmed_version`` to a 2xx response with no ``CG-Version-Served``."""
+        if (response.headers.get(VERSION_SERVED_HEADER) or "").strip():
+            return
+        policy = self.config.unconfirmed_version or (
+            "warn" if _predates_served_header(requested) else "error"
+        )
+        if policy == "error":
+            raise UnconfirmedVersionError(requested)
+        if policy == "warn":
+            warn_unconfirmed(reported_base_url(self.config.base_url), requested)
+
+    def _report_lifecycle(
+        self, path: str, response: httpx.Response, requested: Optional[str]
+    ) -> None:
+        """Pass lifecycle headers to ``on_version_lifecycle``, or log them by default."""
+        handler = self.config.on_version_lifecycle
+        if handler is False:
+            return
+        event = read_lifecycle(
+            response.headers,
+            base_url=reported_base_url(self.config.base_url),
+            path=_pathname(path),
+            status=response.status_code,
+            requested_version=requested,
+        )
+        if event is not None:
+            try:
+                result = (log_lifecycle if handler is None else handler)(event)
+            except Exception:
+                logger.exception("on_version_lifecycle callback failed")
+                return
+            if inspect.isawaitable(result):
+                # Close an unawaited coroutine so it doesn't warn "never awaited"
+                if inspect.iscoroutine(result):
+                    result.close()
+                logger.warning(
+                    "on_version_lifecycle returned an awaitable; "
+                    "the sync client does not await callbacks"
+                )
 
     def get_item(
         self,
@@ -211,7 +299,7 @@ class BaseClient:
         try:
             api_response = self.get(f"{path}/{item_id}")
             api_response.raise_for_status()
-            result = SuccessResponse.model_validate(api_response.json())
+            result = SuccessResponse.model_validate(decode_json(api_response))
 
         except httpx.HTTPError as e:
             raise_api_error(e)
@@ -228,7 +316,7 @@ class BaseClient:
             (a 404 means it serves a single version it doesn't advertise).
 
         Raises:
-            APIError: If the API request fails
+            APIError: If the API request fails, or a 2xx body isn't JSON
             ValidationError: If the response doesn't match the discovery model
         """
         try:
@@ -236,7 +324,7 @@ class BaseClient:
             if api_response.status_code == 404:
                 return None
             api_response.raise_for_status()
-            result = SuccessResponse.model_validate(api_response.json())
+            result = SuccessResponse.model_validate(decode_json(api_response))
 
         except httpx.HTTPError as e:
             raise_api_error(e)
@@ -268,7 +356,7 @@ class BaseClient:
                 request_params.update(params)
             api_response = self.get(path, params=request_params)
             api_response.raise_for_status()
-            result_dict = Paginated[dict].model_validate(api_response.json())
+            result_dict = Paginated[dict].model_validate(decode_json(api_response))
             result = cast(Paginated[ItemsT], result_dict)
 
         except httpx.HTTPError as e:
@@ -313,7 +401,7 @@ class BaseClient:
             # Validate into Filtered so the server's sortInfo/filterInfo (incl.
             # filterInfo.errors) survive instead of being dropped.
             # Filtered IS-A Paginated, so the existing cast still holds.
-            result_dict = Filtered[dict, dict].model_validate(api_response.json())
+            result_dict = Filtered[dict, dict].model_validate(decode_json(api_response))
             result = cast(Paginated[ItemsT], result_dict)
 
         except httpx.HTTPError as e:

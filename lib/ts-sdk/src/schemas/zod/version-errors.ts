@@ -32,8 +32,12 @@ const VersionErrorDetailBase = z.object({
   /** The version the route you called serves when a request doesn't name one */
   defaultVersion: ProtocolVersionSchema,
 
-  /** URL of the API's version discovery route, if it publishes one */
-  discovery: z.string().optional(),
+  /** URL of the API's version discovery route, if it publishes one; `null` reads as omitted */
+  discovery: z
+    .string()
+    .nullish()
+    .transform(url => url ?? undefined)
+    .optional(),
 });
 
 // ############################################################################

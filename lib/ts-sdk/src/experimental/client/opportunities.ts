@@ -14,7 +14,7 @@ import {
 } from "../../schemas/index.js";
 import { classifyFilters } from "../../extensions/custom-filters.js";
 import type { OppSearchRequest } from "../../types.js";
-import { ApiError } from "../../client/errors.js";
+import { ApiError, parseJson } from "../../client/errors.js";
 
 const BASE_PATH = "/common-grants/opportunities";
 
@@ -60,7 +60,7 @@ export class VersionedOpportunities<TBase, TDetails> {
   /**
    * Get an opportunity by ID, parsed with the version's details schema.
    *
-   * @throws {ApiError} If the API answers with a non-2xx status
+   * @throws {ApiError} If the API answers with a non-2xx status or a body that isn't JSON
    * @throws {ZodError} If the response does not parse
    */
   async get(id: string, options?: { signal?: AbortSignal }): Promise<TDetails> {
@@ -68,13 +68,14 @@ export class VersionedOpportunities<TBase, TDetails> {
     if (!response.ok) {
       throw await ApiError.fromResponse(response, `Failed to get opportunity ${id}`);
     }
-    return OkSchema(this.detailsSchema).parse(await response.json()).data as TDetails;
+    const json = await parseJson(response, `Failed to get opportunity ${id}`);
+    return OkSchema(this.detailsSchema).parse(json).data as TDetails;
   }
 
   /**
    * List opportunities, auto-paginating unless `page` is set.
    *
-   * @throws {ApiError} If the API answers with a non-2xx status
+   * @throws {ApiError} If the API answers with a non-2xx status or a body that isn't JSON
    */
   async list(options?: VersionedListOptions): Promise<ListResult<TBase>> {
     if (options?.page === undefined) {
@@ -87,7 +88,8 @@ export class VersionedOpportunities<TBase, TDetails> {
     if (!response.ok) {
       throw await ApiError.fromResponse(response, `Failed to list opportunities`);
     }
-    const envelope = PaginatedSchema(z.unknown()).parse(await response.json());
+    const json = await parseJson(response, `Failed to list opportunities`);
+    const envelope = PaginatedSchema(z.unknown()).parse(json);
     const { items, errors } = parseBatch(this.baseSchema, envelope.items, options.onParseError);
     return { ...envelope, items, errors };
   }
@@ -96,7 +98,7 @@ export class VersionedOpportunities<TBase, TDetails> {
    * Search opportunities, auto-paginating unless `page` is set.
    *
    * @throws {FilterError} If a filter value is invalid (before any request)
-   * @throws {ApiError} If the API answers with a non-2xx status
+   * @throws {ApiError} If the API answers with a non-2xx status or a body that isn't JSON
    */
   async search(options?: VersionedSearchOptions): Promise<SearchResult<TBase>> {
     const { query, filters, ...fetchOptions } = options ?? {};
@@ -123,7 +125,8 @@ export class VersionedOpportunities<TBase, TDetails> {
     if (!response.ok) {
       throw await ApiError.fromResponse(response, `Failed to search opportunities`);
     }
-    const envelope = FilteredSchema(z.unknown(), OppFiltersSchema).parse(await response.json());
+    const json = await parseJson(response, `Failed to search opportunities`);
+    const envelope = FilteredSchema(z.unknown(), OppFiltersSchema).parse(json);
     const { items, errors } = parseBatch(this.baseSchema, envelope.items, onParseError);
     return { ...envelope, items, errors } as unknown as SearchResult<TBase>;
   }

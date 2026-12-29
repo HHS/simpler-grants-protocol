@@ -266,6 +266,19 @@ function extractParams(pattern: string | RegExp, pathname: string): Record<strin
  * afterAll(() => server.close());
  */
 export function setupServer(...handlers: HttpHandler[]) {
+  return createServer(false, handlers);
+}
+
+/**
+ * Like `setupServer`, but answers like an ADR 0032 server: a response to a
+ * request carrying `CG-Version` echoes it in `CG-Version-Served` unless the
+ * handler set that header itself.
+ */
+export function setupConfirmingServer(...handlers: HttpHandler[]) {
+  return createServer(true, handlers);
+}
+
+function createServer(confirmVersions: boolean, handlers: HttpHandler[]) {
   let currentHandlers: HttpHandler[] = [...handlers];
   let isListening = false;
 
@@ -311,7 +324,12 @@ export function setupServer(...handlers: HttpHandler[]) {
       request,
     };
 
-    return match.handler.handler(requestInfo);
+    const response = await match.handler.handler(requestInfo);
+    const requested = request.headers.get("CG-Version");
+    if (confirmVersions && requested !== null && !response.headers.has("CG-Version-Served")) {
+      response.headers.set("CG-Version-Served", requested);
+    }
+    return response;
   };
 
   return {

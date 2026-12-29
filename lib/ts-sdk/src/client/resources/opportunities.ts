@@ -27,7 +27,7 @@ import type { CustomFilterType, PluginRoutes } from "../../extensions/types.js";
 import { parseBatch } from "../results.js";
 import type { ListResult, OnParseError, SearchResult } from "../results.js";
 import { Resource } from "./base.js";
-import { ApiError } from "../errors.js";
+import { ApiError, parseJson } from "../errors.js";
 
 // =============================================================================
 // Schema type constraint
@@ -248,7 +248,7 @@ export class Opportunities<
       throw await ApiError.fromResponse(response, `Failed to get opportunity ${id}`);
     }
 
-    const json = await response.json();
+    const json = await parseJson(response, `Failed to get opportunity ${id}`);
     const result = OkSchema(schema).parse(json) as { data: z.infer<S> };
 
     return result.data;
@@ -303,7 +303,7 @@ export class Opportunities<
         throw await ApiError.fromResponse(response, `Failed to list opportunities`);
       }
 
-      const json = await response.json();
+      const json = await parseJson(response, `Failed to list opportunities`);
       // Validate the envelope with raw rows, then partition rows individually.
       const envelope = PaginatedSchema(z.unknown()).parse(json);
       const { items, errors } = parseBatch(
@@ -475,7 +475,7 @@ export class Opportunities<
       throw await ApiError.fromResponse(response, `Failed to search opportunities`);
     }
 
-    const json = await response.json();
+    const json = await parseJson(response, `Failed to search opportunities`);
     // Validate the envelope with raw rows, then partition rows individually.
     // filterInfo passes through exactly as the server returned it.
     const envelope = FilteredSchema(z.unknown(), OppFiltersSchema).parse(json);

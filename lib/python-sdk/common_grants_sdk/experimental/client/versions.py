@@ -37,16 +37,14 @@ _BY_MAJOR_MINOR = {".".join(v.split(".")[:2]): v for v in VERSIONS}
 _VERSION_FORMAT = re.compile(r"(\d+\.\d+)(\.\d+)?")
 
 
-def resolve_version(version: str | None) -> str:
-    """The canonical supported version for ``version`` (latest when None).
+def resolve_version(version: str) -> str:
+    """The canonical supported version for ``version``.
 
     Matches on major.minor, so ``"0.5"`` and ``"0.5.0"`` both give ``"0.5.0"``.
 
     Raises:
         ValueError: If ``version`` isn't a supported protocol version.
     """
-    if version is None:
-        return LATEST_VERSION
     match = _VERSION_FORMAT.fullmatch(version.strip())
     resolved = _BY_MAJOR_MINOR.get(match.group(1)) if match else None
     if resolved is None:

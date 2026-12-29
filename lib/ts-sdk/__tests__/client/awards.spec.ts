@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, expectTypeOf, it } from "vitest";
 import { z } from "zod";
 import {
+  ApiError,
   Auth,
   BatchParseError,
   Client,
@@ -99,7 +100,9 @@ describe("Awards", () => {
     await expect(client.awards.get(NOT_FOUND_ID)).rejects.toThrow("404");
     await expect(client.awards.get(MALFORMED_ID)).rejects.toThrow();
     await expect(client.awards.get(MALFORMED_ENVELOPE_ID)).rejects.toThrow();
-    await expect(client.awards.get(INVALID_JSON_ID)).rejects.toThrow();
+    const invalidJson = await client.awards.get(INVALID_JSON_ID).catch((e: unknown) => e);
+    expect(invalidJson).toBeInstanceOf(ApiError);
+    expect(invalidJson).toMatchObject({ status: 200, error: undefined });
   });
 
   it("auto-paginates with client limits while explicit pages preserve their envelope", async () => {

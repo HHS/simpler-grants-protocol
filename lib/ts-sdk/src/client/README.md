@@ -73,12 +73,14 @@ const client = new Client({
   pageSize: 100, // Optional: default page size (default: 100)
   maxItems: 1000, // Optional: max items for auto-pagination (default: 1000)
   version: "0.6.0", // Optional: protocol version to request (default: the API's default)
+  unconfirmedVersion: "warn", // Optional: "error" | "warn" | "allow" (see Protocol versions)
+  onVersionLifecycle: event => {}, // Optional: deprecation and sunset signals; null silences them
 });
 ```
 
 #### Environment variables <!-- omit in toc -->
 
-Every config value except `auth` can be set via an environment variable. Explicit constructor values take precedence over environment variables.
+The config values in this table can be set via environment variables. Explicit constructor values take precedence over environment variables.
 
 | Config     | Environment Variable      | Default    |
 | ---------- | ------------------------- | ---------- |
@@ -325,6 +327,8 @@ const results = await client.opportunities.search({
 
 Every resource method throws an `ApiError` when the API answers with a non-2xx status. It carries the `status`, the response `headers`, and `error`, the parsed [error body](../schemas/README.md#generic-response-schemas) when the response matched `ErrorSchema`. When `error` is present, `err.error.status` is always the HTTP status of the response, even when the body's own `status` is missing or different. A body that isn't a JSON error envelope, such as a proxy's HTML page, leaves `error` undefined and puts the raw text, or the status text, in `message`.
 
+They also throw an `ApiError` when a 2xx response's body isn't valid JSON, such as a sign-in page or an empty body. Its `status` is the 2xx status, `error` is undefined, and `message` names the status and `Content-Type` but never includes the body. On a client pinned to `0.6.0` or later, the version check runs first, so a 2xx page without `CG-Version-Served` throws an `UnconfirmedVersionError` instead, unless `unconfirmedVersion` is `"warn"` or `"allow"` (see [Protocol versions](#protocol-versions)). A 2xx JSON body that doesn't match the schema throws a `ZodError` from `get()` and from `list()`/`search()` with `page` set; in `list()` and `search()`, individual rows that don't parse go to `errors` by default.
+
 ```ts
 import { ApiError } from "@common-grants/sdk/client";
 
@@ -347,6 +351,7 @@ Set `version` to pin the protocol version the API serves. The client then sends 
 ```ts
 import {
   Client,
+  UnconfirmedVersionError,
   VersionError,
   VersionMismatchError,
   VersionUnsupportedError,
@@ -363,6 +368,9 @@ try {
   } else if (err instanceof VersionError) {
     // Malformed or conflicting header. Branch on err.code; requested is on VersionMalformedError.
     console.log(err.code, err.supported, err.defaultVersion);
+  } else if (err instanceof UnconfirmedVersionError) {
+    // The API didn't confirm the version with CG-Version-Served.
+    console.log(err.requested);
   } else if (err instanceof VersionMismatchError) {
     // The API answered with a different major or minor version.
     console.log(err.requested, err.served);
@@ -370,11 +378,16 @@ try {
 }
 ```
 
-The client checks the `CG-Version-Served` response header on every response to a request that sent `CG-Version`:
+The client checks the `CG-Version-Served` response header on every successful response to a request that sent `CG-Version`. An error response is never checked: version errors throw a `VersionError`, and for any other error resource methods throw an `ApiError` with the real status while the low-level methods return the response.
 
 - A patch difference (`0.6.0` requested, `0.6.2` served) is accepted.
-- A different major or minor version throws a `VersionMismatchError`.
-- A missing header is accepted, so APIs older than v0.6.0 keep working. Such a response is unconfirmed: don't assume it was served in the version you asked for.
+- A different major or minor version throws a `VersionMismatchError`, as does a malformed value (one that isn't `MAJOR.MINOR.PATCH` with no leading zeros, such as `0.6.01`, or is longer than 32 characters) or several values folded into one header (`0.6.0, 0.6.1`).
+- A missing or blank header on a successful response to a `/common-grants/` route leaves the version unconfirmed. `unconfirmedVersion` decides what happens:
+  - `"error"` throws `UnconfirmedVersionError`. This is the default from `0.6.0`.
+  - `"warn"` logs one warning per base URL and version, then reads the response. This is the default before `0.6.0`, because APIs for those versions predate the header.
+  - `"allow"` reads the response silently.
+
+  A cross-origin browser request can also hide the header: the API must list `CG-Version-Served` in `Access-Control-Expose-Headers`.
 
 When the API rejects the requested version, the client throws a `VersionError` subclass:
 
@@ -387,7 +400,20 @@ When the API rejects the requested version, the client throws a `VersionError` s
 
 Every `VersionError` is an `ApiError` and also has `code`, `detail`, `supported`, `defaultVersion`, and `discovery` when the API publishes one. The extra fields in the table live only on the subclasses (`VersionMalformedError`, `VersionUnsupportedError`, `VersionRetiredError`), so read them after an `instanceof` check on the subclass, or from `detail` after checking `detail.code`; narrowing `err.code` doesn't narrow the class. `VersionRetiredError` extends `VersionUnsupportedError`, so one check covers both: retry with a version from `supported`.
 
-To see which versions the API serves before pinning one, call `getVersions()`. It reads `GET /common-grants/versions` and returns the parsed [discovery document](../schemas/README.md#version-discovery), or `null` when the API doesn't publish one (a 404 means it serves a single version it doesn't advertise).
+When a protocol response carries `Deprecation`, `Sunset`, or a `Link` with the `deprecation`, `sunset`, `successor-version`, or `version-history` relation, the client builds a `VersionLifecycleEvent` with the parsed dates and link targets and passes it to `onVersionLifecycle`. The callback may be async; a thrown error or rejected promise is logged and never fails the request. Without a callback, it logs one warning per base URL, served version, and actionable signal (`deprecation`, `sunset`, or `successor-version`), so paginated calls don't repeat it; a `version-history` link alone reaches only a configured callback. Pass `onVersionLifecycle: null` to turn that off. Lifecycle headers are reported for successful responses that pass the version checks above and for error responses other than version errors.
+
+```ts
+const client = new Client({
+  baseUrl: "https://api.example.org",
+  version: "0.5.0",
+  onVersionLifecycle: event => {
+    metrics.increment("cg.version.deprecated", { version: event.servedVersion });
+    console.log(event.signals, event.sunset?.date, event.links["successor-version"]);
+  },
+});
+```
+
+To see which versions the API serves before pinning one, call `getVersions()`. It reads `GET /common-grants/versions` and returns the parsed [discovery document](../schemas/README.md#version-discovery), or `null` when the API doesn't publish one (a 404 means it serves a single version it doesn't advertise). Any other error status, or a 2xx body that isn't JSON, throws an `ApiError`.
 
 ```ts
 const discovery = await client.getVersions();
@@ -416,15 +442,39 @@ const found = await client.opportunities.search({ query: "education" });
 const latest = await client.forVersion("0.6.0").opportunities.get(opp.id); // typed as v0.6 OpportunityDetails
 ```
 
-- `protocolVersion` accepts `"0.4"`, `"0.5"`, or `"0.6"`, with or without a patch (`"0.5"` and `"0.5.0"` match the same version). It defaults to the latest supported version, `0.6.0`, and does not read `CG_API_VERSION`.
-- The client sends the version as `CG-Version` (normalized to `MAJOR.MINOR.0`, also exposed as `client.protocolVersion`) and parses with the matching [experimental schemas](../schemas/README.md#experimental-versioned-opportunity-schemas). Return types follow the version you pass.
-- `client.forVersion(version)` returns a client for another version with the same config and auth, and leaves the original unchanged.
-- An unsupported version throws at construction or from `forVersion`, listing the supported ones. Version errors and `VersionMismatchError` behave as described above.
+- `protocolVersion` accepts `"0.4"`, `"0.5"`, or `"0.6"`, with or without a patch (`"0.5"` and `"0.5.0"` match the same version). `CG_API_VERSION` is not read.
+- With a `protocolVersion`, the client sends it as `CG-Version` (normalized to `MAJOR.MINOR.0`, also exposed as `client.protocolVersion`) and parses with the matching [experimental schemas](../schemas/README.md#experimental-versioned-opportunity-schemas). Return types follow the version you pass.
+- Without a `protocolVersion`, the client is unpinned: it sends no `CG-Version`, `client.protocolVersion` is `null`, and it parses with the latest supported schemas, `0.6.0`. A response without `CG-Version-Served` is read silently. One served at another major or minor version is still parsed, with one warning per base URL and served version.
+- As a type, `VersionedClient` with no type argument means an unpinned client, the same as `UnpinnedClient`. Write `VersionedClient<"0.6.0">` for a pinned one.
+- `client.forVersion(version)` returns a client pinned to another version with the same config and auth, and leaves the original unchanged.
+- `client.getVersions()` reads the discovery document, as on `Client`.
+- `await client.negotiate()` reads the discovery document and returns a client for the newest version that both the SDK supports and the API lists, matched on major and minor. It throws `VersionNegotiationError` when nothing overlaps; `serverVersions` and `supportedVersions` say why. When the API has no discovery document (404), it returns an `UnpinnedClient` instead, even from a pinned client. Check `protocolVersion` on the result to narrow its types:
+
+  ```ts
+  const scoped = await client.negotiate();
+  if (scoped.protocolVersion === "0.5.0") {
+    const opp = await scoped.opportunities.get(id); // typed as v0.5 OpportunityDetails
+  } else if (scoped.protocolVersion === null) {
+    const opp = await scoped.opportunities.get(id); // latest types, version not confirmed
+  }
+  ```
+
+  `negotiate()` checks only the top-level `versions` list. A route with its own entry under `operations` may not serve the negotiated version; calling it then throws `VersionUnsupportedError`, whose `supported` lists the versions that route does serve. To target such a route, read its entry from `getVersions()` and pin a literal version:
+
+  ```ts
+  const discovery = await client.getVersions();
+  const search = discovery?.operations?.["POST /common-grants/opportunities/search"];
+  if (search?.versions.some(v => v.startsWith("0.4."))) {
+    const found = await client.forVersion("0.4.0").opportunities.search({ query: "education" });
+  }
+  ```
+
+- An unsupported version throws at construction or from `forVersion`, listing the supported ones. On a pinned client, version errors, `UnconfirmedVersionError`, and `unconfirmedVersion` behave as described above. `unconfirmedVersion` has no effect while the client is unpinned, but still applies to the clients `forVersion()` and `negotiate()` pin from it. `onVersionLifecycle` applies to both.
 - `get`, `list`, and `search` follow the stable resource: `get` throws on a response that doesn't parse, while `list` and `search` auto-paginate unless `page` is set and put rows that don't parse in `errors` (unless `onParseError: "throw"` is set). `search` takes the same flat `filters` bag and throws `FilterError` on an invalid value before sending the request.
 
 ### Low-level HTTP methods
 
-For custom endpoints or advanced use cases, the client exposes low-level `get()`, `post()`, and `fetch()` methods. All three attach authentication headers automatically. They also apply the [protocol version](#protocol-versions) handling, so they can throw `VersionError` or `VersionMismatchError` when the request carries `CG-Version`. Other error responses, and any response to a request without `CG-Version`, are returned unchanged: these methods don't throw `ApiError`.
+For custom endpoints or advanced use cases, the client exposes low-level `get()`, `post()`, and `fetch()` methods. All three attach authentication headers automatically. They also apply the [protocol version](#protocol-versions) handling, so they can throw `VersionError`, `VersionMismatchError`, or `UnconfirmedVersionError` when the request carries `CG-Version`. Other error responses are returned unchanged: these methods don't throw `ApiError`.
 
 ```ts
 // GET request with query params

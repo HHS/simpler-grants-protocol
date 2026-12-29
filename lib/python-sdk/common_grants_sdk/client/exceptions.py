@@ -8,10 +8,15 @@
         ├── VersionConflictError     400 version.conflict
         └── VersionUnsupportedError  406 version.unsupported; adds requested, scope
             └── VersionRetiredError  406 version.retired; adds sunset
-    VersionMismatchError             client-side: served major.minor differs
+    VersionMismatchError             client-side: served major.minor differs on a 2xx
+                                     response, or the CG-Version-Served value is
+                                     malformed or folded
+    UnconfirmedVersionError          client-side: no CG-Version-Served on a 2xx response
+    VersionNegotiationError          client-side: negotiate() found no overlapping version
 """
 
-from typing import Optional, overload
+import json
+from typing import Any, Optional, overload
 
 import httpx
 from pydantic import ValidationError
@@ -27,13 +32,18 @@ from ..schemas.pydantic.responses.version_errors import (
 
 
 class APIError(Exception):
-    """Exception raised when an API request fails.
+    """Exception raised when an API request fails, or succeeds without a JSON body.
+
+    For a 2xx response whose body isn't valid JSON, ``status`` is that 2xx status,
+    ``error`` is None, and ``message`` names the ``Content-Type`` but never quotes
+    the body, which could hold grant or applicant data.
 
     Attributes:
         status: The HTTP status code, or 0 when no response was received
         message: A human-readable description: the error envelope's message, the
-            response body text or HTTP reason phrase when the body isn't an
-            envelope, or the transport error when no response was received
+            body text or HTTP reason phrase of a non-2xx response that isn't an
+            envelope, a note that a 2xx body isn't JSON, or the transport error
+            when no response was received
         headers: The response headers, or None when no response was received
         error: The parsed ``Error`` body when the response matched the CommonGrants
             error envelope, otherwise None (such as a proxy's HTML page, an empty
@@ -221,14 +231,21 @@ def version_error_for(
     return cls(error, detail, status, headers)
 
 
-class VersionMismatchError(Exception):
-    """Raised when the API serves a different major or minor protocol version.
+# Longer CG-Version-Served values are malformed
+MAX_SERVED_VERSION_LENGTH = 32
 
-    A patch difference is allowed.
+
+class VersionMismatchError(Exception):
+    """Raised when a successful response is served at a different major or minor version.
+
+    A patch difference is allowed. Also raised when ``CG-Version-Served`` is
+    malformed (not ``MAJOR.MINOR.PATCH`` with no leading zeros, or longer than 32
+    characters) or folds several values into one header.
 
     Attributes:
         requested: The version the request sent
-        served: The version the API reported in ``CG-Version-Served``
+        served: The version the API reported in ``CG-Version-Served``, in full; the
+            message cuts it to 32 characters
     """
 
     def __init__(self, requested: str, served: str):
@@ -240,8 +257,67 @@ class VersionMismatchError(Exception):
         """
         self.requested = requested
         self.served = served
+        shown = served
+        if len(served) > MAX_SERVED_VERSION_LENGTH:
+            shown = served[:MAX_SERVED_VERSION_LENGTH] + "..."
         super().__init__(
-            f"Requested protocol version {requested} but the API served {served}"
+            f"Requested protocol version {requested} but the API served {shown}"
+        )
+
+
+class UnconfirmedVersionError(Exception):
+    """Raised when a successful response doesn't confirm the requested version.
+
+    Raised for a 2xx response to a ``/common-grants/`` route that has no
+    ``CG-Version-Served`` header, when ``unconfirmed_version`` resolves to
+    ``"error"`` (the default from ``0.6.0``).
+
+    Attributes:
+        requested: The version the request sent
+    """
+
+    def __init__(self, requested: str):
+        """Initialize class instance.
+
+        Args:
+            requested: The version the request sent
+        """
+        self.requested = requested
+        super().__init__(
+            f"Requested protocol version {requested} but the response has no "
+            "CG-Version-Served header, so the version it was served at is "
+            "unconfirmed. Either the server predates version negotiation, or this "
+            "is a cross-origin response whose Access-Control-Expose-Headers "
+            "doesn't include CG-Version-Served. Request an earlier version, or set "
+            'unconfirmed_version to "warn" or "allow" to read it anyway.'
+        )
+
+
+class VersionNegotiationError(Exception):
+    """Raised by ``negotiate()`` when the API lists no top-level version the SDK supports.
+
+    Attributes:
+        server_versions: The top-level versions the API lists
+        supported_versions: The versions the SDK supports
+    """
+
+    def __init__(
+        self,
+        server_versions: tuple[str, ...],
+        supported_versions: tuple[str, ...],
+    ):
+        """Initialize class instance.
+
+        Args:
+            server_versions: The top-level versions the API lists
+            supported_versions: The versions the SDK supports
+        """
+        self.server_versions = server_versions
+        self.supported_versions = supported_versions
+        super().__init__(
+            "Cannot negotiate a protocol version: the API lists "
+            f"{', '.join(self.server_versions)} and the SDK supports "
+            f"{', '.join(self.supported_versions)}."
         )
 
 
@@ -252,6 +328,32 @@ def _truncate(text: str) -> str:
     if len(text) <= _MAX_MESSAGE_LENGTH:
         return text
     return text[:_MAX_MESSAGE_LENGTH] + "..."
+
+
+def decode_json(response: httpx.Response) -> Any:
+    """Decode a 2xx response body as JSON.
+
+    Raises:
+        APIError: If the body can't be decoded. The message never includes body
+            text, which could hold grant or applicant data.
+    """
+    try:
+        result = response.json()
+        # json() accepts surrogates encoded as UTF-8, which is invalid
+        response.content.decode(json.detect_encoding(response.content))
+        return result
+    # JSONDecodeError and UnicodeDecodeError are both ValueErrors; a deeply nested
+    # body raises RecursionError
+    except (ValueError, RecursionError) as exc:
+        content_type = (response.headers.get("content-type") or "").strip()
+        message = "Expected a JSON response body"
+        if not response.content.strip():
+            message += ", got an empty body"
+        if content_type:
+            message += f" (Content-Type: {content_type})"
+        raise APIError(
+            None, response.headers, status=response.status_code, message=message
+        ) from exc
 
 
 def raise_api_error(httpx_error: httpx.HTTPError) -> None:
