@@ -88,6 +88,6 @@
     "starlight-links-validator": "^0.27.0",
     "typescript-eslint": "catalog:",
     "vitest": "catalog:website",
-    "wrangler": "^4.176.1"
+    "wrangler": "^4.177.0"
   }
 }
