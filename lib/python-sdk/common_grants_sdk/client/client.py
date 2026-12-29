@@ -23,7 +23,7 @@ from .auth import Auth
 from .awards import Awards
 from .config import Config
 from .response import SuccessResponse
-from .exceptions import VersionError, VersionMismatchError, raise_api_error
+from .exceptions import VersionMismatchError, raise_api_error, version_error_for
 from .opportunities import Opportunities
 from .pagination import pagination
 from .types import ItemsT
@@ -69,7 +69,7 @@ def _major_minor(version: str) -> str:
 
 
 def _raise_for_version_error(response: httpx.Response) -> None:
-    """Raise ``VersionError`` when a 400 or 406 body is a version error.
+    """Raise a ``VersionError`` subclass when a 400 or 406 body is a version error.
 
     Any other body is left for the caller.
     """
@@ -81,7 +81,9 @@ def _raise_for_version_error(response: httpx.Response) -> None:
         detail = _VERSION_ERROR_DETAIL.validate_python(error.errors[0])
     except (ValidationError, IndexError):
         return
-    raise VersionError(error, detail, response.status_code)
+    # Match raise_api_error: the HTTP status wins over a missing or wrong body status
+    error.status = response.status_code
+    raise version_error_for(error, detail, response.status_code, response.headers)
 
 
 def _check_served_version(response: httpx.Response, requested: str) -> None:
@@ -96,7 +98,7 @@ def _check_served_version(response: httpx.Response, requested: str) -> None:
 
 
 def _resolve_opportunity_schema(
-    schemas: Optional[PluginSchemas[Any, Any]],
+    schemas: Optional[PluginSchemas[Any, Any, Any, Any]],
 ) -> type[OpportunityBase]:
     """The Opportunity model a client parses into by default.
 
@@ -110,7 +112,7 @@ def _resolve_opportunity_schema(
 
 
 def _resolve_award_schema(
-    schemas: Optional[PluginSchemas[Any, Any]],
+    schemas: Optional[PluginSchemas[Any, Any, Any, Any]],
 ) -> type[AwardBase[Any]]:
     """The award model a client parses into by default.
 
@@ -139,10 +141,12 @@ class BaseClient:
         Args:
             config: Optional Config instance. If None, a default Config is created.
             auth: Optional Auth instance. If None, API key authentication is used
-                with the key from config.
+                with the key from config, or no credentials when it has none.
         """
         self.config = config or Config()
-        self.auth = auth or Auth.api_key(self.config.api_key)
+        self.auth = auth or (
+            Auth.api_key(self.config.api_key) if self.config.api_key else Auth.none()
+        )
         self.http = httpx.Client(timeout=self.config.timeout)
 
     def post(self, path: str, **kwargs) -> httpx.Response:
@@ -361,7 +365,7 @@ class Client(BaseClient, Generic[FiltersT, ItemT, AwardFiltersT, AwardT]):
         """
         super().__init__(config=config, auth=auth)
         self._routes: PluginRoutes[Any, Any] = PluginRoutes()
-        self._schemas: Optional[PluginSchemas[Any, Any]] = None
+        self._schemas: Optional[PluginSchemas[Any, Any, Any, Any]] = None
         self._opportunity_schema: type[OpportunityBase] = _resolve_opportunity_schema(
             None
         )
@@ -384,7 +388,9 @@ class Client(BaseClient, Generic[FiltersT, ItemT, AwardFiltersT, AwardT]):
         validate_routes(routes)
         self._routes = routes
 
-    def _bind_schemas(self, schemas: Optional[PluginSchemas[Any, Any]]) -> None:
+    def _bind_schemas(
+        self, schemas: Optional[PluginSchemas[Any, Any, Any, Any]]
+    ) -> None:
         """Bind a plugin's schema extensions as the default parse schemas.
 
         Internal hook called by ``plugin.get_client``: the Opportunity common

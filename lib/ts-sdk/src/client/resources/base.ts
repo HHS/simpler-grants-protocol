@@ -6,6 +6,7 @@
 import { z } from "zod";
 import type { Client } from "../client.js";
 import type { PluginRoutes } from "../../extensions/types.js";
+import { ApiError } from "../errors.js";
 
 export abstract class Resource<TItem> {
   constructor(
@@ -32,9 +33,7 @@ export abstract class Resource<TItem> {
     const response = await this.client[method](path, payload);
 
     if (!response.ok) {
-      throw new Error(
-        `Failed to ${method.toUpperCase()} ${path}: ${response.status} ${response.statusText}`
-      );
+      throw await ApiError.fromResponse(response, `Failed to ${method.toUpperCase()} ${path}`);
     }
 
     return opts.responseSchema.parse(await response.json());
