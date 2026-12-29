@@ -1,5 +1,20 @@
 # @common-grants/sdk
 
+## [0.11.0](https://github.com/HHS/simpler-grants-protocol/compare/@common-grants/sdk@0.10.0...@common-grants/sdk@0.11.0) (2026-12-29)
+
+
+### Features
+
+* **ts-sdk:** add the 0.3.0 to 0.4.0 Organization migration step ([#1545](https://github.com/HHS/simpler-grants-protocol/issues/1545)) ([f811de4](https://github.com/HHS/simpler-grants-protocol/commit/f811de4ff9490bd25250f1fa78689b14ea1e71c5))
+* **ts-sdk:** add the 0.4.0 to 0.5.0 migration step and the chain example ([#1546](https://github.com/HHS/simpler-grants-protocol/issues/1546)) ([3917972](https://github.com/HHS/simpler-grants-protocol/commit/39179726a1be92ea7516b8901cd1d2506dfe2804))
+* **ts-sdk:** add the migration API (defineMigration, chain, withMigration) ([#1544](https://github.com/HHS/simpler-grants-protocol/issues/1544)) ([0320aa4](https://github.com/HHS/simpler-grants-protocol/commit/0320aa46ab5bfb024fcd12207f13e069018afa55))
+* **ts-sdk:** add transform-only Organization and Competition plugin slots ([#1535](https://github.com/HHS/simpler-grants-protocol/issues/1535)) ([762e1b5](https://github.com/HHS/simpler-grants-protocol/commit/762e1b5b6e0d144ce5025b790baf65073be39ef7))
+
+
+### Bug Fixes
+
+* **cli:** bump js-yaml to ^4.3.3 and 6 website runtime dependency updates ([#1533](https://github.com/HHS/simpler-grants-protocol/issues/1533)) ([bfd518c](https://github.com/HHS/simpler-grants-protocol/commit/bfd518c7604e38e879c68efc59b92dcbb8a31996))
+
 ## [0.10.0](https://github.com/HHS/simpler-grants-protocol/compare/@common-grants/sdk@0.9.1...@common-grants/sdk@0.10.0) (2026-12-22)
 
 
