@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, expectTypeOf } from "vitest";
 import { z } from "zod";
 import {
   buildTransforms,
@@ -8,7 +8,10 @@ import {
   type PluginRoutes,
   type ToCommon,
   type FromCommon,
+  TransformError,
+  withCustomFields,
 } from "@/extensions";
+import type { ProtocolVersion } from "@/migrations/types";
 import { OpportunityBaseSchema } from "@/schemas/zod/models";
 import { AwdRecipientIndividualSchema } from "@/schemas/zod/awards";
 import { CustomFieldType } from "@/constants";
@@ -200,6 +203,85 @@ describe("definePlugin", () => {
       const plugin = definePlugin({});
 
       expect(plugin.meta).toBeUndefined();
+    });
+  });
+
+  // ############################################################################
+  // protocolVersion
+  // ############################################################################
+
+  describe("protocolVersion", () => {
+    it("sets protocolVersion on the plugin and on meta, preserving meta fields", () => {
+      const meta: PluginMeta = { name: "grants.gov", sourceSystem: "grants.gov" };
+
+      const plugin = definePlugin({ protocolVersion: "0.4.0", meta });
+
+      expect(plugin.protocolVersion).toBe("0.4.0");
+      expect(plugin.meta?.protocolVersion).toBe("0.4.0");
+      expect(plugin.meta?.name).toBe("grants.gov");
+      expect(plugin.meta?.sourceSystem).toBe("grants.gov");
+    });
+
+    it("sets only plugin.protocolVersion when meta is not provided", () => {
+      const plugin = definePlugin({ protocolVersion: "0.4.0" });
+
+      expect(plugin.protocolVersion).toBe("0.4.0");
+      expect(plugin.meta).toBeUndefined();
+    });
+
+    it("leaves protocolVersion undefined on the plugin and meta when omitted", () => {
+      const plugin = definePlugin({ meta: { name: "test", sourceSystem: "test" } });
+
+      expect(plugin.protocolVersion).toBeUndefined();
+      expect(plugin.meta?.protocolVersion).toBeUndefined();
+    });
+
+    it("does not mutate the caller's meta object", () => {
+      const meta: PluginMeta = { name: "test", sourceSystem: "test" };
+
+      definePlugin({ protocolVersion: "0.4.0", meta });
+
+      expect(meta.protocolVersion).toBeUndefined();
+      expect("protocolVersion" in meta).toBe(false);
+    });
+
+    it("types protocolVersion as the literal passed in and rejects unknown ones (compile-time)", () => {
+      // Compile-time only: the guarded block never executes.
+      if (false as boolean) {
+        // @ts-expect-error: "9.9.9" is not a ProtocolVersion
+        definePlugin({ protocolVersion: "9.9.9" });
+      }
+      const plugin = definePlugin({ protocolVersion: "0.5.0" });
+      expectTypeOf(plugin.protocolVersion).toEqualTypeOf<"0.5.0">();
+      expect(plugin.protocolVersion).toBe("0.5.0");
+    });
+
+    it("reads protocolVersion from meta when the option is omitted", () => {
+      const meta: PluginMeta = { name: "test", sourceSystem: "test", protocolVersion: "0.4.0" };
+
+      const plugin = definePlugin({ meta });
+
+      // Typed wide: the version comes from `meta`, not the option.
+      expectTypeOf(plugin.protocolVersion).toEqualTypeOf<ProtocolVersion | undefined>();
+      expect(plugin.protocolVersion).toBe("0.4.0");
+      expect(plugin.meta).toBe(meta);
+    });
+
+    it("accepts matching protocolVersion on the option and meta", () => {
+      const meta: PluginMeta = { name: "test", sourceSystem: "test", protocolVersion: "0.4.0" };
+
+      const plugin = definePlugin({ protocolVersion: "0.4.0", meta });
+
+      expect(plugin.protocolVersion).toBe("0.4.0");
+      expect(plugin.meta?.protocolVersion).toBe("0.4.0");
+    });
+
+    it("throws when the option and meta.protocolVersion conflict", () => {
+      const meta: PluginMeta = { name: "test", sourceSystem: "test", protocolVersion: "0.4.0" };
+
+      expect(() => definePlugin({ protocolVersion: "0.5.0", meta })).toThrow(
+        /protocolVersion "0.5.0" conflicts with meta.protocolVersion "0.4.0"/
+      );
     });
   });
 
@@ -926,5 +1008,236 @@ describe("definePlugin: AwdRecipientIndividual", () => {
 
     expect(typeof toCommon).toBe("function");
     expect(typeof fromCommon).toBe("function");
+  });
+});
+
+// ############################################################################
+// Transform-only slots: Organization, Competition
+// ############################################################################
+
+const OrgSourceSchema = z.object({ org_name: z.string() });
+const OrgCommonSchema = z.object({ name: z.string() });
+const CompSourceSchema = z.object({ comp_title: z.string() });
+const CompCommonSchema = z.object({ title: z.string() });
+
+const orgToCommon = (source: { org_name: string }): TransformResult<unknown> => ({
+  result: { name: source.org_name },
+  errors: [],
+});
+const orgFromCommon = (common: { name: string }): TransformResult<unknown> => ({
+  result: { org_name: common.name },
+  errors: [],
+});
+const compToCommon = (source: { comp_title: string }): TransformResult<unknown> => ({
+  result: { title: source.comp_title },
+  errors: [],
+});
+const compFromCommon = (common: { title: string }): TransformResult<unknown> => ({
+  result: { comp_title: common.title },
+  errors: [],
+});
+
+const orgSlot = {
+  sourceSchema: OrgSourceSchema,
+  commonSchema: OrgCommonSchema,
+  toCommon: orgToCommon,
+  fromCommon: orgFromCommon,
+};
+const compSlot = {
+  sourceSchema: CompSourceSchema,
+  commonSchema: CompCommonSchema,
+  toCommon: compToCommon,
+  fromCommon: compFromCommon,
+};
+
+describe("definePlugin: transform-only slots (Organization, Competition)", () => {
+  it("runs transforms and round-trips for Organization and Competition declared together", () => {
+    const plugin = definePlugin({
+      schemas: { Organization: orgSlot, Competition: compSlot },
+    });
+
+    const org = plugin.schemas.Organization.toCommon({ org_name: "Acme" });
+    expect(org).toEqual({ result: { name: "Acme" }, errors: [] });
+    expect(plugin.schemas.Organization.fromCommon(org.result)).toEqual({
+      result: { org_name: "Acme" },
+      errors: [],
+    });
+
+    const comp = plugin.schemas.Competition.toCommon({ comp_title: "Round 1" });
+    expect(comp).toEqual({ result: { title: "Round 1" }, errors: [] });
+    expect(plugin.schemas.Competition.fromCommon(comp.result)).toEqual({
+      result: { comp_title: "Round 1" },
+      errors: [],
+    });
+
+    expect(plugin.schemas.Organization.commonSchema).toBe(OrgCommonSchema);
+    expect(plugin.schemas.Organization.sourceSchema).toBe(OrgSourceSchema);
+    expect(plugin.schemas.Competition.commonSchema).toBe(CompCommonSchema);
+    expect(plugin.schemas.Competition.sourceSchema).toBe(CompSourceSchema);
+  });
+
+  it("types transform outputs from the author's schemas", () => {
+    const plugin = definePlugin({ schemas: { Organization: orgSlot } });
+
+    const out = plugin.schemas.Organization.toCommon({ org_name: "Acme" });
+    // Compile-time: result is typed from commonSchema, not `unknown`.
+    const name: string = out.result.name;
+    expect(name).toBe("Acme");
+
+    const back = plugin.schemas.Organization.fromCommon({ name: "Acme" });
+    const orgName: string = back.result.org_name;
+    expect(orgName).toBe("Acme");
+
+    expect("Competition" in plugin.schemas).toBe(false);
+    if (false as boolean) {
+      // @ts-expect-error: source is typed from sourceSchema
+      plugin.schemas.Organization.toCommon({ org_name: 42 });
+    }
+  });
+
+  it("keeps the author's concrete schema types on the compiled slot", () => {
+    const plugin = definePlugin({ schemas: { Organization: orgSlot } });
+
+    // Compile-time: `.shape` only exists on the concrete ZodObject, not on `z.ZodType`.
+    expect(plugin.schemas.Organization.commonSchema.shape.name).toBe(OrgCommonSchema.shape.name);
+    expect(plugin.schemas.Organization.sourceSchema.shape.org_name).toBe(
+      OrgSourceSchema.shape.org_name
+    );
+  });
+
+  it("reports a TransformError when toCommon output fails the commonSchema", () => {
+    const plugin = definePlugin({
+      schemas: {
+        Organization: {
+          ...orgSlot,
+          toCommon: (): TransformResult<unknown> => ({ result: { name: 42 }, errors: [] }),
+        },
+      },
+    });
+
+    const out = plugin.schemas.Organization.toCommon({ org_name: "Acme" });
+    expect(out.errors.length).toBeGreaterThan(0);
+    expect(out.errors[0]).toBeInstanceOf(TransformError);
+  });
+
+  it("reports a TransformError when fromCommon output fails the sourceSchema", () => {
+    const plugin = definePlugin({
+      schemas: {
+        Competition: {
+          ...compSlot,
+          fromCommon: (): TransformResult<unknown> => ({ result: { wrong: true }, errors: [] }),
+        },
+      },
+    });
+
+    const out = plugin.schemas.Competition.fromCommon({ title: "Round 1" });
+    expect(out.errors.length).toBeGreaterThan(0);
+    expect(out.errors[0]).toBeInstanceOf(TransformError);
+  });
+
+  it("rejects invalid slot declarations (compile-time)", () => {
+    // Compile-time only: the guarded block never executes. Each `@ts-expect-error`
+    // fails the build if the type ever starts accepting the declaration.
+    if (false as boolean) {
+      definePlugin({
+        schemas: {
+          Organization: orgSlot,
+          // @ts-expect-error: Form is not a known slot
+          Form: orgSlot,
+        },
+      });
+      definePlugin({
+        schemas: {
+          Organization: {
+            ...orgSlot,
+            // @ts-expect-error: Organization is transform-only; customFields is not allowed
+            customFields: { tier: { fieldType: CustomFieldType.string } },
+          },
+        },
+      });
+      definePlugin({
+        schemas: {
+          Competition: {
+            ...compSlot,
+            // @ts-expect-error: Competition is transform-only; mappings is not allowed
+            mappings: { toCommon: {}, fromCommon: {} },
+          },
+        },
+      });
+      definePlugin({
+        schemas: {
+          // @ts-expect-error: fromCommon is required
+          Organization: {
+            sourceSchema: OrgSourceSchema,
+            commonSchema: OrgCommonSchema,
+            toCommon: orgToCommon,
+          },
+        },
+      });
+      definePlugin({
+        schemas: {
+          // @ts-expect-error: commonSchema is required
+          Organization: {
+            sourceSchema: OrgSourceSchema,
+            toCommon: orgToCommon,
+            fromCommon: orgFromCommon,
+          },
+        },
+      });
+    }
+    // Runtime anchor so the test is not empty.
+    expect(true).toBe(true);
+  });
+
+  it("omits undeclared transform slots from plugin.schemas", () => {
+    const plugin = definePlugin({
+      schemas: { Opportunity: { customFields: { legacyId: { fieldType: "integer" } } } },
+    });
+
+    expect("Organization" in plugin.schemas).toBe(false);
+    expect("Competition" in plugin.schemas).toBe(false);
+    if (false as boolean) {
+      // @ts-expect-error: Organization is not declared, so it is absent from the type
+      void plugin.schemas.Organization;
+    }
+  });
+
+  it("keeps existing slots present when only a transform slot is declared", () => {
+    const plugin = definePlugin({ schemas: { Organization: orgSlot } });
+
+    expect(plugin.schemas.Opportunity.commonSchema).toBeDefined();
+  });
+
+  it("throws at definition time on a malformed transform slot from a plain-JS author", () => {
+    const withCustomFieldsEntry = { ...orgSlot, customFields: {} } as never;
+    const withMappingsEntry = { ...compSlot, mappings: {} } as never;
+    const missingFromCommon = { ...orgSlot, fromCommon: undefined } as never;
+    const missingCommonSchema = { ...compSlot, commonSchema: undefined } as never;
+
+    expect(() => definePlugin({ schemas: { Organization: withCustomFieldsEntry } })).toThrow(
+      /Organization is a transform-only slot/
+    );
+    expect(() => definePlugin({ schemas: { Competition: withMappingsEntry } })).toThrow(
+      /Competition is a transform-only slot/
+    );
+    expect(() => definePlugin({ schemas: { Organization: missingFromCommon } })).toThrow(
+      /Organization is a transform-only slot/
+    );
+    expect(() => definePlugin({ schemas: { Competition: missingCommonSchema } })).toThrow(
+      /Competition is a transform-only slot/
+    );
+  });
+
+  it("still accepts a wide index-signature schemas record", () => {
+    const wide: Record<string, { customFields?: Record<string, never> }> = {};
+    expect(() => definePlugin({ schemas: wide })).not.toThrow();
+  });
+
+  it("keeps withCustomFields() limited to schemas with customFields", () => {
+    if (false as boolean) {
+      // @ts-expect-error: OrgCommonSchema has no customFields, so it is not extensible
+      withCustomFields(OrgCommonSchema, { tier: { fieldType: CustomFieldType.string } });
+    }
+    expect(true).toBe(true);
   });
 });

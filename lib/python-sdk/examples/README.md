@@ -109,8 +109,9 @@ None
 `examples/plugins.py` is a single, self-contained file that both **defines** the
 example plugins and **validates** them. It demonstrates every authoring scenario
 (custom fields + mappings, custom fields + hand-written functions, mappings with no
-custom fields, schema-only, and a realistic combined grants.gov plugin) plus
-bidirectional round-trips. There is no build step — run it directly:
+custom fields, schema-only, a realistic combined grants.gov plugin, and the
+transform-only `Organization` and `Competition` slots) plus bidirectional
+round-trips. There is no build step — run it directly:
 
 ```bash
 cd lib/python-sdk
@@ -140,10 +141,21 @@ grants.gov -- custom fields + transform with a custom handler
   [PASS] title mapped
   [PASS] compositeLabel joined via custom handler
   [PASS] from_common -> validated source instance
+Scenario 6 -- transform-only Organization and Competition slots
+  [PASS] organization: no transform errors
+  [PASS] organization: name mapped
+  [PASS] organization: from_common round-trips
+  [PASS] competition: no transform errors
+  [PASS] competition: title mapped
+  [PASS] competition: from_common round-trips
 ```
 
 See the [extensions README](../common_grants_sdk/extensions/README.md) for the full
 plugin and mapping-format documentation.
+
+The plugin schema slots have their own negative type fixtures,
+`examples/typed_plugin_slots_failures.py`, checked by `make check-slot-fixtures`
+(one pyright error per `# EXPECT-ERROR` marker).
 
 
 # Custom filters examples
@@ -235,7 +247,8 @@ poetry run python -m examples.typed_awards
 
 Its negative type fixtures, `examples/typed_awards_failures.py`, are checked by
 `make check-award-fixtures` (one pyright error per `# EXPECT-ERROR` marker, like
-`make check-fixtures` above).
+`make check-fixtures` above). The migration API's, `examples/typed_migrations_failures.py`,
+are checked the same way by `make check-migration-fixtures`.
 
 
 ## Configuration
@@ -246,15 +259,16 @@ or set the environment variables below and construct `Config()` with no argument
 
 `Config` reads these when the corresponding argument is omitted:
 
-| Variable                | Description                          | Default              |
-| ----------------------- | ------------------------------------ | -------------------- |
-| `CG_API_BASE_URL`       | The base URL of the CommonGrants API | none — required      |
-| `CG_API_KEY`            | Your API key for authentication      | none — required      |
-| `CG_API_TIMEOUT`        | Request timeout in seconds           | `10.0`               |
-| `CG_API_PAGE_SIZE`      | Response max page size               | `100`                |
+| Variable           | Description                          | Default                  |
+| ------------------ | ------------------------------------ | ------------------------ |
+| `CG_API_BASE_URL`  | The base URL of the CommonGrants API | none — required          |
+| `CG_API_KEY`       | Your API key for authentication      | _unset_ (no credentials) |
+| `CG_API_TIMEOUT`   | Request timeout in seconds           | `10.0`                   |
+| `CG_API_PAGE_SIZE` | Response max page size               | `100`                    |
 
-`base_url` and `api_key` have no fallback default: `Config()` raises `ValueError`
-when neither the argument nor the environment variable is set.
+`base_url` has no fallback default: `Config()` raises `ValueError` when neither
+the argument nor `CG_API_BASE_URL` is set. Without `api_key` (or `CG_API_KEY`),
+requests carry no credentials.
 
 **Example** — `examples/typed_custom_filters.py` constructs `Config()` with no
 arguments, so it picks the environment values up (with the mock server running):
